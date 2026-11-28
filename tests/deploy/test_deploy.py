@@ -1252,6 +1252,8 @@ class TestTheSkippedPushRun:
         assert "eeeeeeeeeeee" in result.stderr
         assert "no passing pull_request run tested" in result.stderr
         assert "https://github.test/runs/7" in result.stderr
+        # CR 2: a re-run makes merge-check decide again, and with no evidence it runs every job.
+        assert "Re-run all jobs" in result.stderr
         assert_nothing_happened(world)
 
     @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
