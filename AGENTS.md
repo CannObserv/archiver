@@ -163,7 +163,9 @@ Routes and SDK wrappers: [docs/API.md](docs/API.md); the bus contracts and the
 `info.changes` payloads: [docs/BUS.md](docs/BUS.md).
 Rules holding across all of it:
 
-- `X-API-Key` on every route; only `/health` and `/openapi.json` are open.
+- `X-API-Key` on every route; only `/health` and `/openapi.json` are open. Each
+  route declares one scope, `read` < `create` < `admin`; undeclared needs `admin`
+  ([docs/API_KEYS.md](docs/API_KEYS.md)).
 - List routes return `{items, has_more, limit, offset}`; `limit` default 100,
   max 500. Over-max is a 422, not a clamp.
 - Bus payloads carry `schema_version: int`. Bump only on *incompatible* reshapes;

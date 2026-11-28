@@ -20,6 +20,33 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.52.0 (2026-11-29)
+
+[service] **Every API key holds a scope, `read` < `create` < `admin`, and every `/api/v1` route declares the one it needs** (archiver#381). One migration (`0c6b3f1e9a27`). SDK unchanged (5.20.0).
+
+- **New column:** `api_keys.scope varchar(16) NOT NULL DEFAULT 'read'`, held to the three by `ck_api_keys_scope`.
+  - **Every existing key reads `read`.** Production's one key, `co_1afb8`, is among them, so it can no longer write.
+  - The migration is expand-only: the previous release's ORM still mints keys, and they come out `read`. On Postgres 16 the constant default rewrites no table.
+  - The read role can see `scope`.
+- **What each scope reaches** (the 59 operations: 17 `read`, 33 `create`, 9 `admin`):
+  - **`read`:** every registry GET, plus the five pure tools: the four `validate-*` and `resolve-rep-fields`.
+  - **`create`:** every registry and spec write, plus the three tools that fetch a URL: `fetch-and-render`, `preview-extraction` and `propose-selectors`.
+  - **`admin`:** bus triage, its two GETs included; `republish-registry-announcements`; and the two hard deletes, `DELETE /domains/{name}` and `DELETE /info-items/{id}`.
+  - A route that declares no scope needs `admin`.
+- **Each operation's scope is in the OpenAPI** as `x-api-key-scope`.
+- **The new refusal:** a key below the route's scope gets a 403 `auth`.
+  - The message is `API key scope 'read' does not allow this route; it needs 'create'`.
+  - `data` is `{"required_scope", "key_scope"}`.
+  - A missing key keeps its 403 with no `data`, and an unknown key keeps its 401.
+  - A refused call still advances `last_used_at`.
+- **The 403's description changes** on all 59 operations.
+- **What callers need:** the Watcher imports (`ARCHIVER_API_KEY`) need a `create` key, and API triage on 8000 needs an `admin` key.
+- **A scope is fixed once a key is minted.** To change one, mint a new key and delete the old.
+- `[sdk]` **Not an SDK release.** `AuthError` already carries `.data`. The snapshot gains `x-api-key-scope`, a new 403 description and `info.version`, and `generated/` regenerates with no diff.
+- **Also in this release, outside the contract paths:**
+  - Settings → API keys gains a scope picker (`read` preselected; any signed-in user may mint any scope) and a Scope column.
+  - The key page's docs move from `docs/PAGES.md` to the new `docs/API_KEYS.md`, which also holds the scope set.
+
 ## v4.51.0 (2026-11-28)
 
 [both] **A per-source render mode, `http` or `browser`, carried on `info.registry`** (archiver#379). One migration (`165ea64cebdc`). **SDK 5.20.0**: `set_render` and `InfoSourceOut.render`.
