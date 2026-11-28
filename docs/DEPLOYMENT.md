@@ -69,9 +69,19 @@ otherwise the start fails after the switch, and the switch back costs a second r
 In order, each step refusing before anything switches:
 
 1. **CI gate** (D6): the newest `push` run of `ci.yml` on `main` for exactly that commit,
-   every job `success`, `lint test client-drift changelog` among them. Pending waits up to
+   every job `success`, `lint test` among them. Pending waits up to
    10 min; a commit with no run (not the tip of its push) is refused. Unauthenticated: the
    repo is public.
+   **A merged PR's merge commit is not tested twice** (#460): its push run's `merge-check`
+   job applies `scripts/ci_tested.sh` and, when a passing `pull_request` run already
+   tested the same tree, `lint`, `test` and `browser` skip. The gate accepts such a run
+   (concluded `success`, `merge-check` passed, every other job `skipped`) only by
+   re-applying that rule itself, origin/main's copy: a `pull_request` run of `ci.yml` from
+   this repo on the merge's second parent, every job passed, whose `lint` names the
+   merge's own tree in its `tested tree <sha>` step. A base that moved after the PR run
+   is another tree, so that merge's push run runs in full. The journal line names the PR
+   run: `CI passed for <build> on <PR run> (tree <t>); merge-check skipped its push run`.
+   Two more requests than a full run (4, at most 6).
 2. **Build** `releases/<build>`, or reuse a finished one whose venv imports: `git archive`;
    `uv sync --locked --no-dev` through the release's `scripts/co-pypi.sh`, its key named by
    `/etc/archiver/deploy.env` (§ The co-pypi index); one Alembic head; **every unit's
