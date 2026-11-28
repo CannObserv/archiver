@@ -11,18 +11,47 @@ deliberately different severities:
   self-inflicted outage.
 
 Otherwise soft by design: exit 0 (letting archiver start) when the bus is dormant
-or the broker is unreachable. These tests drive it with a stub `redis-cli` on PATH
+or the broker is unreachable. These tests drive it with a stub client on PATH
 so no live Redis is required and each branch is exercised deterministically.
+
+The client is resolved, not named (archiver#564): `valkey-cli` if present, else
+`redis-cli` - the broker's own client is `valkey-cli` since CannObserv/broker#85.
+So no test PATH may hold `/usr/bin` or `/bin`: a stub named one way and a script
+resolving the other would reach the host's real client, which dials the broker
+with a fake credential (CannObserv/replicator#258). `_run` builds PATH from the
+stub dir plus `_tools`, a dir of symlinked shell tools that holds no client.
 """
 
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_redis_floor.sh"
+
+CLIENTS = ("valkey-cli", "redis-cli")
+
+# Everything the script and the stubs run by name. Never a client: see the module
+# docstring. `timeout` is here because the script's bounded branch is the one
+# production takes.
+_TOOLS = (
+    "bash", "env", "sed", "tr", "grep", "mktemp", "timeout", "rm",
+    "find", "wc", "sleep", "cat",
+)  # fmt: skip
+
+
+def _tools(root: Path) -> Path:
+    """A dir of symlinks to the shell tools the script and stubs need - no client."""
+    tools = root / "tools"
+    if tools.is_dir():
+        return tools
+    tools.mkdir()
+    for tool in _TOOLS:
+        src = shutil.which(tool)
+        assert src is not None, f"{tool} is not on this host's PATH"
+        (tools / tool).symlink_to(src)
+    return tools
 
 
 def _stub_redis_cli(
@@ -34,8 +63,11 @@ def _stub_redis_cli(
     maxmemory: str | None = "536870912",
     stderr: str = "",
     exit_code: int = 0,
+    name: str = "redis-cli",
 ) -> Path:
-    """Write a fake `redis-cli` to a bin dir; return the dir for PATH.
+    """Write a fake client named `name` to a bin dir; return the dir for PATH.
+
+    Call it once per client to stub both; they share the bin and calls dirs.
 
     `--help` output includes `--tls` iff `tls`. Any other invocation optionally
     sleeps `sleep` seconds (to simulate a hanging connection), then answers by
@@ -55,11 +87,12 @@ def _stub_redis_cli(
 
     Every probe also records what an observer would see (archiver#253): its
     argument vector, NUL-separated, in `calls/<n>.argv`, and its `REDISCLI_AUTH`
-    in `calls/<n>.auth` (absent when unset). Read them with `_calls`.
+    in `calls/<n>.auth` (absent when unset). Read them with `_calls`. Which
+    client ran is in `calls/<n>.name`; read it with `_called_names`.
     """
     binder = tmp_path / "bin"
-    binder.mkdir()
-    (tmp_path / "calls").mkdir()
+    binder.mkdir(exist_ok=True)
+    (tmp_path / "calls").mkdir(exist_ok=True)
     help_tls = "  --tls    Use TLS.\n" if tls else ""
     sleep_line = f"sleep {sleep}\n" if sleep else ""
     version_line = f'  echo "redis_version:{version}"' if version is not None else "  true"
@@ -74,15 +107,16 @@ def _stub_redis_cli(
     # newline, and only %b expands it back into two lines.
     stderr_line = f'printf "%b\\n" {stderr!r} >&2\n' if stderr else ""
     exit_line = f"exit {exit_code}\n" if exit_code else ""
-    (binder / "redis-cli").write_text(
+    (binder / name).write_text(
         "#!/usr/bin/env bash\n"
         'if [[ "$1" == "--help" ]]; then\n'
-        f'  printf "usage: redis-cli\\n{help_tls}"\n'
+        f'  printf "usage: {name}\\n{help_tls}"\n'
         "  exit 0\n"
         "fi\n"
         f'calls="{tmp_path / "calls"}"\n'
         'n="$(find "${calls}" -name "*.argv" | wc -l)"\n'
         'printf "%s\\0" "$@" > "${calls}/${n}.argv"\n'
+        f'printf "%s" {name} > "${{calls}}/${{n}}.name"\n'
         'if [ -n "${REDISCLI_AUTH+set}" ]; then\n'
         '  printf "%s" "${REDISCLI_AUTH}" > "${calls}/${n}.auth"\n'
         "fi\n"
@@ -102,7 +136,7 @@ def _stub_redis_cli(
         "    ;;\n"
         "esac\n"
     )
-    (binder / "redis-cli").chmod(0o755)
+    (binder / name).chmod(0o755)
     return binder
 
 
@@ -118,13 +152,26 @@ def _calls(tmp_path: Path) -> list[tuple[list[str], str | None]]:
     return recorded
 
 
-def _run(bindir: Path | None, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    path = f"{bindir}:/usr/bin:/bin" if bindir else "/usr/bin:/bin"
+def _called_names(tmp_path: Path) -> list[str]:
+    """Which client each recorded probe ran, in call order."""
+    calls = tmp_path / "calls"
+    return [(calls / f"{n}.name").read_text() for n in range(len(list(calls.glob("*.argv"))))]
+
+
+def _path(bindir: Path) -> str:
+    """The stub dir, then the shell tools - never /usr/bin or /bin."""
+    return f"{bindir}:{_tools(bindir.parent)}"
+
+
+def _run(
+    bindir: Path, env: dict[str, str], *, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(SCRIPT)],
-        env={"PATH": path, **env},
+        [shutil.which("bash") or "bash", str(SCRIPT)],
+        env={"PATH": _path(bindir), **env},
         text=True,
         capture_output=True,
+        timeout=timeout,
     )
 
 
@@ -168,15 +215,9 @@ def test_hanging_broker_is_bounded_by_timeout(tmp_path: Path) -> None:
     """A redis-cli that hangs must not stall the ExecStartPre: the timeout kills
     it and the check soft-skips. Regression for the rediss://-vs-plaintext hang."""
     bindir = _stub_redis_cli(tmp_path, version="7.0.15", sleep=30)
-    result = subprocess.run(
-        ["bash", str(SCRIPT)],
-        env={
-            "PATH": f"{bindir}:/usr/bin:/bin",
-            "ARCHIVER_REDIS_URL": "redis://localhost:6379/0",
-            "ARCHIVER_REDIS_FLOOR_TIMEOUT": "1",
-        },
-        text=True,
-        capture_output=True,
+    result = _run(
+        bindir,
+        {"ARCHIVER_REDIS_URL": "redis://localhost:6379/0", "ARCHIVER_REDIS_FLOOR_TIMEOUT": "1"},
         timeout=15,  # far above the 1s floor timeout; fails loud if it hangs
     )
     assert result.returncode == 0
@@ -198,26 +239,56 @@ def test_rediss_url_with_tls_cli_does_not_warn(tmp_path: Path) -> None:
     assert "lacks TLS support" not in result.stderr
 
 
-def test_redis_cli_absent_is_soft() -> None:
-    """No redis-cli on PATH at all → cannot verify, do not block."""
-    # A PATH with only bash's own dir would still find /usr/bin tools; instead
-    # point at an empty dir plus a minimal set that excludes redis-cli. bash,
-    # sed, tr, grep live in /usr/bin — which also has redis-cli — so simulate
-    # absence via a dedicated dir holding only the needed coreutils symlinks.
-    with tempfile.TemporaryDirectory() as d:
-        bindir = Path(d)
-        for tool in ("bash", "sed", "tr", "grep", "env", "mktemp", "timeout"):
-            src = shutil.which(tool)
-            if src:
-                (bindir / tool).symlink_to(src)
-        result = subprocess.run(
-            ["bash", str(SCRIPT)],
-            env={"PATH": str(bindir), "ARCHIVER_REDIS_URL": "redis://localhost:6379/0"},
-            text=True,
-            capture_output=True,
-        )
+def test_no_client_on_path_is_soft(tmp_path: Path) -> None:
+    """Neither client on PATH → cannot verify, do not block: the producer needs
+    no CLI. The message names both clients and the package to install."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://localhost:6379/0"})
     assert result.returncode == 0
-    assert "redis-cli not found" in result.stderr
+    assert "neither valkey-cli nor redis-cli" in result.stderr
+    assert "valkey-tools" in result.stderr
+    assert "not blocking start" in result.stderr
+
+
+def test_test_path_reaches_no_real_client(tmp_path: Path) -> None:
+    """The guard on the guard: the PATH every test runs under resolves neither
+    client unless a stub provides it, so no test can dial a real broker."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    result = subprocess.run(
+        [shutil.which("bash") or "bash", "-c", "command -v valkey-cli redis-cli"],
+        env={"PATH": _path(bindir)},
+        text=True,
+        capture_output=True,
+    )
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("present", [CLIENTS, ("valkey-cli",), ("redis-cli",)],
+                         ids=["both", "valkey-only", "redis-only"])  # fmt: skip
+def test_client_resolves_valkey_cli_first(tmp_path: Path, present: tuple[str, ...]) -> None:
+    """archiver#564: `valkey-cli` if present, else `redis-cli`. Every probe runs
+    the one client, and the success line names it, so the journal proves it."""
+    for name in present:
+        bindir = _stub_redis_cli(tmp_path, version="7.2.4", name=name)
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://localhost:6379/0"})
+
+    assert result.returncode == 0, result.stderr
+    assert _called_names(tmp_path) == [present[0]] * 2  # INFO server, INFO memory
+    assert f"Redis 7.2.4 meets the >=7.0 floor (via {present[0]})" in result.stdout
+
+
+def test_tls_probe_asks_the_resolved_client(tmp_path: Path) -> None:
+    """The `--tls` check reads the client that will run, not `redis-cli` by name:
+    a TLS-capable redis-cli beside a TLS-less valkey-cli must still warn."""
+    _stub_redis_cli(tmp_path, version=None, tls=True, name="redis-cli")
+    bindir = _stub_redis_cli(tmp_path, version=None, tls=False, name="valkey-cli")
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "rediss://localhost:6379/0"})
+
+    assert result.returncode == 0
+    assert "valkey-cli lacks TLS support" in result.stderr
+    assert "install a TLS-capable valkey-cli" in result.stderr
 
 
 def test_uncapped_broker_warns_but_does_not_block(tmp_path: Path) -> None:
@@ -287,13 +358,6 @@ def test_dormant_bus_does_not_probe_maxmemory(tmp_path: Path) -> None:
     assert "maxmemory" not in result.stderr
 
 
-@pytest.mark.parametrize("tool", ["bash", "sed", "tr", "mktemp"])
-def test_required_tools_exist(tool: str) -> None:
-    """Guard against the stub-PATH tests silently passing because a tool the
-    script relies on is missing from the environment."""
-    assert shutil.which(tool) is not None
-
-
 # --- auth failure vs unreachability (archiver#195) --------------------------
 #
 # Before this, `redis_probe` sent stderr to /dev/null and judged only stdout, so
@@ -306,6 +370,9 @@ def test_required_tools_exist(tool: str) -> None:
 _WRONGPASS = "AUTH failed: WRONGPASS invalid username-password pair or user is disabled."
 _NOAUTH = "NOAUTH Authentication required."
 _REFUSED = "Could not connect to Redis at broker:6379: Connection refused"
+# valkey-cli 7.2.4's spelling of the same failure (archiver#564, measured by
+# CannObserv/replicator#258).
+_REFUSED_VALKEY = "Could not connect to Valkey at broker:6379: Connection refused"
 
 
 @pytest.mark.parametrize("message", [_WRONGPASS, _NOAUTH], ids=["wrongpass", "noauth"])
@@ -367,10 +434,17 @@ def test_auth_failure_does_not_block_the_start(tmp_path: Path) -> None:
     assert result.returncode == 0
 
 
-def test_unreachable_broker_is_still_reported_as_unreachable(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("redis-cli", _REFUSED), ("valkey-cli", _REFUSED_VALKEY)],
+    ids=["redis-cli", "valkey-cli"],
+)
+def test_unreachable_broker_is_still_reported_as_unreachable(
+    tmp_path: Path, name: str, message: str
+) -> None:
     """The other half of the distinction: a real connection failure must not
-    start blaming the credential."""
-    bindir = _stub_redis_cli(tmp_path, version=None, stderr=_REFUSED, exit_code=1)
+    start blaming the credential. Both clients' spellings classify."""
+    bindir = _stub_redis_cli(tmp_path, version=None, stderr=message, exit_code=1, name=name)
     result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://default:pw@broker:6379/0"})
 
     assert result.returncode == 0
@@ -681,3 +755,49 @@ def test_every_quoted_stderr_line_carries_the_prefix(
     assert lines
     assert all(line.startswith("check_redis_floor: ") for line in lines), lines
     assert "WRONGPASS" in result.stderr
+
+
+# --- valkey-cli gets the same treatment (archiver#564) ----------------------
+#
+# The resolved client is named wherever the script names a client, and the
+# credential reaches it the way it reached redis-cli: REDISCLI_AUTH, never argv.
+# valkey-cli 7.2.4 honours REDISCLI_AUTH [stated: CannObserv/replicator#258].
+
+
+def test_valkey_cli_gets_the_password_by_environment_only(tmp_path: Path) -> None:
+    """archiver#253's posture, unchanged for the other client."""
+    bindir = _stub_redis_cli(tmp_path, version="7.2.4", name="valkey-cli")
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": f"redis://default:{_SECRET}@broker:6379/0"})
+
+    assert result.returncode == 0, result.stderr
+    assert _called_names(tmp_path) == ["valkey-cli", "valkey-cli"]
+    assert not [arg for arg in _all_args(tmp_path) if _SECRET in arg]
+    assert all(auth == _SECRET for _, auth in _calls(tmp_path))
+
+
+def test_relayed_stderr_is_labelled_with_the_resolved_client(tmp_path: Path) -> None:
+    bindir = _stub_redis_cli(
+        tmp_path, version="7.2.4", stderr=_CLI_PASSWORD_WARNING, name="valkey-cli"
+    )
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://default:pw@broker:6379/0"})
+
+    assert "check_redis_floor: valkey-cli said: Warning" in result.stderr
+    assert "redis-cli" not in result.stderr
+
+
+def test_empty_username_diagnostic_names_the_resolved_client(tmp_path: Path) -> None:
+    bindir = _stub_redis_cli(
+        tmp_path, version=None, stderr=_WRONGPASS, exit_code=1, name="valkey-cli"
+    )
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://:pw@broker:6379/0"})
+
+    assert "valkey-cli sends a two-argument AUTH" in result.stderr
+    assert "redis-cli" not in result.stderr
+
+
+def test_uncapped_hint_names_the_resolved_client(tmp_path: Path) -> None:
+    bindir = _stub_redis_cli(tmp_path, version="7.2.4", maxmemory="0", name="valkey-cli")
+    result = _run(bindir, {"ARCHIVER_REDIS_URL": "redis://localhost:6379/0"})
+
+    assert "via: valkey-cli CONFIG SET maxmemory" in result.stderr
+    assert "redis-cli" not in result.stderr

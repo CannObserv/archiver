@@ -311,9 +311,14 @@ genuinely broken. Both probes are `INFO` (`server`, then `memory`), so archiver'
 broker ACL needs `+info` and **not** `+config|get` - that grant cannot be narrowed
 to one parameter on Redis 7.0 and also reads `requirepass` (archiver#257,
 CannObserv/broker#50). The probes are `timeout`-bounded (`ARCHIVER_REDIS_FLOOR_TIMEOUT`, default 5s)
-so it can never hang startup, and warns when `redis-cli` lacks TLS support for a
+so it can never hang startup, and warns when the client lacks TLS support for a
 `rediss://` URL; it soft-skips (never blocks) on a dormant or unreachable broker
-and blocks only a genuinely-<7.0 reachable one. It runs from the live release
+and blocks only a genuinely-<7.0 reachable one. The client is resolved, not
+named (archiver#564): `valkey-cli` (package `valkey-tools`, the broker's own
+client since CannObserv/broker#85) if present, else `redis-cli`; with neither it
+soft-skips and says so. The success line names the one that ran - `meets the
+>=7.0 floor (via redis-cli)` - and either gets the password by `REDISCLI_AUTH`,
+never argv (archiver#253). It runs from the live release
 (`/srv/archiver/live/scripts/`), so an edit ships with `scripts/deploy.sh`.
 
 
