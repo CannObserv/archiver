@@ -44,20 +44,36 @@ if [ -z "${URL}" ]; then
   exit 0
 fi
 
-if ! command -v redis-cli >/dev/null 2>&1; then
-  echo "check_redis_floor: redis-cli not found — cannot verify floor, not blocking start" >&2
+# --- Resolve the client (archiver#564) --------------------------------------
+# valkey-cli if present, else redis-cli: the broker runs Valkey since
+# CannObserv/broker#85, and its client ships in valkey-tools, not redis-tools.
+# A host that keeps one engine purges redis-tools, and a script that named
+# redis-cli would then skip the floor on every start with one quiet line. With
+# neither, CLIENT stays valkey-cli so the message below names the package.
+# Missing stays soft: the producer needs no CLI. Both read REDISCLI_AUTH, take
+# -h/-p/--user/-n/--tls, and send AUTH then the command
+# (CannObserv/replicator#258). Every message below names ${CLIENT}.
+if command -v valkey-cli >/dev/null 2>&1 || ! command -v redis-cli >/dev/null 2>&1; then
+  CLIENT=valkey-cli
+else
+  CLIENT=redis-cli
+fi
+
+if ! command -v "${CLIENT}" >/dev/null 2>&1; then
+  echo "check_redis_floor: neither valkey-cli nor redis-cli found (install valkey-tools) —" >&2
+  echo "check_redis_floor: cannot verify floor, not blocking start" >&2
   exit 0
 fi
 
-# A rediss:// URL needs a TLS-capable redis-cli; a build without `--tls` cannot
+# A rediss:// URL needs a TLS-capable client; a build without `--tls` cannot
 # connect, so INFO returns nothing and the check silently no-ops (soft-skips
 # below). Warn so that gap is visible — relevant at a managed-provider migration,
 # where the URL becomes rediss:// but the floor still matters.
 case "${URL}" in
   rediss://*)
-    if ! redis-cli --help 2>&1 | grep -q -- '--tls'; then
-      echo "check_redis_floor: redis-cli lacks TLS support (no --tls) for a rediss:// URL —" >&2
-      echo "check_redis_floor: the floor check will no-op; install a TLS-capable redis-cli" >&2
+    if ! "${CLIENT}" --help 2>&1 | grep -q -- '--tls'; then
+      echo "check_redis_floor: ${CLIENT} lacks TLS support (no --tls) for a rediss:// URL —" >&2
+      echo "check_redis_floor: the floor check will no-op; install a TLS-capable ${CLIENT}" >&2
     fi
     ;;
 esac
@@ -66,7 +82,8 @@ esac
 # NOT `redis-cli -u "${URL}"` (archiver#253). The URL carries the broker
 # password, and an argument vector is world-readable (/proc/<pid>/cmdline, mode
 # 444) where the environment is not (/proc/<pid>/environ, mode 400). redis-cli
-# reads REDISCLI_AUTH and documents it as the safe path. The same holds for
+# reads REDISCLI_AUTH and documents it as the safe path; valkey-cli honours it
+# too (archiver#564). The same holds for
 # every process the password passes through - `timeout` included - so it is
 # handed over as a prefix assignment, never as an `env VAR=...` argument.
 #
@@ -189,7 +206,7 @@ with_auth() {
 TIMEOUT_SECS="${ARCHIVER_REDIS_FLOOR_TIMEOUT:-5}"
 TIMEOUT_BIN="$(command -v timeout || true)"
 
-# Run one redis-cli command against the broker, bounded by the timeout when available.
+# Run one ${CLIENT} command against the broker, bounded by the timeout when available.
 # Stdout is the raw reply with CRs stripped. Stderr is CAPTURED into PROBE_ERR
 # rather than discarded (archiver#195): an authentication rejection and an
 # unreachable host both produce an empty reply, and stderr is the only thing
@@ -207,9 +224,9 @@ PROBE_OUT=""
 PROBE_ERR=""
 redis_probe() {
   if [ -n "${TIMEOUT_BIN}" ]; then
-    PROBE_OUT="$(with_auth "${TIMEOUT_BIN}" "${TIMEOUT_SECS}" redis-cli "${REDIS_ARGS[@]}" "$@" 2>"${ERR_FILE}" | tr -d '\r')"
+    PROBE_OUT="$(with_auth "${TIMEOUT_BIN}" "${TIMEOUT_SECS}" "${CLIENT}" "${REDIS_ARGS[@]}" "$@" 2>"${ERR_FILE}" | tr -d '\r')"
   else
-    PROBE_OUT="$(with_auth redis-cli "${REDIS_ARGS[@]}" "$@" 2>"${ERR_FILE}" | tr -d '\r')"
+    PROBE_OUT="$(with_auth "${CLIENT}" "${REDIS_ARGS[@]}" "$@" 2>"${ERR_FILE}" | tr -d '\r')"
   fi
   # Unfiltered, deliberately (archiver#253). redis-cli's "password on the
   # command line may not be safe" advisory used to be dropped here because
@@ -234,7 +251,7 @@ quote_probe_err() {
 # would hide the advisory above on exactly the starts that go green.
 relay_probe_err() {
   if [ -n "${PROBE_ERR}" ]; then
-    quote_probe_err "redis-cli said"
+    quote_probe_err "${CLIENT} said"
   fi
 }
 
@@ -275,7 +292,7 @@ if [ -z "${version}" ]; then
       quote_probe_err "broker said"
       echo "check_redis_floor: FIRST thing to check is the URL's username, not the password." >&2
       echo "check_redis_floor: 'redis://:PASSWORD@host' authenticates for redis-py and FAILS here —" >&2
-      echo "check_redis_floor: redis-cli sends a two-argument AUTH \"\" PASSWORD against a user that" >&2
+      echo "check_redis_floor: ${CLIENT} sends a two-argument AUTH \"\" PASSWORD against a user that" >&2
       echo "check_redis_floor: does not exist. Write 'redis://default:PASSWORD@host' (archiver#195)." >&2
       echo "check_redis_floor: not blocking start — this client and the service's disagree about" >&2
       echo "check_redis_floor: exactly this URL form, so a refusal here is not evidence about it" >&2
@@ -302,7 +319,7 @@ if ! [ "${major}" -ge 7 ] 2>/dev/null; then
   exit 1
 fi
 
-echo "check_redis_floor: Redis ${version} meets the >=7.0 floor"
+echo "check_redis_floor: Redis ${version} meets the >=7.0 floor (via ${CLIENT})"
 
 # --- 2. Live memory cap (warn only, archiver#128) --------------------------
 # Sequencing is intentional: this runs only once the version check has passed, so
@@ -335,7 +352,7 @@ if [ "${maxmemory}" = "0" ]; then
   echo "check_redis_floor: refused, so an untrimmed stream grows until the kernel OOM-kills" >&2
   echo "check_redis_floor: redis-server instead of erroring. The cap is the maxmemory directive in" >&2
   echo "check_redis_floor: CannObserv/broker deploy/redis.conf.broker (authoritative); apply live" >&2
-  echo "check_redis_floor: without a restart via: redis-cli CONFIG SET maxmemory <value from that" >&2
+  echo "check_redis_floor: without a restart via: ${CLIENT} CONFIG SET maxmemory <value from that" >&2
   echo "check_redis_floor: file> — CONFIG SET takes the same unit suffixes, so copy it verbatim" >&2
   exit 0
 fi
