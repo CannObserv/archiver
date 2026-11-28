@@ -70,11 +70,21 @@
 
   {% if swapped %}
   {# After a swap move focus: to Confirm under a warning, else to the heading
-     (archiver#78 pattern). Rendered only for a swap - never on page load. #}
+     (archiver#78 pattern). Rendered only for a swap - never on page load.
+     Confirm takes focus only at htmx:afterSettle: htmx binds a swapped form in
+     settle, and an Enter on a Confirm focused before then submits the form
+     natively - a second, plain POST (seen on 8001, archiver#379). #}
   <script>
     (function () {
-      var el = document.getElementById("{{ 'render-confirm' if render_change else 'render-heading' }}");
-      if (el) { el.focus(); }
+      function focusTarget() {
+        var el = document.getElementById("{{ 'render-confirm' if render_change else 'render-heading' }}");
+        if (el) { el.focus(); }
+      }
+      {% if render_change %}
+      document.addEventListener("htmx:afterSettle", focusTarget, { once: true });
+      {% else %}
+      focusTarget();
+      {% endif %}
     }());
   </script>
   {% endif %}

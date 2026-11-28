@@ -147,6 +147,9 @@ async def test_a_change_comes_back_as_a_warning_with_a_pinned_confirm(client, se
     assert 'name="render" value="browser"' in card
     assert 'name="acknowledge" value="1"' in card
     assert _FOCUS_CONFIRM in card
+    # Only once htmx has bound the swapped form: an Enter before then submits
+    # it natively (tests/browser/test_render_confirm.py).
+    assert '"htmx:afterSettle"' in card
     assert "HX-Trigger" not in r.headers
 
 
