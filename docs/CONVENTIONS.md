@@ -344,7 +344,7 @@ because `clients/python/pyproject.toml` carries its own table - which, having
 no `select`, tracked ruff's *default* rule set and picked up 91 findings the
 day those defaults widened. That config now selects its rules explicitly and
 excludes the generated tree under `[tool.ruff.lint]` only: `ruff format` must
-still reach it, because the `client-drift` gate formats it and diffs the result
+still reach it, because the client-drift check (a `lint` step) formats it and diffs the result
 against the committed tree (`clients/python/scripts/regen.sh` delegates its
 write to that gate). A `lint.exclude` pattern filters per file rather than
 pruning the walk, so the trailing `/**` is load-bearing. The generator's own
@@ -362,19 +362,22 @@ The checks behind every rule above, by file (moved from the layout tree in
 [ARCHITECTURE.md](ARCHITECTURE.md#project-layout)):
 
 ```
-.github/workflows/             CI (ci.yml) — lint job (ruff check + ruff format --check
-                               + check_version_lockstep.py),
-                               test job (Postgres service container, alembic upgrade,
-                               pytest), client-drift job (regen vendored clients
+.github/workflows/             CI (ci.yml) — merge-check job (push only: skips the
+                               rest when a passing PR run tested the same tree,
+                               scripts/ci_tested.sh, #460), lint job (ruff check +
+                               ruff format --check + check_version_lockstep.py +
+                               client-drift: regen vendored clients
                                from committed OpenAPI snapshots, fail on diff;
-                               then the SDK's own pytest suite under its lockfile),
-                               and changelog job (changes under
+                               then the SDK's own pytest suite under its lockfile;
+                               + changelog: changes under
                                alembic/versions/, src/api/routes/,
                                src/api/schemas/, or clients/python/ must touch
                                CHANGELOG.md — path-triggered, not commit-type;
                                opt out via `no-changelog` PR label; then
                                scripts/sdk_tag.py check: every SDK release on
-                               the base has its sdk-v tag, #409).
+                               the base has its sdk-v tag, #409), test job
+                               (Postgres service container, alembic upgrade,
+                               pytest), browser job (#546).
                                Triggers on push/PR to main.
                                audit.yml — scripts/audit_lock.sh on push, PR, weekly
                                and dispatch; report-only, outside deploy.sh's gate

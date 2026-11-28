@@ -60,7 +60,7 @@ The boundaries an `ls` will not explain (layout tree: Detail Docs):
   **422s** - deliberate, see [docs/SCREENS.md](docs/SCREENS.md).
 - `alembic/` is scoped to the `information` schema *inside* the archiver database.
 - `clients/python/` is the one vendored SDK - regenerated from a committed
-  OpenAPI snapshot, gated by the CI `client-drift` job; never hand-edit
+  OpenAPI snapshot, gated by CI's client-drift check (a `lint` step); never hand-edit
   `generated/`.
 - `src/core/db_safety.py` is mirrored by `scripts/dev_server.sh`, kept in step by
   `tests/scripts/test_db_guard_parity.py`.

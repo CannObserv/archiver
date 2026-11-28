@@ -69,9 +69,9 @@ otherwise the start fails after the switch, and the switch back costs a second r
 In order, each step refusing before anything switches:
 
 1. **CI gate** (D6): the newest `push` run of `ci.yml` on `main` for exactly that commit,
-   every job `success`, `lint test client-drift changelog` among them. Pending waits up to
-   10 min; a commit with no run (not the tip of its push) is refused. Unauthenticated: the
-   repo is public.
+   every job `success`, `lint test` among them; jobs `merge-check` skipped pass only by
+   origin/main's `scripts/ci_tested.sh` (#460). Pending waits up to 10 min; a commit with
+   no run (not the tip of its push) is refused. Unauthenticated: the repo is public.
 2. **Build** `releases/<build>`, or reuse a finished one whose venv imports: `git archive`;
    `uv sync --locked --no-dev` through the release's `scripts/co-pypi.sh`, its key named by
    `/etc/archiver/deploy.env` (§ The co-pypi index); one Alembic head; **every unit's

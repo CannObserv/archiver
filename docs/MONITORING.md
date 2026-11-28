@@ -23,7 +23,7 @@ Ported from processor#35, itself from status#12; the rules are in `src/core/drif
 | Verdict | When | Status sees |
 |---|---|---|
 | `ok` | live is `main`; or behind only in paths that never run; or behind in code for 8 h or less | `ok` |
-| `lag` | behind in code for more than 8 h since the push that brought it | `alert`, naming `main`'s CI result and the remedy |
+| `lag` | behind in code for more than 8 h since the push that brought it | `alert`, naming `main`'s CI result and the remedy (`success` for a merge whose jobs `merge-check` skipped, #460: the push run still exists, so it still clocks the push) |
 | `off_main` | live is not an ancestor of `main` (or GitHub doesn't know it) | `alert` at once |
 | `unstamped` | the release has no `REVISION` | `alert` at once |
 | `test` | `--test-alert`, by hand | `alert` |
@@ -31,7 +31,7 @@ Ported from processor#35, itself from status#12; the rules are in `src/core/drif
 
 **What runs** is an allowlist, `RUNTIME_DIRS`/`RUNTIME_FILES` in `src/core/drift.py`:
 `src/`, `alembic/`, `alembic.ini`, `deploy/`, `scripts/deploy.sh`,
-`scripts/check_redis_floor.sh`, `pyproject.toml`, `uv.lock`. A docs, tests, skills or
+`scripts/ci_tested.sh`, `scripts/check_redis_floor.sh`, `pyproject.toml`, `uv.lock`. A docs, tests, skills or
 SDK lag is `ok` however old. `tests/core/test_drift.py` holds every path and module a unit
 executes to that list, so a new `ExecStart` cannot slip out of it.
 

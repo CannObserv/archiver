@@ -6,9 +6,9 @@ access_token``, a masked step output). That token goes to the ``uv sync`` step
 alone, as ``UV_INDEX_CO_PYPI_USERNAME`` / ``_PASSWORD``: every later ``uv run``
 finds the venv synced and downloads nothing, so no later step holds it. The
 sync is ``--locked``: with a token present, an unlocked sync would re-lock
-against the index instead of failing. ``client-drift`` and ``changelog`` sync
-nothing private and get no ``id-token``. Ported from CannObserv/broker#144's
-``ci.yml``.
+against the index instead of failing. ``merge-check`` syncs nothing and gets
+no ``id-token``; ``client-drift`` and ``changelog``, which had none either, are
+steps of ``lint`` since #460. Ported from CannObserv/broker#144's ``ci.yml``.
 """
 
 from pathlib import Path
@@ -65,7 +65,7 @@ def test_no_step_syncs_a_wheelhouse(name: str) -> None:
     assert "wheelhouse" not in runs
 
 
-@pytest.mark.parametrize("name", ["client-drift", "changelog"])
+@pytest.mark.parametrize("name", ["merge-check"])
 def test_a_job_that_syncs_nothing_private_gets_no_oidc(name: str) -> None:
     job = _jobs()[name]
     assert job.get("permissions", {}).get("id-token") != "write"

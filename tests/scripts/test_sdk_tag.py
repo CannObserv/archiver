@@ -218,10 +218,8 @@ def test_unknown_subcommand_is_a_usage_error(repo: Path) -> None:
 
 
 def test_ci_changelog_job_runs_the_check_against_the_base() -> None:
-    """D3: the gate lives in the changelog job, which already fetches full history."""
-    job = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"][
-        "changelog"
-    ]
+    """D3: the gate sits with the changelog check, in lint since #460, on full history."""
+    job = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]["lint"]
     assert job["steps"][0]["with"]["fetch-depth"] == 0
     runs = [s for s in job["steps"] if "scripts/sdk_tag.py check" in s.get("run", "")]
     assert len(runs) == 1

@@ -50,9 +50,12 @@ CI_POLL_SECONDS="${ARCHIVER_DEPLOY_CI_POLL_SECONDS:-30}"
 # The interpreter every release venv is built on: never a uv-managed one under
 # /home (processor point 2).
 PYTHON="${ARCHIVER_DEPLOY_PYTHON:-/usr/bin/python3.12}"
-# The jobs a run must have; tests/deploy holds ci.yml to them. Every job a run
-# lists must pass too, named here or not (status CR 6).
-CI_JOBS=(lint test client-drift changelog)
+# The jobs a run must have; tests/deploy holds ci.yml to them, and
+# scripts/ci_tested.sh's REQUIRED_JOBS to them. Every job a run lists must pass
+# too, named here or not (status CR 6), except in a push run merge-check
+# skipped, which passes on its PR run's evidence instead (#460).
+CI_JOBS=(lint test)
+SKIP_JOB=merge-check
 GITHUB_API="https://api.github.com/repos/CannObserv/archiver"
 ETC="${ARCHIVER_DEPLOY_ETC:-/etc}"
 UNIT_DIR="$ETC/systemd/system"
@@ -264,7 +267,8 @@ done < <(unit_credentials)
 # --- CI (status#11) --------------------------------------------------------
 
 # Unauthenticated: the repo is public, and 60 requests an hour per address
-# covers a deploy's 2 (22 waiting the full 600 s).
+# covers a deploy's 2 (22 waiting the full 600 s), 4 for a push run merge-check
+# skipped, and at most 6 (#460).
 github() { # <path>
   local out
   if out="$(curl -sS --fail-with-body --max-time 10 \
@@ -320,12 +324,48 @@ finished_run() {
   done
 }
 
+# A push run merge-check skipped (#460): it concluded success, merge-check
+# passed, and every other job was skipped. Anything else is judged job by job.
+skipped_run() { # <run> <jobs>
+  [[ "$(jq -r .conclusion <<<"$1")" == success ]] &&
+    jq -e --arg skip "$SKIP_JOB" '(.jobs | length) > 1
+      and any(.jobs[]; .name == $skip and .conclusion == "success")
+      and all(.jobs[]; .name == $skip or .conclusion == "skipped")' <<<"$2" >/dev/null 2>&1
+}
+
+# The evidence for a skipped run: the rule merge-check applied, re-applied now
+# and never taken on merge-check's word. origin/main's copy, as with this
+# script (CR 10), and unauthenticated like every call here.
+tested_evidence() { # <push run url>
+  local rule evidence code=0
+  rule="$(git -C "$SRC" show origin/main:scripts/ci_tested.sh 2>/dev/null)" ||
+    die "merge-check skipped $build's jobs, and origin/main has no scripts/ci_tested.sh to check" \
+      "why. Nothing was built; pass --skip-ci. Run: $1"
+  evidence="$(cd "$SRC" && env -u CI_TESTED_TOKEN bash -c "$rule" ci_tested "$sha")" || code=$?
+  case "$code" in
+    0) printf '%s\n' "$evidence" ;;
+    1) die "CI did not pass for $build: merge-check skipped its jobs, and no passing pull_request" \
+      "run tested its tree (above). Nothing was built. \"Re-run all jobs\" on the run: merge-check" \
+      "decides again and, with no evidence, runs every job. A rollback whose PR run GitHub no" \
+      "longer lists: --skip-ci, saying why. Run: $1" ;;
+    *) die "GitHub gave no usable answer about the pull_request run that tested $build (above)." \
+      "Nothing was built; deploy again later, or pass --skip-ci. Run: $1" ;;
+  esac
+}
+
 ci_gate() {
-  local run url conclusion jobs problems
+  local run url conclusion jobs problems evidence
   run="$(finished_run)" || exit 1
   url="$(jq -r .html_url <<<"$run")"
   conclusion="$(jq -r '.conclusion // "nothing"' <<<"$run")"
   jobs="$(github "actions/runs/$(jq -r .id <<<"$run")/jobs?per_page=100")" || exit 1
+  if skipped_run "$run" "$jobs"; then
+    evidence="$(tested_evidence "$url")" || exit 1
+    evidence="$(jq -r '"\(.html_url) (tree \(.tree[:12]))"' <<<"$evidence")"
+    note "CI passed for $build on $evidence; merge-check skipped its push run: $url"
+    journal "live: CI passed for $build on $evidence; merge-check skipped its push run ($url)"
+    return
+  fi
   problems="$(jq -r --arg required "${CI_JOBS[*]}" '[
       (.jobs[] | select(.conclusion != "success") | "\(.name) (\(.conclusion // .status))"),
       (($required | split(" "))[] as $name | select(any(.jobs[]; .name == $name) | not)

@@ -363,6 +363,8 @@ tests/                         Mirrors src/ structure; tests/integration/ for cr
 scripts/                       deploy.sh (build a release from a pushed main commit,
                                rehearse + migrate, switch /srv/archiver/live, verify,
                                switch back on failure; archiver#330, DEPLOYMENT.md) +
+                               ci_tested.sh (tested-tree rule, merge-check +
+                               deploy.sh; #460) +
                                co-pypi.sh + co_pypi_token.py (run one uv command with a
                                co-pypi index token; a checkout's sync, and deploy.sh's
                                in each release; archiver#498) +
@@ -371,7 +373,7 @@ scripts/                       deploy.sh (build a release from a pushed main com
                                once per cluster; archiver#233, BACKUP.md) +
                                check_client_drift.py (regen vendored clients from
                                committed OpenAPI snapshots; diff vs generated/;
-                               CI gate, see client-drift job) +
+                               CI gate, a lint step) +
                                check_changelog_on_push.sh (pre-push guard) +
                                check_changelog_lib.sh (its trigger-path predicate) +
                                test_check_changelog.sh (its tests; pre-push too) +

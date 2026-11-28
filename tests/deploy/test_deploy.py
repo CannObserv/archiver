@@ -46,6 +46,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = REPO_ROOT / "scripts" / "deploy.sh"
+RULE = REPO_ROOT / "scripts" / "ci_tested.sh"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 # FAKE_SCHEMA plays both databases, FAKE_DEV_SCHEMA the rehearsal's alone. An
@@ -176,7 +177,8 @@ exit 0
 
 # GitHub's Actions API answers from <tmp>/ci: runs-<n>.json in turn, the last
 # repeating, and jobs-<id>.json. With none written, one green push run on main
-# for whatever commit was asked about. FAKE_CI_ERROR is GitHub refusing.
+# for whatever commit was asked about. pull_request runs (scripts/ci_tested.sh,
+# #460) answer from pr-runs.json, else none. FAKE_CI_ERROR is GitHub refusing.
 #
 # /health answers for whichever release `live` names, as the restarted API
 # would: its REVISION, else null. With no `live` link the checkout-backed unit
@@ -186,6 +188,7 @@ exit 0
 STUB_CURL = r"""#!/usr/bin/env bash
 url="${@: -1}"
 echo "curl $url" >> "$FAKE_LOG"
+[[ " $* " == *" -H @"* ]] && echo "curl-authenticated $url" >> "$FAKE_LOG"
 if [[ "$url" == https://api.github.com/* ]]; then
   ci="$(dirname "$FAKE_LOG")/ci"
   if [[ -n "${FAKE_CI_ERROR:-}" ]]; then
@@ -197,10 +200,11 @@ if [[ "$url" == https://api.github.com/* ]]; then
       id="${url#*/actions/runs/}"
       id="${id%%/*}"
       cat "$ci/jobs-$id.json" 2>/dev/null || echo '{"jobs":[
+        {"name":"merge-check","status":"completed","conclusion":"success"},
         {"name":"lint","status":"completed","conclusion":"success"},
-        {"name":"test","status":"completed","conclusion":"success"},
-        {"name":"client-drift","status":"completed","conclusion":"success"},
-        {"name":"changelog","status":"completed","conclusion":"success"}]}' ;;
+        {"name":"test","status":"completed","conclusion":"success"}]}' ;;
+    *event=pull_request*)
+      cat "$ci/pr-runs.json" 2>/dev/null || echo '{"workflow_runs":[]}' ;;
     *)
       sha="${url#*head_sha=}"
       sha="${sha%%&*}"
@@ -355,6 +359,8 @@ class World:
         scripts = self.checkout / "scripts"
         scripts.mkdir()
         shutil.copy(DEPLOY, scripts / "deploy.sh")
+        # And the tested-tree rule it reads from origin/main (#460).
+        shutil.copy(RULE, scripts / "ci_tested.sh")
         # And the co-pypi wrapper each release syncs through (#498), played.
         (scripts / "co-pypi.sh").write_text(STUB_CO_PYPI)
         # And the code that names its release on /health: without it no commit
@@ -367,6 +373,7 @@ class World:
             self.checkout,
             "add",
             "scripts/deploy.sh",
+            "scripts/ci_tested.sh",
             "scripts/co-pypi.sh",
             "src/core/build.py",
             "src/core/reader_grants.py",
@@ -472,17 +479,46 @@ class World:
             body = runs if isinstance(runs, str) else json.dumps({"workflow_runs": runs})
             (self.ci / f"runs-{n}.json").write_text(body)
 
-    def ci_jobs(self, run_id: int, **conclusions: str) -> None:
-        """A run's jobs by conclusion (``client_drift`` for client-drift); absent ones green."""
-        jobs = {"lint": "success", "test": "success", "client-drift": "success"}
-        jobs["changelog"] = "success"
+    def ci_jobs(self, run_id: int, *, tree: str | None = None, **conclusions: str) -> None:
+        """A run's jobs by conclusion (``merge_check`` for merge-check); absent ones green.
+
+        *tree*, when given, is what lint states it tested (a pull_request run, #460).
+        """
+        jobs = {"merge-check": "success", "lint": "success", "test": "success"}
         jobs.update({k.replace("_", "-"): v for k, v in conclusions.items()})
         body = [
-            {"name": name, "status": "completed", "conclusion": conclusion}
+            {"name": name, "status": "completed", "conclusion": conclusion, "steps": []}
             for name, conclusion in jobs.items()
             if conclusion != "absent"
         ]
+        for job in body:
+            if job["name"] == "lint" and tree:
+                job["steps"] = [{"name": f"tested tree {tree}", "conclusion": "success"}]
         (self.ci / f"jobs-{run_id}.json").write_text(json.dumps({"jobs": body}))
+
+    def pr_runs(self, *runs: dict) -> None:
+        (self.ci / "pr-runs.json").write_text(json.dumps({"workflow_runs": list(runs)}))
+
+    def merge_pr(self) -> tuple[str, str]:
+        """Merge a branch into origin's main with a merge commit; (merge, PR head)."""
+        pusher = self.tmp / "merger"
+        if not pusher.exists():
+            git(self.tmp, "clone", "-q", str(self.origin), str(pusher))
+            git(pusher, "config", "user.email", "t@example.com")
+            git(pusher, "config", "user.name", "t")
+        git(pusher, "fetch", "-q", "origin")
+        git(pusher, "switch", "-q", "-C", "pr", "origin/main")
+        head = commit(pusher, "pr-head")
+        git(pusher, "switch", "-q", "-C", "main", "origin/main")
+        git(pusher, "merge", "-q", "--no-ff", "-m", "Merge pull request #1", "pr")
+        git(pusher, "push", "-q", "origin", "main")
+        git(self.checkout, "fetch", "-q", "origin")
+        merge = git(pusher, "rev-parse", "HEAD")
+        self.main.append(merge)
+        return merge, head
+
+    def tree(self, sha: str) -> str:
+        return git(self.checkout, "rev-parse", f"{sha}^{{tree}}")
 
     def calls(self) -> list[str]:
         return self.log.read_text().splitlines()
@@ -1049,10 +1085,10 @@ class TestTheCIGate:
 
     def test_a_failed_job_is_refused_by_name_before_anything_is_built(self, world):
         world.ci_answers([ci_run(7, world.main[-1])])
-        world.ci_jobs(7, client_drift="failure")
+        world.ci_jobs(7, test="failure")
         result = world.run()
         assert result.returncode == 1
-        assert "client-drift (failure)" in result.stderr
+        assert "test (failure)" in result.stderr
         assert "lint (" not in result.stderr
         assert "https://github.test/runs/7" in result.stderr
         assert_nothing_happened(world)
@@ -1061,10 +1097,10 @@ class TestTheCIGate:
     def test_a_required_job_that_did_not_succeed_is_not_a_pass(self, world, conclusion):
         """A skipped job leaves the run's own conclusion 'success'."""
         world.ci_answers([ci_run(7, world.main[-1])])
-        world.ci_jobs(7, changelog=conclusion)
+        world.ci_jobs(7, test=conclusion)
         result = world.run()
         assert result.returncode == 1
-        assert "changelog (" in result.stderr
+        assert "test (" in result.stderr
         assert_nothing_happened(world)
 
     def test_a_failed_job_the_checkout_does_not_know_is_refused(self, world):
@@ -1077,7 +1113,7 @@ class TestTheCIGate:
 
     def test_a_cancelled_run_says_how_to_recover(self, world):
         world.ci_answers([ci_run(7, world.main[-1], conclusion="cancelled")])
-        world.ci_jobs(7, lint="absent", test="absent", client_drift="absent", changelog="absent")
+        world.ci_jobs(7, merge_check="absent", lint="absent", test="absent")
         result = world.run()
         assert result.returncode == 1
         assert "run concluded cancelled" in result.stderr
@@ -1152,11 +1188,138 @@ class TestTheCIGate:
         assert required, "deploy.sh names its jobs in CI_JOBS=(...)"
         workflow = yaml.safe_load(CI_WORKFLOW.read_text())
         jobs = {job.get("name", key): job for key, job in workflow["jobs"].items()}
-        assert set(required.group(1).split()) == {"lint", "test", "client-drift", "changelog"}
+        assert set(required.group(1).split()) == {"lint", "test"}
         assert set(required.group(1).split()) <= set(jobs)
         for name in required.group(1).split():
             assert "strategy" not in jobs[name] and "uses" not in jobs[name], name
         assert "main" in workflow.get(True, workflow.get("on"))["push"]["branches"]
+
+
+def pr_run(run_id: int, head: str, conclusion: str = "success") -> dict:
+    """A pull_request run of ci.yml from this repo, as the runs API lists it."""
+    run = ci_run(run_id, head, event="pull_request", branch="pr", conclusion=conclusion)
+    run["head_repository"] = {"full_name": "CannObserv/archiver"}
+    return run
+
+
+class TestTheSkippedPushRun:
+    """#460: a push run merge-check skipped passes on the PR run that tested its tree.
+
+    The gate re-decides with origin/main's scripts/ci_tested.sh, the rule
+    merge-check applied: it never takes merge-check's word.
+    """
+
+    SKIPPED = {"lint": "skipped", "test": "skipped", "browser": "skipped"}
+
+    def _skipped_merge(self, world, *, pr: str = "success", tree: str | None = None) -> str:
+        merge, head = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, **self.SKIPPED)
+        world.pr_runs(pr_run(5, head, conclusion=pr))
+        world.ci_jobs(5, merge_check="skipped", browser="success", tree=tree or world.tree(merge))
+        return merge
+
+    def test_it_deploys_on_the_pr_run_that_tested_its_tree(self, world):
+        merge = self._skipped_merge(world)
+        result = world.run(FAKE_NEW_BUILD=world.build(merge))
+        assert_ok(result)
+        assert world.live() == f"releases/{world.build(merge)}"
+        calls = world.calls()
+        passed = calls[index_of(calls, "CI passed")]
+        assert passed.startswith("logger -t archiver-deploy ")
+        for needle in (world.build(merge), "https://github.test/runs/5", "merge-check"):
+            assert needle in passed
+        assert index_of(calls, "CI passed") < index_of(calls, "co-pypi ")
+
+    def test_it_costs_two_more_requests(self, world):
+        merge = self._skipped_merge(world)
+        assert_ok(world.run(FAKE_NEW_BUILD=world.build(merge)))
+        runs, jobs, pr_runs, pr_jobs = world.github_calls()
+        assert "event=push" in runs and jobs.endswith("/runs/7/jobs?per_page=100")
+        assert "event=pull_request" in pr_runs and pr_jobs.endswith("/runs/5/jobs?per_page=100")
+
+    def test_it_stays_unauthenticated(self, world):
+        merge = self._skipped_merge(world)
+        result = world.run(FAKE_NEW_BUILD=world.build(merge), CI_TESTED_TOKEN="ghs_x")
+        assert_ok(result)
+        assert not [c for c in world.calls() if c.startswith("curl-authenticated")]
+
+    def test_a_pr_run_that_tested_another_tree_is_refused(self, world):
+        """A base that moved after the PR run: merge-check would have run in full."""
+        self._skipped_merge(world, tree="e" * 40)
+        result = world.run()
+        assert result.returncode == 1
+        assert "eeeeeeeeeeee" in result.stderr
+        assert "no passing pull_request run tested" in result.stderr
+        assert "https://github.test/runs/7" in result.stderr
+        # CR 2: a re-run makes merge-check decide again, and with no evidence it runs every job.
+        assert "Re-run all jobs" in result.stderr
+        assert_nothing_happened(world)
+
+    def test_a_rollback_whose_pr_run_github_no_longer_lists_says_skip_ci(self, world):
+        """CR 3: an old skipped merge needs its PR run; once GitHub drops it, --skip-ci."""
+        merge, _ = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, **self.SKIPPED)
+        world.pr_runs()
+        result = world.run()
+        assert result.returncode == 1
+        assert "no longer lists" in result.stderr
+        assert "--skip-ci" in result.stderr
+        assert_nothing_happened(world)
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+    def test_a_red_pr_run_is_refused(self, world, conclusion):
+        """#409 CR 6: a red PR run never counts, whatever merge-check said."""
+        self._skipped_merge(world, pr=conclusion)
+        result = world.run()
+        assert result.returncode == 1
+        assert "no passing pull_request run" in result.stderr
+        assert_nothing_happened(world)
+
+    def test_github_not_answering_about_the_pr_run_says_deploy_again(self, world):
+        merge, _ = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, **self.SKIPPED)
+        (world.ci / "pr-runs.json").write_text("<html>unicorn</html>")
+        result = world.run()
+        assert result.returncode == 1
+        assert "deploy again later" in result.stderr
+        assert "--skip-ci" in result.stderr
+        assert_nothing_happened(world)
+
+    def test_the_rule_is_origin_main_s_never_the_checkout_s(self, world):
+        self._skipped_merge(world, tree="e" * 40)
+        forged = world.checkout / "scripts" / "ci_tested.sh"
+        forged.write_text('#!/usr/bin/env bash\necho \'{"id":5,"html_url":"x","tree":"x"}\'\n')
+        result = world.run()
+        assert result.returncode == 1
+        assert "no passing pull_request run tested" in result.stderr
+        assert_nothing_happened(world)
+
+    def test_some_jobs_skipped_and_some_run_is_no_skip(self, world):
+        merge, _ = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, lint="skipped")
+        result = world.run()
+        assert result.returncode == 1
+        assert "lint (skipped)" in result.stderr
+        assert len(world.github_calls()) == 2
+        assert_nothing_happened(world)
+
+    def test_skipped_jobs_without_merge_check_passing_are_no_skip(self, world):
+        merge, _ = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, merge_check="failure", **self.SKIPPED)
+        result = world.run()
+        assert result.returncode == 1
+        assert "merge-check (failure)" in result.stderr
+        assert len(world.github_calls()) == 2
+        assert_nothing_happened(world)
+
+    def test_the_gate_and_the_rule_name_the_same_skipping_job(self):
+        for path in (DEPLOY, RULE):
+            assert re.search(r"^SKIP_JOB=merge-check$", path.read_text(), re.M), path.name
 
 
 class TestReleases:

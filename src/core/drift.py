@@ -85,6 +85,8 @@ RUNTIME_FILES = frozenset(
     {
         "alembic.ini",
         "scripts/deploy.sh",
+        # deploy.sh runs origin/main's copy to accept a skipped push run (#460).
+        "scripts/ci_tested.sh",
         "scripts/check_redis_floor.sh",
         "pyproject.toml",
         "uv.lock",
