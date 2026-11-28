@@ -52,6 +52,9 @@
   {# Source Specification editor (Edit-toggle; HTMX in-place swap; extracted partial) #}
   {% include "info_sources/_source_specs_card.html" %}
 
+  {# Fetch Mode (archiver#379): http or browser, warn-then-confirm on a change. #}
+  {% include "info_sources/_render_card.html" %}
+
   {# Viewport Capture (archiver#380) - renders nothing while the switch is off. #}
   {% include "info_sources/_capture_card.html" %}
   {% include "info_sources/_capture_policy_card.html" %}

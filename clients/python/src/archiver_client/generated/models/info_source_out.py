@@ -32,6 +32,11 @@ class InfoSourceOut:
             (viewport, full_page, wait) and whether each new revision triggers one (on_revision). null = no policy: an on-
             demand capture uses 1280x800, full page, no wait, and no revision triggers one (archiver#380). As stored: a
             CapturePolicy with every default filled.
+        render (str | Unset): How this source's content.fetch is carried out (archiver#379): http, a plain request, or
+            browser, which Replicator loads in its confined renderer and stores as the DOM at the load event. Use browser
+            only for a source that serves HTML: Replicator closes a download or a non-HTML document not_fetchable. Announced
+            on info.registry, http as null. preview-extraction and fetch-and-render fetch over HTTP only, so on a browser
+            source they can show the empty shell the mode exists to avoid. Default: 'http'.
     """
 
     created_at: datetime.datetime
@@ -40,6 +45,7 @@ class InfoSourceOut:
     source_specs: list[InfoSourceOutSourceSpecsItem]
     url: str
     capture_policy: InfoSourceOutCapturePolicyType0 | None | Unset = UNSET
+    render: str | Unset = "http"
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -67,6 +73,8 @@ class InfoSourceOut:
         else:
             capture_policy = self.capture_policy
 
+        render = self.render
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -80,6 +88,8 @@ class InfoSourceOut:
         )
         if capture_policy is not UNSET:
             field_dict["capture_policy"] = capture_policy
+        if render is not UNSET:
+            field_dict["render"] = render
 
         return field_dict
 
@@ -126,6 +136,8 @@ class InfoSourceOut:
 
         capture_policy = _parse_capture_policy(d.pop("capture_policy", UNSET))
 
+        render = d.pop("render", UNSET)
+
         info_source_out = cls(
             created_at=created_at,
             domain_name=domain_name,
@@ -133,6 +145,7 @@ class InfoSourceOut:
             source_specs=source_specs,
             url=url,
             capture_policy=capture_policy,
+            render=render,
         )
 
         info_source_out.additional_properties = d

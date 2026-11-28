@@ -33,6 +33,12 @@ from src.core.services.capture import (
     set_capture_policy,
 )
 from src.core.services.registry_announcement import announce_for_info_source
+from src.core.services.render_mode import (
+    RENDER_MODES,
+    RenderChange,
+    RenderDiscontinuity,
+    set_render,
+)
 from src.core.tools.audit_stored_documents import info_source_findings
 from src.core.tools.create_info_source import (
     CreateInfoSourceError,
@@ -210,6 +216,23 @@ async def _capture_policy_context(
     }
 
 
+async def _render_context(
+    src: InfoSource,
+    session: AsyncSession,
+    *,
+    render_change: RenderChange | None = None,
+    render_error: str | None = None,
+) -> dict:
+    """Everything ``info_sources/_render_card.html`` reads but ``swapped`` (archiver#379).
+
+    The card's one builder, spread by the detail page, the specs editor's 422
+    fallback, and the card's own GET and POST. ``render_change`` is a change the
+    operator hasn't acknowledged: the card shows the warning and its Confirm.
+    ``session`` is unused: every registered builder takes one (test_partial_contracts).
+    """
+    return {"src": src, "render_change": render_change, "render_error": render_error}
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-sources/
 # ---------------------------------------------------------------------------
@@ -338,6 +361,7 @@ async def detail_info_source(
         **await _detail_context(src, user, session),
         **await _capture_context(src, session),
         **await _capture_policy_context(src, session),
+        **await _render_context(src, session),
     }
     return _templates.TemplateResponse(request, "info_sources/detail.html", ctx)
 
@@ -386,6 +410,7 @@ async def update_info_source_specs_view(
             ),
             **await _capture_context(src, session),
             **await _capture_policy_context(src, session),
+            **await _render_context(src, session),
         }
         return _templates.TemplateResponse(
             request, "info_sources/detail.html", ctx, status_code=422
@@ -434,6 +459,86 @@ async def update_info_source_specs_view(
         url=f"/dashboard/info-sources/{source_id}",
         status_code=303,
     )
+
+
+# ---------------------------------------------------------------------------
+# GET + POST /{source_id}/render  (archiver#379)
+# ---------------------------------------------------------------------------
+
+_RENDER_UNKNOWN = "Choose http or browser."
+
+
+@router.get("/{source_id}/render", response_class=HTMLResponse)
+async def render_card(
+    source_id: str,
+    request: Request,
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """The Fetch Mode card alone: Cancel's re-read of a warning."""
+    src = await _resolve_source(source_id, session)
+    context = {**await _render_context(src, session), "swapped": True}
+    return _templates.TemplateResponse(request, "info_sources/_render_card.html", context)
+
+
+@router.post("/{source_id}/render", response_model=None)
+async def save_render(
+    source_id: str,
+    request: Request,
+    render: str = Form(default=""),
+    acknowledge: str | None = Form(default=None),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse | RedirectResponse:
+    """Set the source's fetch render mode; a change re-announces its items.
+
+    Warn-then-confirm (docs/HTMX.md): a change without ``acknowledge`` stores
+    nothing and swaps the card back with the discontinuity warning and a Confirm
+    that pins the mode, at 200 so htmx swaps it. Saving the current mode is a
+    no-op. Without JS: 303 on success, a full-page 409 for the warning, 422 for
+    an unknown mode.
+    """
+    src = await _resolve_source(source_id, session)
+    is_htmx = bool(request.headers.get("HX-Request"))
+
+    async def _card(status_code: int, **render_ctx) -> HTMLResponse:
+        context = await _render_context(src, session, **render_ctx)
+        if is_htmx:
+            return _templates.TemplateResponse(
+                request, "info_sources/_render_card.html", {**context, "swapped": True}
+            )
+        ctx = {
+            **await _detail_context(src, user, session),
+            **await _capture_context(src, session),
+            **await _capture_policy_context(src, session),
+            **context,
+        }
+        return _templates.TemplateResponse(
+            request, "info_sources/detail.html", ctx, status_code=status_code
+        )
+
+    if render not in RENDER_MODES:
+        return await _card(422, render_error=_RENDER_UNKNOWN)
+    try:
+        result = await set_render(
+            session, src.info_source_id, render, acknowledge_discontinuity=acknowledge == "1"
+        )
+    except RenderDiscontinuity as e:
+        return await _card(409, render_change=e.change)
+    await session.commit()
+
+    if not is_htmx:
+        return RedirectResponse(url=f"/dashboard/info-sources/{source_id}", status_code=303)
+    src = await _resolve_source(source_id, session)
+    context = {**await _render_context(src, session), "swapped": True}
+    response = _templates.TemplateResponse(request, "info_sources/_render_card.html", context)
+    body = (
+        f"Fetch mode unchanged: {render}."
+        if result.change is None
+        else f"Fetch mode set to {render}; {result.announced} item(s) re-announced."
+    )
+    response.headers["HX-Trigger"] = json.dumps({"showFlash": {"level": "success", "body": body}})
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -563,6 +668,7 @@ async def save_capture_policy(
             **await _detail_context(src, user, session),
             **await _capture_context(src, session),
             **context,
+            **await _render_context(src, session),
         }
         return _templates.TemplateResponse(
             request, "info_sources/detail.html", ctx, status_code=422

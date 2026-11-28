@@ -44,6 +44,18 @@ and here.
   stored-document sweep. **`NULL` is "no policy"** - on-demand captures send the default
   (1280×800, full page, after `load`) and no revision triggers one - stored as SQL `NULL`, never
   JSON `null` (`none_as_null`). The issuance rules: [BUS.md](BUS.md), `content.capture`.
+  `render varchar(16) NOT NULL DEFAULT 'http'` (archiver#379) — how Watcher's `content.fetch` for
+  this source is carried out: `http`, a plain request, or `browser`, Replicator's confined renderer,
+  which stores the DOM at the `load` event (replicator#63). `ck_info_sources_render` holds it to
+  co-core's `RenderMode` exactly. Announced on `info.registry` beside `active`, **`http` as
+  `null`**, so every `http` source's frame is the one Watcher saw before the column existed.
+  Written only by `set_render` (`PATCH /info-sources/{id}/render`, the dashboard's Fetch Mode
+  card): a change is a fingerprint discontinuity, refused without an explicit acknowledgement,
+  and with one it re-announces every item the source backs and logs `fetch render mode changed`
+  at WARNING. Not recorded on the revision history (a follow-up shared with #376 D3). `browser`
+  is for HTML only: Replicator closes a download or a non-HTML document `not_fetchable`. Once
+  #376 stores fetch headers, its D5 refusal (a change to `browser` while the source carries any
+  header but `user-agent`, or a credential) belongs in `set_render`.
 - **`SourceRevision`** (`source_revisions`) — content-addressed snapshot. Identity is
   `(info_source_id, content_fingerprint)`; fingerprint is always `sha256:<hex>`, enforced on both
   write paths (`src/core/fingerprints.py`) because a differently-spelled fingerprint for identical

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Index, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from ulid import ULID
@@ -46,6 +46,14 @@ class InfoSource(Base):
     ``src.core.capture_policy.CapturePolicy`` document, validated on write;
     ``NULL`` = no policy: on-demand captures use the default profile and no
     revision triggers one."""
+    render: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="http", server_default="http"
+    )
+    """How this source's ``content.fetch`` is carried out (archiver#379): ``http``,
+    a plain request, or ``browser``, Replicator's confined renderer (replicator#63).
+    Announced on ``info.registry`` beside ``active``, ``http`` as ``null``
+    (``src.core.services.render_mode.wire_render``). Changed only through
+    ``set_render``: a change is a fingerprint discontinuity."""
     last_observed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -73,5 +81,7 @@ class InfoSource(Base):
         # alongside the FK as ORM/DB alignment cleanup, not for cost reasons;
         # restored here — without the FK — now that the table is expected to grow.
         Index("ix_info_sources_domain_name", "domain_name"),
+        # co-core's RenderMode exactly (tests/core/services/test_render_mode.py).
+        CheckConstraint("render IN ('http', 'browser')", name="ck_info_sources_render"),
         {"schema": "information"},
     )

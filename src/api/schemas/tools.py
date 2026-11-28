@@ -143,8 +143,9 @@ class FetchAndRenderRequest(BaseModel):
     render: bool = Field(
         default=False,
         description=(
-            "If True, render the page via Playwright before returning. v1 returns "
-            "501 — wired in once the Playwright fetcher (#3) lands."
+            "Unsupported: True returns 501. Archiver has no browser, so this tool "
+            "fetches over HTTP only, and on a source whose render mode is browser "
+            "(archiver#379) it can show the empty shell that mode exists to avoid."
         ),
     )
 
@@ -168,8 +169,8 @@ class FetchAndRenderResult(BaseModel):
     screenshot_url: str | None = Field(
         default=None,
         description=(
-            "Reserved for the Playwright fetcher path; always None in v1 since "
-            "screenshot capture isn't wired."
+            "Always None: this tool takes no screenshot. A viewport capture of a "
+            "source is Replicator's (archiver#380)."
         ),
     )
 

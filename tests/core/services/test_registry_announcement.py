@@ -88,7 +88,25 @@ async def test_live_announcement_carries_the_joined_state(session):
     assert payload["source_specs"] == _SPECS
     assert payload["watch_spec"] == {"schema_version": 1}
     assert payload["active"] is None  # column NULL = the registry has no opinion yet
+    assert payload["render"] is None  # http: today's frame, byte for byte (archiver#379)
     assert payload["revoked"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_browser_source_announces_its_render_beside_the_specs(session):
+    """archiver#379: ``render`` sits at the top level, never inside ``source_specs``
+    (co-core: ``spec_fingerprint`` hashes each spec dict whole)."""
+    item = await _make_item(session)
+    source = (await session.execute(select(InfoSource))).scalars().one()
+    source.render = "browser"
+    await session.flush()
+
+    await announce_info_item(session, item.info_item_id)
+
+    (row,) = await _outbox_rows(session)
+    assert row.payload["render"] == "browser"
+    assert row.payload["source_specs"] == _SPECS
+    assert payload_from_dict(row.payload).render == "browser"
 
 
 @pytest.mark.asyncio

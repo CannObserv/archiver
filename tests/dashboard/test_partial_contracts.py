@@ -133,6 +133,16 @@ _CONTRACTS: dict[str, _Contract] = {
         behaviour=frozenset({"capture_enabled", "policy", "policy_form"}),
         optional={"swapped": _SWAPPED},
     ),
+    # archiver#379: without `render_change` a full-page 409 shows no warning and
+    # no Confirm, so the change can never be acknowledged without JS.
+    "info_sources/_render_card.html": _Contract(
+        builder=info_sources_routes._render_context,
+        empty_args=lambda: (
+            InfoSource(info_source_id=ULID(), url="https://example.com/probe", source_specs=[]),
+        ),
+        behaviour=frozenset({"render_change"}),
+        optional={"swapped": _SWAPPED},
+    ),
     "rep_specs/_assignments.html": _Contract(
         builder=rep_specs_routes._assignments_context,
         empty_args=lambda: (

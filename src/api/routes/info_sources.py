@@ -8,12 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.api.deps import get_db_session, require_api_key
-from src.api.errors import raise_422, raise_envelope
+from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.info_source import (
     InfoSourceCapturePolicyPatch,
     InfoSourceCreate,
     InfoSourceOut,
     InfoSourcePatch,
+    InfoSourceRenderPatch,
 )
 from src.api.schemas.pagination import Page
 from src.api.schemas.types import ULIDStr
@@ -21,6 +22,11 @@ from src.api.serializers import info_source_to_out
 from src.core.models import InfoSource
 from src.core.services.capture import set_capture_policy
 from src.core.services.registry_announcement import announce_for_info_source
+from src.core.services.render_mode import (
+    CODE_RENDER_DISCONTINUITY,
+    RenderDiscontinuity,
+    set_render,
+)
 from src.core.tools.create_info_source import (
     CreateInfoSourceError,
     InvalidSourceSpecError,
@@ -122,6 +128,66 @@ async def patch_info_source_capture_policy(
     await session.commit()
     await session.refresh(src)
     return info_source_to_out(src)
+
+
+@router.patch("/{info_source_id}/render", response_model=InfoSourceOut)
+async def patch_info_source_render(
+    info_source_id: ULIDStr,
+    body: InfoSourceRenderPatch,
+    session: AsyncSession = Depends(get_db_session),
+    _key=Depends(require_api_key),
+) -> InfoSourceOut:
+    """Set the InfoSource's fetch render mode, http or browser (archiver#379).
+
+    A change is a fingerprint discontinuity: rendered bytes differ from HTTP
+    bytes for the same URL, so the first revision after it reads as a content
+    change. A change re-announces every item the source actively backs on
+    info.registry (each generation bumped) and is logged at WARNING.
+
+    - **409** ``render_discontinuity``: a change without
+      ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
+      items it would re-announce, the latest revision's ``source_media_type``,
+      and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
+      one, which Replicator closes ``not_fetchable``. Resend with the flag.
+    - Saving the current mode is a 200 that stores and announces nothing.
+
+    A browser fetch renders one page at a time, a few seconds each, sharing
+    Replicator's one browser with viewport capture: flipping many sources
+    drains much more slowly than HTTP. preview-extraction and fetch-and-render
+    fetch over HTTP only; Archiver can't preview a browser fetch.
+    """
+    try:
+        result = await set_render(
+            session,
+            ULID.from_str(info_source_id),
+            body.render,
+            acknowledge_discontinuity=body.acknowledge_discontinuity,
+        )
+    except LookupError as e:
+        raise_envelope(404, "lookup", "InfoSource not found", source_exc=e)
+    except RenderDiscontinuity as e:
+        change = e.change
+        raise_envelope(
+            409,
+            "conflict",
+            f"changing render from {change.before} to {change.after} is a fingerprint "
+            "discontinuity; resend with acknowledge_discontinuity to store it",
+            errors=[
+                FieldError(
+                    path="/render",
+                    message=(
+                        f"{len(change.info_item_ids)} item(s) re-announced; the first revision "
+                        "after the change reads as a content change"
+                    ),
+                    code=CODE_RENDER_DISCONTINUITY,
+                )
+            ],
+            data=change.as_data(),
+            source_exc=e,
+        )
+    await session.commit()
+    await session.refresh(result.source)
+    return info_source_to_out(result.source)
 
 
 @router.get("", response_model=Page[InfoSourceOut])

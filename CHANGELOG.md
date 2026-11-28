@@ -20,6 +20,34 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.51.0 (2026-11-28)
+
+[both] **A per-source render mode, `http` or `browser`, carried on `info.registry`** (archiver#379). One migration (`165ea64cebdc`). **SDK 5.20.0**: `set_render` and `InfoSourceOut.render`.
+
+- **New column:** `info_sources.render varchar(16) NOT NULL DEFAULT 'http'`, held to co-core's `RenderMode` by `ck_info_sources_render`.
+  - Every existing source reads `http`. On Postgres 16 the constant default rewrites no table.
+  - The migration is expand-only: the previous release's ORM still writes.
+- **New route:** `PATCH /info-sources/{id}/render` takes `{render: "http" | "browser", acknowledge_discontinuity}`. `InfoSourceOut.render` returns the stored mode on every InfoSource response.
+  - **A change of mode is a 409 `render_discontinuity` without the acknowledgement**, and nothing is stored. Rendered bytes differ from HTTP bytes for the same URL, so the first revision after a change reads as a content change. `data` names:
+    - `render_before` and `render_after`;
+    - the `info_item_ids` the change would re-announce;
+    - the latest revision's `latest_source_media_type`;
+    - `not_fetchable_media_type`, when a change to `browser` meets a non-HTML type. Replicator closes such a document `not_fetchable`. This is a warning, not a refusal.
+  - **With the acknowledgement**, the change is stored, every item the source backs is re-announced with its generation bumped, and a WARNING `fetch render mode changed` names the source and the items.
+  - **Saving the current mode** is a 200 that announces nothing. A mode outside the two is a 422.
+- **The wire:** `info.registry` carries `render` beside `active`, never inside `source_specs`.
+  - **`http` is announced as `null`**, so every existing frame is unchanged byte for byte, and no hourly full set moves Watcher's stored mode.
+  - **Only `browser` puts a value on the wire.** Watcher (watcher#414) and Replicator (replicator#63) announced support first, as co-core's issuer MUST requires.
+  - Both the delta and the snapshot use `wire_render`.
+- **No source changes mode in this release.** Every source stays `http` until an operator flips one.
+- **The preview tools say plainly that they fetch over HTTP only:** `preview-extraction`, and `fetch-and-render`, whose `render=True` stays a 501 with a new message. Archiver has no browser, so on a `browser` source either tool can show the empty shell. The old "#3" reference was watcher#3 (now replicator#63), not this repo's MCP-server issue. `FetchAndRenderResult.screenshot_url`'s description changes too.
+- `[sdk]` **5.20.0:**
+  - `set_render(info_source_id, render, *, acknowledge_discontinuity=False)` raises `Conflict` on an unacknowledged change.
+  - The generated `InfoSourceOut` gains `render`, and `InfoSourceRenderPatch` is new.
+  - `fetch_and_render`'s docstring and the regenerated tool docs change.
+  - Tag `sdk-v5.20.0` after the merge (archiver#409).
+- **Also in this release, with no contract path:** the source page's Fetch Mode card (warn-then-confirm), and the #376 design's D5 note on where its refusal goes now.
+
 ## v4.50.0 (2026-11-28)
 
 [service] **The `source_revision.*` vocabulary is co-core's, and it gains `month`, `day` and `day_unpadded`** (archiver#529, cannobserv#703). No migration. SDK unchanged (5.19.0).

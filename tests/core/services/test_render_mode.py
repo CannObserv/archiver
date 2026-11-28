@@ -1,0 +1,306 @@
+"""A source's fetch render mode (archiver#379).
+
+The policy is Archiver's; Watcher puts it on ``content.fetch`` (watcher#414) and
+Replicator carries it out (replicator#63). Covers:
+
+1. The vocabulary is co-core's ``RenderMode``, held by the column's CHECK.
+2. The wire: ``http`` announces ``null`` (today's frame, byte for byte),
+   ``browser`` announces ``"browser"``, and neither touches ``source_specs``.
+3. ``set_render``: a save that keeps the mode is a no-op; a change is a
+   fingerprint discontinuity, refused without the acknowledgement and, with it,
+   stored, re-announced (each item's generation bumped) and logged at WARNING.
+4. The change names the latest revision's media type when it is not HTML,
+   since Replicator closes a non-HTML document ``not_fetchable`` under browser.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import get_args
+
+import pytest
+from co_core.pure.adapters.bus.envelope import payload_from_dict
+from co_core.pure.models.changes import RenderMode
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from ulid import ULID
+
+from src.core.models import (
+    ChangesOutboxRow,
+    InfoItem,
+    InfoItemSource,
+    InfoSource,
+    SourceRevision,
+)
+from src.core.services.registry_announcement import INFO_REGISTRY_TOPIC, wire_render
+from src.core.services.render_mode import (
+    DEFAULT_RENDER,
+    RENDER_MODES,
+    RenderDiscontinuity,
+    non_html_media_type,
+    set_render,
+)
+
+_SPECS = [{"schema_version": 1, "extraction": {"algorithm": "css", "selector": "body"}}]
+
+
+async def _bound_source(session, *, items: int = 1, render: str | None = None) -> InfoSource:
+    source = InfoSource(url="https://example.test/spa", source_specs=_SPECS)
+    if render is not None:
+        source.render = render
+    session.add(source)
+    await session.flush()
+    for i in range(items):
+        item = InfoItem(name=f"Item {i}")
+        session.add(item)
+        await session.flush()
+        session.add(
+            InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+        )
+    await session.flush()
+    return source
+
+
+async def _registry_payloads(session) -> list[dict]:
+    rows = await session.execute(
+        select(ChangesOutboxRow.payload).where(ChangesOutboxRow.topic == INFO_REGISTRY_TOPIC)
+    )
+    return list(rows.scalars())
+
+
+async def _generations(session, source: InfoSource) -> list[int]:
+    rows = await session.execute(
+        select(InfoItem.announcement_generation)
+        .join(InfoItemSource, InfoItemSource.info_item_id == InfoItem.info_item_id)
+        .where(InfoItemSource.info_source_id == source.info_source_id)
+    )
+    return sorted(rows.scalars())
+
+
+def _revision(source: InfoSource, media_type: str | None, *, at: datetime) -> SourceRevision:
+    return SourceRevision(
+        info_source_id=source.info_source_id,
+        content_fingerprint="sha256:" + format(int(at.timestamp() * 1e6), "064x"),
+        captured_at=at,
+        source_media_type=media_type,
+    )
+
+
+# --- 1. The vocabulary ------------------------------------------------------
+
+
+def test_the_modes_are_co_cores_render_mode():
+    assert RENDER_MODES == get_args(RenderMode)
+    assert DEFAULT_RENDER == "http"
+
+
+@pytest.mark.asyncio
+async def test_a_new_source_fetches_over_http(session):
+    source = InfoSource(url="https://example.test/new", source_specs=_SPECS)
+    session.add(source)
+    await session.flush()
+    await session.refresh(source)
+
+    assert source.render == "http"
+
+
+@pytest.mark.asyncio
+async def test_a_row_written_without_the_column_defaults_to_http(session):
+    """The previous release's ORM names no render: the server default fills it."""
+    source_id = str(ULID())
+    await session.execute(
+        text(
+            "INSERT INTO information.info_sources (info_source_id, url, source_specs) "
+            "VALUES (:id, 'https://example.test/old', '[]'::jsonb)"
+        ),
+        {"id": source_id},
+    )
+    stored = await session.execute(
+        text("SELECT render FROM information.info_sources WHERE info_source_id = :id"),
+        {"id": source_id},
+    )
+    assert stored.scalar_one() == "http"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["HTTP", "", "chrome"])
+async def test_the_column_refuses_a_mode_outside_the_vocabulary(session, bad):
+    source = InfoSource(url="https://example.test/bad", source_specs=_SPECS, render=bad)
+    session.add(source)
+    with pytest.raises(IntegrityError, match="ck_info_sources_render"):
+        await session.flush()
+    await session.rollback()
+
+
+# --- 2. The wire ------------------------------------------------------------
+
+
+def test_http_announces_null_and_browser_announces_itself():
+    assert wire_render("http") is None
+    assert wire_render("browser") == "browser"
+
+
+# --- 3. set_render ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_saving_the_current_mode_is_a_no_op(session):
+    source = await _bound_source(session)
+
+    result = await set_render(
+        session, source.info_source_id, "http", acknowledge_discontinuity=False
+    )
+
+    assert result.change is None
+    assert result.announced == 0
+    assert await _registry_payloads(session) == []
+    assert await _generations(session, source) == [0]
+
+
+@pytest.mark.asyncio
+async def test_a_change_without_the_acknowledgement_is_refused_and_stores_nothing(session):
+    source = await _bound_source(session, items=2)
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+
+    change = caught.value.change
+    assert (change.before, change.after) == ("http", "browser")
+    assert change.info_source_id == source.info_source_id
+    assert len(change.info_item_ids) == 2
+    await session.refresh(source)
+    assert source.render == "http"
+    assert await _registry_payloads(session) == []
+
+
+@pytest.mark.asyncio
+async def test_an_acknowledged_change_stores_and_reannounces_every_item(session):
+    source = await _bound_source(session, items=2)
+
+    result = await set_render(
+        session, source.info_source_id, "browser", acknowledge_discontinuity=True
+    )
+
+    assert result.source.render == "browser"
+    assert result.announced == 2
+    assert result.change is not None and result.change.after == "browser"
+    payloads = await _registry_payloads(session)
+    assert len(payloads) == 2
+    for payload in payloads:
+        assert payload["render"] == "browser"
+        assert payload["source_specs"] == _SPECS  # never inside a spec (co-core)
+        assert payload["generation"] == 1
+        payload_from_dict(payload)  # the outbox build phase accepts it
+    assert await _generations(session, source) == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_a_flip_back_to_http_announces_todays_null(session):
+    source = await _bound_source(session, render="browser")
+
+    await set_render(session, source.info_source_id, "http", acknowledge_discontinuity=True)
+
+    (payload,) = await _registry_payloads(session)
+    assert payload["render"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_unbound_source_changes_with_nothing_to_announce(session):
+    source = await _bound_source(session, items=0)
+
+    result = await set_render(
+        session, source.info_source_id, "browser", acknowledge_discontinuity=True
+    )
+
+    assert result.source.render == "browser"
+    assert result.announced == 0
+    assert result.change is not None and result.change.info_item_ids == ()
+
+
+@pytest.mark.asyncio
+async def test_an_acknowledged_change_logs_a_warning_naming_the_source(session, caplog):
+    source = await _bound_source(session)
+    caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
+
+    await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=True)
+
+    (record,) = [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
+    assert record.levelno == logging.WARNING
+    assert record.info_source_id == str(source.info_source_id)
+    assert (record.render_before, record.render_after) == ("http", "browser")
+    assert len(record.info_item_ids) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_change_logs_nothing(session, caplog):
+    source = await _bound_source(session)
+    caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
+
+    with pytest.raises(RenderDiscontinuity):
+        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+
+    assert not [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_source_is_a_lookup_error(session):
+    with pytest.raises(LookupError):
+        await set_render(session, ULID(), "browser", acknowledge_discontinuity=True)
+
+
+# --- 4. Only HTML renders ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("media_type", "flagged"),
+    [
+        ("text/html", None),
+        ("TEXT/HTML; charset=utf-8", None),
+        ("application/xhtml+xml", None),
+        (None, None),  # nothing observed yet: no claim either way
+        ("text/xml", "text/xml"),
+        ("application/pdf", "application/pdf"),
+        ("application/json; charset=utf-8", "application/json"),
+    ],
+)
+def test_non_html_media_type(media_type, flagged):
+    assert non_html_media_type(media_type) == flagged
+
+
+@pytest.mark.asyncio
+async def test_a_change_to_browser_names_a_non_html_latest_revision(session):
+    source = await _bound_source(session)
+    now = datetime.now(UTC)
+    session.add(_revision(source, "text/html", at=now - timedelta(days=1)))
+    session.add(_revision(source, "text/xml", at=now))
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+
+    change = caught.value.change
+    assert change.latest_source_media_type == "text/xml"
+    assert change.not_fetchable_media_type == "text/xml"
+
+
+@pytest.mark.asyncio
+async def test_an_html_latest_revision_raises_no_media_type_flag(session):
+    source = await _bound_source(session)
+    session.add(_revision(source, "text/html", at=datetime.now(UTC)))
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+
+    assert caught.value.change.not_fetchable_media_type is None
+
+
+@pytest.mark.asyncio
+async def test_a_change_back_to_http_never_flags_the_media_type(session):
+    source = await _bound_source(session, render="browser")
+    session.add(_revision(source, "application/pdf", at=datetime.now(UTC)))
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(session, source.info_source_id, "http", acknowledge_discontinuity=False)
+
+    assert caught.value.change.not_fetchable_media_type is None

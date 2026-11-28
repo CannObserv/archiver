@@ -184,9 +184,15 @@ detector: a secret pasted under an innocuous name gets through (Known limits).
 ### D5. `render="browser"`
 
 co-core refuses every header except `user-agent` under `browser`, plain ones and credentials
-alike (correction 4). A rendered page sends its headers to every host it contacts. Archiver
-doesn't store `render` yet (correction 3), so this rule is written against #379 and stays
-dormant until #379 is built.
+alike (correction 4). A rendered page sends its headers to every host it contacts. This rule was
+written against #379 while Archiver stored no `render` (correction 3).
+
+**Since #379 (2026-11-28) `render` is stored:** `info_sources.render`, `http` or `browser`, set
+only through `set_render` (`src/core/services/render_mode.py`). #379 built no header check,
+because nothing stores headers yet. So this build adds both refusals below: the InfoSource
+save's, and the render save's inside `set_render`, before its acknowledgement check, so a
+refused flip is never acknowledged. The resolver reads `InfoSource.render` beside the maps.
+Watcher's half holds on its own: watcher#457, live 2026-11-27, blocks an unsendable set.
 
 - **Resolution.** For a source that renders, the resolved plain map keeps only `user-agent`,
   and the credential map is empty. A Domain's other headers don't apply to that host's

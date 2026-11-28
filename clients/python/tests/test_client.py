@@ -866,6 +866,65 @@ async def test_set_capture_policy_none_sends_null(client):
     assert out.capture_policy is None
 
 
+_RENDER_URL = f"{BASE_URL}/api/v1/info-sources/01HZZ00000000000000000000F/render"
+
+
+@pytest.mark.asyncio
+async def test_set_render_sends_the_mode_and_the_acknowledgement(client):
+    """archiver#379: the stored mode comes back on InfoSourceOut.render."""
+    with respx.mock:
+        route = respx.patch(_RENDER_URL).mock(
+            return_value=httpx.Response(
+                200, json={**_top_info_source_payload(), "render": "browser"}
+            )
+        )
+        out = await client.set_render(
+            "01HZZ00000000000000000000F", "browser", acknowledge_discontinuity=True
+        )
+    assert json.loads(route.calls.last.request.content) == {
+        "render": "browser",
+        "acknowledge_discontinuity": True,
+    }
+    assert out.render == "browser"
+
+
+@pytest.mark.asyncio
+async def test_set_render_unacknowledged_change_raises_conflict(client):
+    data = {
+        "info_source_id": "01HZZ00000000000000000000F",
+        "render_before": "http",
+        "render_after": "browser",
+        "info_item_ids": [],
+        "latest_source_media_type": "text/xml",
+        "not_fetchable_media_type": "text/xml",
+    }
+    with respx.mock:
+        route = respx.patch(_RENDER_URL).mock(
+            return_value=httpx.Response(
+                409,
+                json={
+                    "detail": {
+                        "kind": "conflict",
+                        "message": "changing render from http to browser is a fingerprint "
+                        "discontinuity; resend with acknowledge_discontinuity to store it",
+                        "errors": [
+                            {
+                                "path": "/render",
+                                "message": "0 item(s)",
+                                "code": "render_discontinuity",
+                            }
+                        ],
+                        "data": data,
+                    }
+                },
+            )
+        )
+        with pytest.raises(Conflict) as exc_info:
+            await client.set_render("01HZZ00000000000000000000F", "browser")
+    assert json.loads(route.calls.last.request.content)["acknowledge_discontinuity"] is False
+    assert exc_info.value.data["not_fetchable_media_type"] == "text/xml"
+
+
 @pytest.mark.asyncio
 async def test_update_info_source_specs_not_found_raises(client):
     with respx.mock:

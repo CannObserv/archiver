@@ -775,7 +775,7 @@
         "properties": {
           "render": {
             "default": false,
-            "description": "If True, render the page via Playwright before returning. v1 returns 501 \u2014 wired in once the Playwright fetcher (#3) lands.",
+            "description": "Unsupported: True returns 501. Archiver has no browser, so this tool fetches over HTTP only, and on a source whose render mode is browser (archiver#379) it can show the empty shell that mode exists to avoid.",
             "title": "Render",
             "type": "boolean"
           },
@@ -824,7 +824,7 @@
                 "type": "null"
               }
             ],
-            "description": "Reserved for the Playwright fetcher path; always None in v1 since screenshot capture isn't wired.",
+            "description": "Always None: this tool takes no screenshot. A viewport capture of a source is Replicator's (archiver#380).",
             "title": "Screenshot Url"
           },
           "status_code": {
@@ -1664,6 +1664,12 @@
             "title": "Info Source Id",
             "type": "string"
           },
+          "render": {
+            "default": "http",
+            "description": "How this source's content.fetch is carried out (archiver#379): http, a plain request, or browser, which Replicator loads in its confined renderer and stores as the DOM at the load event. Use browser only for a source that serves HTML: Replicator closes a download or a non-HTML document not_fetchable. Announced on info.registry, http as null. preview-extraction and fetch-and-render fetch over HTTP only, so on a browser source they can show the empty shell the mode exists to avoid.",
+            "title": "Render",
+            "type": "string"
+          },
           "source_specs": {
             "description": "Ordered list of extraction specs.",
             "items": {
@@ -1707,6 +1713,32 @@
           "source_specs"
         ],
         "title": "InfoSourcePatch",
+        "type": "object"
+      },
+      "InfoSourceRenderPatch": {
+        "additionalProperties": false,
+        "description": "Request body for PATCH /info-sources/{id}/render.",
+        "properties": {
+          "acknowledge_discontinuity": {
+            "default": false,
+            "description": "Required to change the mode. Rendered bytes differ from HTTP bytes for the same URL, so the first revision after a change reads as a content change. Without it a change is a 409 render_discontinuity whose data names the items re-announced and, for a change to browser, a non-HTML latest revision. Saving the current mode is a 200 that changes and announces nothing.",
+            "title": "Acknowledge Discontinuity",
+            "type": "boolean"
+          },
+          "render": {
+            "description": "How this source's content.fetch is carried out (archiver#379): http, a plain request, or browser, which Replicator loads in its confined renderer and stores as the DOM at the load event. Use browser only for a source that serves HTML: Replicator closes a download or a non-HTML document not_fetchable. Announced on info.registry, http as null. preview-extraction and fetch-and-render fetch over HTTP only, so on a browser source they can show the empty shell the mode exists to avoid.",
+            "enum": [
+              "http",
+              "browser"
+            ],
+            "title": "Render",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render"
+        ],
+        "title": "InfoSourceRenderPatch",
         "type": "object"
       },
       "NotificationSubscriptionCreate": {
@@ -3400,7 +3432,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.50.0"
+    "version": "4.51.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6902,6 +6934,124 @@
         ]
       }
     },
+    "/api/v1/info-sources/{info_source_id}/render": {
+      "patch": {
+        "description": "Set the InfoSource's fetch render mode, http or browser (archiver#379).\n\nA change is a fingerprint discontinuity: rendered bytes differ from HTTP\nbytes for the same URL, so the first revision after it reads as a content\nchange. A change re-announces every item the source actively backs on\ninfo.registry (each generation bumped) and is logged at WARNING.\n\n- **409** ``render_discontinuity``: a change without\n  ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the\n  items it would re-announce, the latest revision's ``source_media_type``,\n  and ``not_fetchable_media_type`` when a change to browser meets a non-HTML\n  one, which Replicator closes ``not_fetchable``. Resend with the flag.\n- Saving the current mode is a 200 that stores and announces nothing.\n\nA browser fetch renders one page at a time, a few seconds each, sharing\nReplicator's one browser with viewport capture: flipping many sources\ndrains much more slowly than HTTP. preview-extraction and fetch-and-render\nfetch over HTTP only; Archiver can't preview a browser fetch.",
+        "operationId": "patch_info_source_render_api_v1_info_sources__info_source_id__render_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_source_id",
+            "required": true,
+            "schema": {
+              "title": "Info Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfoSourceRenderPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoSourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Patch Info Source Render",
+        "tags": [
+          "info-sources"
+        ]
+      }
+    },
     "/api/v1/info-sources/{info_source_id}/source-specs": {
       "patch": {
         "description": "Replace the source_specs list on an existing InfoSource.\n\nURL is immutable; only source_specs may be updated.",
@@ -8719,7 +8869,7 @@
     },
     "/api/v1/tools/fetch-and-render": {
       "post": {
-        "description": "Fetch a target URL and return its body + headers for downstream tools.\n\nUse during SourceSpec authoring to inspect what the extractor will see (e.g.\npipe the body into ``propose_selectors`` or ``preview_extraction``). Body\npayloads larger than 5 MiB are truncated; ``truncated`` flags the case.\n``render=True`` returns 501 until the Playwright fetcher (#3) lands.\n\nA target that answers, with any status, is a 200: a non-2xx is reported in\n``status_code``, not refused. A fetch that fails (DNS, a refused connection,\na timeout, a TLS error that outlasts the retries) returns 422 with the\nstandard error envelope, ``kind=\"domain\"`` and ``code`` ``target_unreachable``\nat ``/url``, as ``preview-extraction`` and ``propose-selectors`` do (#561).",
+        "description": "Fetch a target URL and return its body + headers for downstream tools.\n\nUse during SourceSpec authoring to inspect what the extractor will see (e.g.\npipe the body into ``propose_selectors`` or ``preview_extraction``). Body\npayloads larger than 5 MiB are truncated; ``truncated`` flags the case.\n**Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,\nand on a source whose render mode is ``browser`` (archiver#379) this shows\nthe HTTP response, which can be the empty shell the mode exists to avoid.\nA selector authored on that shell may not match the rendered DOM.\n\nA target that answers, with any status, is a 200: a non-2xx is reported in\n``status_code``, not refused. A fetch that fails (DNS, a refused connection,\na timeout, a TLS error that outlasts the retries) returns 422 with the\nstandard error envelope, ``kind=\"domain\"`` and ``code`` ``target_unreachable``\nat ``/url``, as ``preview-extraction`` and ``propose-selectors`` do (#561).",
         "operationId": "fetch_and_render_route_api_v1_tools_fetch_and_render_post",
         "requestBody": {
           "content": {
@@ -9292,7 +9442,7 @@
     },
     "/api/v1/tools/preview-extraction": {
       "post": {
-        "description": "Validate, fetch, extract, and fingerprint with a candidate SourceSpec.\n\nComposes ``validate_source_spec`` + a 2xx-only fetch + the extractor\nProcessor would dispatch for the response's media type (RSS/Atom: one line\nper item) + the canonical-text fingerprint, so an authoring agent can verify\nthe spec yields the expected content before persisting.\n\nReturns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec\nfails validation or no extractor honours it on this body (``css`` on XML,\n``jsonpath`` on HTML, ``css`` or ``xpath`` on JSON, an invalid ``xpath`` or\n``jsonpath``), ``kind=\"domain\"`` with ``code`` ``target_unreachable`` (the\nfetch failed), ``target_http_error`` (the target answered a non-2xx, e.g. a\n403 bot challenge: nothing is extracted, and ``data`` carries\n``status_code`` and ``challenge``) or ``extraction_failed`` (the body would\nnot parse).",
+        "description": "Validate, fetch, extract, and fingerprint with a candidate SourceSpec.\n\nComposes ``validate_source_spec`` + a 2xx-only fetch + the extractor\nProcessor would dispatch for the response's media type (RSS/Atom: one line\nper item) + the canonical-text fingerprint, so an authoring agent can verify\nthe spec yields the expected content before persisting.\n\n**Over HTTP only.** It takes a URL, not a source, and Archiver has no\nbrowser: for a source whose render mode is ``browser`` (archiver#379) it\nextracts from the HTTP response, which can be an empty shell, so a selector\nthat previews here may not match the DOM Replicator renders.\n\nReturns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec\nfails validation or no extractor honours it on this body (``css`` on XML,\n``jsonpath`` on HTML, ``css`` or ``xpath`` on JSON, an invalid ``xpath`` or\n``jsonpath``), ``kind=\"domain\"`` with ``code`` ``target_unreachable`` (the\nfetch failed), ``target_http_error`` (the target answered a non-2xx, e.g. a\n403 bot challenge: nothing is extracted, and ``data`` carries\n``status_code`` and ``challenge``) or ``extraction_failed`` (the body would\nnot parse).",
         "operationId": "preview_extraction_route_api_v1_tools_preview_extraction_post",
         "requestBody": {
           "content": {

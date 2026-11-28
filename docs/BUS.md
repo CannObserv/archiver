@@ -204,6 +204,13 @@ Payload: `co_core.pure.models.changes.RegistryAnnouncementState`
   transition tombstones. The fan-out is one batch over the item set.
   One InfoSource mutation fans out to every item it actively backs. Swaps announce
   exactly once, with the final state.
+- **`render`** is the source's fetch mode (archiver#379), at the top level beside `active`,
+  never inside `source_specs` (co-core: `spec_fingerprint` hashes each spec dict whole).
+  `InfoSource.render` `http` announces **`null`**, today's frame byte for byte; `browser`
+  announces `"browser"`, which Watcher puts on `content.fetch` without validators
+  (watcher#414) and Replicator renders (replicator#63). Both paths use `wire_render`. A mode
+  change is a source mutation: it fans out with each generation bumped, and only after an
+  explicit acknowledgement (a fingerprint discontinuity; [API.md](API.md)).
 - **Snapshots** bypass the outbox (`src/core/changes/registry_snapshot.py`): a
   full-set republish direct to the stream at startup and every
   `ARCHIVER_REGISTRY_SNAPSHOT_INTERVAL` (default 3600s), reading generations

@@ -60,6 +60,8 @@ from .info_source_out_capture_policy_type_0 import InfoSourceOutCapturePolicyTyp
 from .info_source_out_source_specs_item import InfoSourceOutSourceSpecsItem
 from .info_source_patch import InfoSourcePatch
 from .info_source_patch_source_specs_item import InfoSourcePatchSourceSpecsItem
+from .info_source_render_patch import InfoSourceRenderPatch
+from .info_source_render_patch_render import InfoSourceRenderPatchRender
 from .list_notification_subscriptions_api_v1_notification_subscriptions_get_scope_type_0 import (
     ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0,
 )
@@ -191,6 +193,8 @@ __all__ = (
     "InfoSourceOutSourceSpecsItem",
     "InfoSourcePatch",
     "InfoSourcePatchSourceSpecsItem",
+    "InfoSourceRenderPatch",
+    "InfoSourceRenderPatchRender",
     "ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0",
     "NotificationSubscriptionCreate",
     "NotificationSubscriptionCreateEventsItem",
