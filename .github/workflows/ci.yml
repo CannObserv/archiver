@@ -137,8 +137,8 @@ jobs:
       - name: check version lockstep (pyproject vs CHANGELOG)
         run: uv run --no-project --python 3.12 python scripts/check_version_lockstep.py
 
-      # client-drift and changelog were jobs of their own until #460: a minute
-      # each billed for seconds of work. Steps of lint now, so lint carries
+      # client-drift and changelog were jobs of their own until #460: a runner
+      # minute each for seconds of work. Steps of lint now, so lint carries
       # them into deploy.sh's gate.
       #
       # Regenerate each vendored generated client from its committed OpenAPI
