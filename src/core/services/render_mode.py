@@ -12,7 +12,8 @@ source here could be set to ``browser``, which co-core's issuer MUST requires.
 fetch over ``http``" and Replicator takes ``None`` and ``"http"`` down one path,
 byte for byte, so announcing ``null`` costs nothing. It keeps every ``http``
 source's frame exactly what it was before the column existed, so no hourly full
-set moves Watcher's stored mode. Only ``browser`` puts a value on the wire.
+set moves Watcher's stored mode. Only ``browser`` puts a value on the wire
+(``registry_announcement.wire_render``, beside the builder both emit paths use).
 
 **A change is a fingerprint discontinuity.** Rendered bytes differ from HTTP
 bytes for the same URL, so the first revision after a flip reads as a content

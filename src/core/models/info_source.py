@@ -52,7 +52,7 @@ class InfoSource(Base):
     """How this source's ``content.fetch`` is carried out (archiver#379): ``http``,
     a plain request, or ``browser``, Replicator's confined renderer (replicator#63).
     Announced on ``info.registry`` beside ``active``, ``http`` as ``null``
-    (``src.core.services.render_mode.wire_render``). Changed only through
+    (``src.core.services.registry_announcement.wire_render``). Changed only through
     ``set_render``: a change is a fingerprint discontinuity."""
     last_observed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
