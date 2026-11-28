@@ -41,6 +41,6 @@ async def test_invalid_source_spec_chains_typed_error(session: AsyncSession):
         source_specs=[{"schema_version": 1, "extraction": {"algorithm": "css"}, "fingerprint": {}}],
     )
     with pytest.raises(HTTPException) as exc_info:
-        await create_info_source_route(body=body, session=session, _key=None)
+        await create_info_source_route(body=body, session=session)
     assert exc_info.value.status_code == 422
     assert isinstance(exc_info.value.__cause__, InvalidSourceSpecError)

@@ -19,6 +19,7 @@ from src.api.schemas.notification_subscription import (
 )
 from src.api.schemas.pagination import Page
 from src.api.schemas.types import ULIDStr
+from src.api.scopes import requires
 from src.core.models import Domain, NotificationSubscription
 from src.core.models.notification_subscription import Scope
 from src.core.services import notification_subscriptions as subs
@@ -61,7 +62,7 @@ async def _get_or_404(
     return row[0], row[1]
 
 
-@router.get("", response_model=Page[NotificationSubscriptionOut])
+@router.get("", response_model=Page[NotificationSubscriptionOut], openapi_extra=requires("read"))
 async def list_notification_subscriptions(
     scope: Scope | None = Query(default=None, description="Filter by scope."),
     domain: str | None = Query(
@@ -99,7 +100,12 @@ async def list_notification_subscriptions(
     )
 
 
-@router.post("", response_model=NotificationSubscriptionOut, status_code=201)
+@router.post(
+    "",
+    response_model=NotificationSubscriptionOut,
+    status_code=201,
+    openapi_extra=requires("create"),
+)
 async def create_notification_subscription(
     body: NotificationSubscriptionCreate,
     session: AsyncSession = Depends(get_db_session),
@@ -136,7 +142,9 @@ async def create_notification_subscription(
     return await _reread(session, sub)
 
 
-@router.get("/{subscription_id}", response_model=NotificationSubscriptionOut)
+@router.get(
+    "/{subscription_id}", response_model=NotificationSubscriptionOut, openapi_extra=requires("read")
+)
 async def get_notification_subscription(
     subscription_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),
@@ -146,7 +154,11 @@ async def get_notification_subscription(
     return _to_out(sub, domain)
 
 
-@router.patch("/{subscription_id}", response_model=NotificationSubscriptionOut)
+@router.patch(
+    "/{subscription_id}",
+    response_model=NotificationSubscriptionOut,
+    openapi_extra=requires("create"),
+)
 async def update_notification_subscription(
     subscription_id: ULIDStr,
     body: NotificationSubscriptionPatch,
@@ -167,7 +179,7 @@ async def update_notification_subscription(
     return await _reread(session, sub)
 
 
-@router.delete("/{subscription_id}", status_code=204)
+@router.delete("/{subscription_id}", status_code=204, openapi_extra=requires("create"))
 async def delete_notification_subscription(
     subscription_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),

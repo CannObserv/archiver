@@ -11,6 +11,7 @@ from src.api.schemas.source_revision import (
     SourceRevisionCreate,
     SourceRevisionOut,
 )
+from src.api.scopes import requires
 from src.api.serializers import source_revision_to_out
 from src.core.models import SourceRevision
 from src.core.services.source_revision import (
@@ -23,7 +24,9 @@ from src.core.services.source_revision import (
 router = APIRouter(prefix="/source-revisions", tags=["source-revisions"])
 
 
-@router.post("", response_model=SourceRevisionOut, status_code=201)
+@router.post(
+    "", response_model=SourceRevisionOut, status_code=201, openapi_extra=requires("create")
+)
 async def create_source_revision(
     body: SourceRevisionCreate,
     response: Response,
@@ -109,7 +112,9 @@ async def create_source_revision(
     return source_revision_to_out(row)
 
 
-@router.patch("/{source_revision_id}", response_model=SourceRevisionOut)
+@router.patch(
+    "/{source_revision_id}", response_model=SourceRevisionOut, openapi_extra=requires("create")
+)
 async def patch_source_revision(
     source_revision_id: str,
     body: SourceRevisionCachePatch,

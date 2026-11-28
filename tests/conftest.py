@@ -249,7 +249,8 @@ async def test_engine():
     engine = create_async_engine(TEST_DATABASE_URL)
 
     # Seed a test API key so require_api_key DB lookup succeeds for all
-    # tests that send X-API-Key: test-secret-key.
+    # tests that send X-API-Key: test-secret-key. It is ``admin``, so it reaches
+    # every route; tests/api/test_key_scopes.py mints the narrower ones (#381).
     async with engine.begin() as conn:
         user_id = str(ULID())
         key_id = str(ULID())
@@ -264,8 +265,8 @@ async def test_engine():
         await conn.execute(
             text(
                 "INSERT INTO information.api_keys"
-                " (id, user_id, label, key_prefix, key_hash, created_at)"
-                " VALUES (:id, :user_id, :label, :key_prefix, :key_hash, now())"
+                " (id, user_id, label, key_prefix, key_hash, scope, created_at)"
+                " VALUES (:id, :user_id, :label, :key_prefix, :key_hash, 'admin', now())"
             ),
             {
                 "id": key_id,

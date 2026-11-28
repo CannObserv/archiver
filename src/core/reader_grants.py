@@ -60,7 +60,7 @@ RESTRICTED: dict[str, Restriction] = {
         withheld=("external_id", "email"),
     ),
     "api_keys": Restriction(
-        readable=("id", "user_id", "label", "key_prefix", "created_at", "last_used_at"),
+        readable=("id", "user_id", "label", "key_prefix", "scope", "created_at", "last_used_at"),
         withheld=("key_hash",),
     ),
 }

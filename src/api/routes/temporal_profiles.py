@@ -17,6 +17,7 @@ from src.api.deps import get_db_session
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.temporal_profile import TemporalProfileOut, TemporalProfilePut
 from src.api.schemas.types import ULIDStr
+from src.api.scopes import requires
 from src.core.models import InfoItem, TemporalProfile
 from src.core.services import temporal_profiles as profiles
 from src.core.services.temporal_evaluation import utc_today
@@ -56,7 +57,11 @@ def _profile_missing() -> None:
     raise_envelope(404, "lookup", "TemporalProfile not found")
 
 
-@router.get("/{info_item_id}/temporal-profile", response_model=TemporalProfileOut)
+@router.get(
+    "/{info_item_id}/temporal-profile",
+    response_model=TemporalProfileOut,
+    openapi_extra=requires("read"),
+)
 async def get_temporal_profile(
     info_item_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),
@@ -69,7 +74,11 @@ async def get_temporal_profile(
     return _to_out(profile)
 
 
-@router.put("/{info_item_id}/temporal-profile", response_model=TemporalProfileOut)
+@router.put(
+    "/{info_item_id}/temporal-profile",
+    response_model=TemporalProfileOut,
+    openapi_extra=requires("create"),
+)
 async def put_temporal_profile(
     info_item_id: ULIDStr,
     body: TemporalProfilePut,
@@ -103,7 +112,9 @@ async def put_temporal_profile(
     return _to_out(profile)
 
 
-@router.delete("/{info_item_id}/temporal-profile", status_code=204)
+@router.delete(
+    "/{info_item_id}/temporal-profile", status_code=204, openapi_extra=requires("create")
+)
 async def delete_temporal_profile(
     info_item_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),

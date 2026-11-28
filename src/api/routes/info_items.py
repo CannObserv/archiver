@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.api.deps import get_db_session, get_power_map, require_api_key
+from src.api.deps import get_db_session, get_power_map
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.info_item import (
     InfoItemCreate,
@@ -27,6 +27,7 @@ from src.api.schemas.info_item import (
 )
 from src.api.schemas.pagination import Page
 from src.api.schemas.types import ULIDStr
+from src.api.scopes import requires
 from src.api.serializers import (
     info_item_rep_spec_to_out,
     info_item_source_to_out,
@@ -128,7 +129,7 @@ logger = get_logger(__name__)
 LINKED_ORG_KEYS_MESSAGE = "rep_fields carries keys the linked Power Map org supplies"
 
 
-@router.post("", response_model=InfoItemOut, status_code=201)
+@router.post("", response_model=InfoItemOut, status_code=201, openapi_extra=requires("create"))
 async def create_info_item(
     body: InfoItemCreate,
     session: AsyncSession = Depends(get_db_session),
@@ -323,7 +324,7 @@ async def create_info_item(
     )
 
 
-@router.get("", response_model=Page[InfoItemOut])
+@router.get("", response_model=Page[InfoItemOut], openapi_extra=requires("read"))
 async def list_info_items(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=2**63 - 1),
@@ -405,7 +406,7 @@ async def list_info_items(
     )
 
 
-@router.get("/{info_item_id}", response_model=InfoItemOut)
+@router.get("/{info_item_id}", response_model=InfoItemOut, openapi_extra=requires("read"))
 async def get_info_item(
     info_item_id: ULIDStr,
     include_deactivated: bool = Query(
@@ -466,6 +467,7 @@ async def get_info_item(
     "/{info_item_id}/info-sources",
     response_model=InfoItemSourceOut,
     status_code=201,
+    openapi_extra=requires("create"),
 )
 async def add_info_source(
     info_item_id: ULIDStr,
@@ -541,6 +543,7 @@ async def add_info_source(
     "/{info_item_id}/info-sources/{info_source_id}",
     status_code=200,
     response_model=InfoItemSourceOut,
+    openapi_extra=requires("create"),
 )
 async def deactivate_info_source_binding(
     info_item_id: ULIDStr,
@@ -597,8 +600,8 @@ async def deactivate_info_source_binding(
 @router.put(
     "/{info_item_id}/primary-source",
     response_model=InfoItemSourceOut,
-    dependencies=[Depends(require_api_key)],
     responses={201: {"model": InfoItemSourceOut, "description": "First assignment"}},
+    openapi_extra=requires("create"),
 )
 async def put_primary_source(
     info_item_id: ULIDStr,
@@ -644,6 +647,7 @@ async def put_primary_source(
     "/{info_item_id}/rep-spec-assignments",
     response_model=InfoItemRepSpecOut,
     status_code=201,
+    openapi_extra=requires("create"),
 )
 async def add_rep_spec_assignment(
     info_item_id: ULIDStr,
@@ -760,6 +764,7 @@ async def add_rep_spec_assignment(
 @router.delete(
     "/{info_item_id}/rep-spec-assignments/{assignment_id}",
     status_code=204,
+    openapi_extra=requires("create"),
 )
 async def deactivate_rep_spec_assignment(
     info_item_id: ULIDStr,
@@ -800,7 +805,7 @@ async def deactivate_rep_spec_assignment(
 @router.patch(
     "/{info_item_id}/rep-spec-assignments/{assignment_id}",
     response_model=InfoItemRepSpecOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def patch_rep_spec_assignment_public_url(
     info_item_id: ULIDStr,
@@ -898,7 +903,7 @@ async def _resolve_or_404(session: AsyncSession, info_item_id: str) -> InfoItem:
     return item
 
 
-@router.delete("/{info_item_id}", status_code=204)
+@router.delete("/{info_item_id}", status_code=204, openapi_extra=requires("admin"))
 async def delete_info_item(
     info_item_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),
@@ -943,7 +948,7 @@ async def delete_info_item(
 @router.put(
     "/{info_item_id}/watch-spec",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def put_watch_spec(
     info_item_id: ULIDStr,
@@ -992,7 +997,7 @@ async def put_watch_spec(
 @router.put(
     "/{info_item_id}/watch-active",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def put_watch_active(
     info_item_id: ULIDStr,
@@ -1025,7 +1030,7 @@ async def put_watch_active(
 @router.put(
     "/{info_item_id}/tags",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def put_tags(
     info_item_id: ULIDStr,
@@ -1063,7 +1068,7 @@ async def put_tags(
 @router.post(
     "/{info_item_id}/archive",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def archive_info_item(
     info_item_id: ULIDStr,
@@ -1082,7 +1087,7 @@ async def archive_info_item(
 @router.post(
     "/{info_item_id}/restore",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def restore_info_item(
     info_item_id: ULIDStr,
@@ -1112,7 +1117,7 @@ async def _lifecycle(session: AsyncSession, info_item_id: str, *, archive: bool)
 @router.put(
     "/{info_item_id}/rep-fields",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def put_rep_fields(
     info_item_id: ULIDStr,
@@ -1166,7 +1171,7 @@ async def put_rep_fields(
 @router.put(
     "/{info_item_id}/org",
     response_model=InfoItemOut,
-    dependencies=[Depends(require_api_key)],
+    openapi_extra=requires("create"),
 )
 async def put_org(
     info_item_id: ULIDStr,

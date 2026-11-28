@@ -28,6 +28,7 @@ from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.pagination import Page
 from src.api.schemas.rep_spec import RepSpecCreate, RepSpecOut, RepSpecPatch
 from src.api.schemas.types import ULIDStr
+from src.api.scopes import requires
 from src.api.serializers import rep_spec_to_out
 from src.core.models import RepSpec
 from src.core.replication.providers import ProviderUnwritableError
@@ -44,7 +45,7 @@ from src.core.tools.update_rep_spec import (
 router = APIRouter(prefix="/rep-specs", tags=["rep-specs"])
 
 
-@router.post("", response_model=RepSpecOut, status_code=201)
+@router.post("", response_model=RepSpecOut, status_code=201, openapi_extra=requires("create"))
 async def create_rep_spec_route(
     body: RepSpecCreate,
     session: AsyncSession = Depends(get_db_session),
@@ -82,7 +83,7 @@ async def create_rep_spec_route(
     return rep_spec_to_out(spec)
 
 
-@router.get("", response_model=Page[RepSpecOut])
+@router.get("", response_model=Page[RepSpecOut], openapi_extra=requires("read"))
 async def list_rep_specs(
     provider: str | None = Query(default=None, min_length=1, max_length=50),
     limit: int = Query(default=100, ge=1, le=500),
@@ -109,7 +110,7 @@ async def list_rep_specs(
     )
 
 
-@router.get("/{rep_spec_id}", response_model=RepSpecOut)
+@router.get("/{rep_spec_id}", response_model=RepSpecOut, openapi_extra=requires("read"))
 async def get_rep_spec(
     rep_spec_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),
@@ -121,7 +122,7 @@ async def get_rep_spec(
     return rep_spec_to_out(spec)
 
 
-@router.patch("/{rep_spec_id}", response_model=RepSpecOut)
+@router.patch("/{rep_spec_id}", response_model=RepSpecOut, openapi_extra=requires("create"))
 async def patch_rep_spec(
     rep_spec_id: ULIDStr,
     body: RepSpecPatch,

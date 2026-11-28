@@ -9,8 +9,9 @@ committed then rolled the write back, so ``last_used_at`` never moved.
 
 The #405 shape (``tests/dashboard/test_transaction_scope.py``), in four layers:
 
-1. ``require_api_key`` commits its write: every route body starts with no
-   transaction open, and the write lands even when the route never commits.
+1. ``resolve_api_key``, the lookup inside ``require_api_key``, commits its
+   write: every route body starts with no transaction open, and the write
+   lands even when the route never commits.
 2. One test on real connections, with no session override: a read-only
    ``GET`` advances ``last_used_at`` as another connection sees it.
 3. No other dependency of an ``/api/v1`` route resolves the session
@@ -41,6 +42,7 @@ from src.api.deps import (
     get_power_map,
     get_redis_client,
     require_api_key,
+    resolve_api_key,
 )
 from src.api.main import app
 from src.core.database import get_engine, reset_engine
@@ -65,7 +67,7 @@ async def _cold(session) -> None:
 async def test_a_valid_key_is_resolved_with_no_transaction_left_open(session):
     await _cold(session)
 
-    await require_api_key(_KEY, session)
+    await resolve_api_key(_KEY, session)
 
     assert not session.in_transaction()
     stamped = await session.scalar(select(ApiKey.last_used_at).where(ApiKey.key_hash == _KEY_HASH))
@@ -77,7 +79,7 @@ async def test_a_bad_key_is_a_401_that_stamps_nothing(session):
     before = await session.scalar(select(ApiKey.last_used_at).where(ApiKey.key_hash == _KEY_HASH))
 
     with pytest.raises(HTTPException) as excinfo:
-        await require_api_key("not-a-key", session)
+        await resolve_api_key("not-a-key", session)
 
     assert excinfo.value.status_code == 401
     stamped = await session.scalar(select(ApiKey.last_used_at).where(ApiKey.key_hash == _KEY_HASH))

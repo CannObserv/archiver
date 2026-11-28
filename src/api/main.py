@@ -736,7 +736,13 @@ v1_router = APIRouter(
     responses={
         400: {"model": EnvelopeResponse, "description": "Bad request (envelope)."},
         401: {"model": EnvelopeResponse, "description": "Auth required (envelope)."},
-        403: {"model": EnvelopeResponse, "description": "Forbidden (envelope)."},
+        403: {
+            "model": EnvelopeResponse,
+            "description": (
+                "Forbidden (envelope): no X-API-Key, or the key's scope is below the "
+                "operation's x-api-key-scope, when data names required_scope and key_scope."
+            ),
+        },
         404: {"model": EnvelopeResponse, "description": "Not found (envelope)."},
         409: {"model": EnvelopeResponse, "description": "Conflict (envelope)."},
         422: {"model": EnvelopeResponse, "description": "Validation failed (envelope)."},
