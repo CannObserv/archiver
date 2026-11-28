@@ -889,6 +889,15 @@ async def test_set_render_sends_the_mode_and_the_acknowledgement(client):
 
 
 @pytest.mark.asyncio
+async def test_set_render_outside_the_two_modes_raises_before_sending(client):
+    with respx.mock:
+        route = respx.patch(_RENDER_URL).mock(return_value=httpx.Response(200, json={}))
+        with pytest.raises(ValueError, match="chrome"):
+            await client.set_render("01HZZ00000000000000000000F", "chrome")
+    assert not route.called
+
+
+@pytest.mark.asyncio
 async def test_set_render_unacknowledged_change_raises_conflict(client):
     data = {
         "info_source_id": "01HZZ00000000000000000000F",

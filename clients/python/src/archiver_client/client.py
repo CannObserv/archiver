@@ -778,8 +778,8 @@ class ArchiverClient:
         change), so it raises ``Conflict`` (409, ``render_discontinuity``; nothing
         stored, ``data`` names the items and any non-HTML latest media type)
         unless ``acknowledge_discontinuity=True``. Saving the current mode
-        changes nothing. Raises ``NotFound``, or ``ValidationError`` for a mode
-        outside the two.
+        changes nothing. Raises ``NotFound``; a mode outside the two raises
+        ``ValueError`` here, before anything is sent.
         """
         body = InfoSourceRenderPatch(
             render=InfoSourceRenderPatchRender(render),
