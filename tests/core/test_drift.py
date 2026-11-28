@@ -105,6 +105,7 @@ class TestCounts:
             "deploy/archiver.service",
             "deploy/archiver-drift.timer",
             "scripts/deploy.sh",
+            "scripts/ci_tested.sh",
             "scripts/check_redis_floor.sh",
             "pyproject.toml",
             "uv.lock",
@@ -266,6 +267,16 @@ class TestPushes:
             ),
         )
         assert found == [Push(sha(2), NOW)]
+
+    def test_a_push_run_merge_check_skipped_still_clocks_its_push(self):
+        """#460 skips a merged PR's jobs, never its push run: created_at is still there.
+
+        A run whose jobs were skipped concludes ``success``, so the alert names
+        main's CI as ``success``: deploy.sh accepts it on the PR run's evidence.
+        """
+        skipped = run(2, NOW - timedelta(hours=9))
+        assert pushes(compare(2), runs(skipped)) == [Push(sha(2), NOW - timedelta(hours=9))]
+        assert tip_ci(runs(skipped), sha(2)) == "success"
 
     def test_a_commit_with_two_push_runs_was_pushed_at_the_first(self):
         found = pushes(compare(1), runs(run(1, NOW), run(1, NOW - timedelta(hours=2))))
