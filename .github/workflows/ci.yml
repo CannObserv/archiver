@@ -16,18 +16,81 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A merged PR's merge commit is not tested twice (archiver#460). merge-check
+# runs on a push alone and applies scripts/ci_tested.sh: when a passing
+# pull_request run already tested this commit's tree, lint, test and browser
+# skip; anything else (a direct push, a base that moved, a red PR run, GitHub
+# not answering) runs them in full. The push run itself always exists, so
+# src/core/drift.py still clocks the push from its created_at, and
+# scripts/deploy.sh accepts the skipped run only by applying the same rule.
+# On a pull_request run merge-check is skipped and every job runs.
 jobs:
+  merge-check:
+    name: merge-check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.rule.outputs.tested }}
+    steps:
+      # Depth 2: the commit and both its parents, which is all the rule reads
+      # from git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # Fails open: whatever the rule exits, this step exits 0, and only a
+      # clean "tested" skips anything.
+      - name: apply the tested-tree rule
+        id: rule
+        env:
+          CI_TESTED_TOKEN: ${{ github.token }}
+        run: |
+          if evidence="$(bash scripts/ci_tested.sh "$GITHUB_SHA")"; then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=merge-check::tested by $(jq -r .html_url <<<"$evidence"); lint, test and browser skip"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+            echo "not tested by a pull_request run; every job runs"
+          fi
+
   lint:
     name: lint
+    needs: merge-check
+    if: ${{ !cancelled() && needs.merge-check.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     # WIF: mint an OIDC token for google-github-actions/auth to impersonate the
     # read-only co-pypi-reader SA, whose access token reads co-core from the
-    # co-pypi index (#498). Scoped to the syncing jobs; client-drift never gains it.
+    # co-pypi index (#498). Since #460 the client-drift and changelog steps run
+    # here too, so the SDK toolchain runs beside it, as npm already did.
+    # pull-requests: read - the changelog step's push branch resolves the merged
+    # PR's labels via the commits/{sha}/pulls API so a `no-changelog` opt-out
+    # survives the merge (archiver#91).
     permissions:
       contents: read
       id-token: write
+      pull-requests: read
     steps:
+      # Full history: the changelog diff and the SDK-tag check walk it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # What this run tests, stated where scripts/ci_tested.sh reads it: the
+      # next step's name, which the jobs API lists (archiver#460). On a pull
+      # request it is GitHub's merge of the head into the base as it stood.
+      - name: read the tested tree
+        id: tree
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: tested tree ${{ steps.tree.outputs.sha }}
+        env:
+          TREE: ${{ steps.tree.outputs.sha }}
+        run: echo "$TREE"
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -74,6 +137,124 @@ jobs:
       - name: check version lockstep (pyproject vs CHANGELOG)
         run: uv run --no-project --python 3.12 python scripts/check_version_lockstep.py
 
+      # client-drift and changelog were jobs of their own until #460: a minute
+      # each billed for seconds of work. Steps of lint now, so lint carries
+      # them into deploy.sh's gate.
+      #
+      # Regenerate each vendored generated client from its committed OpenAPI
+      # snapshot and fail on any diff vs the committed generated/ tree — turns a
+      # stale client (the #66 failure mode) into a red build. Stdlib-only driver
+      # (--no-project skips the root sync); the per-SDK regen syncs that SDK's
+      # own lockfile, pinning its openapi-python-client + ruff versions.
+      - name: detect generated-client drift vs committed OpenAPI snapshot
+        run: uv run --no-project --python 3.12 python scripts/check_client_drift.py
+
+      # The SDK's own suite: the root testpaths never reach clients/python/tests,
+      # and the drift diff says nothing about the hand-written wrappers. Run from
+      # the SDK dir so its own lockfile pins the toolchain (archiver#248).
+      - name: SDK test suite
+        working-directory: clients/python
+        run: uv run pytest
+
+      - name: require CHANGELOG.md on contract-visible changes
+        if: |
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HAS_OPT_OUT: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Path-based trigger — mirrors scripts/check_changelog_lib.sh CHANGELOG_TRIGGER_RE.
+          # A CHANGELOG.md entry is required only when a contract-visible path changes:
+          #   alembic/versions/  deployed DB migrations
+          #   src/api/routes/    HTTP API surface
+          #   src/api/schemas/   Pydantic request/response contract models
+          #   clients/python/    archiver-client SDK
+          # Dashboard, tests, docs, tooling changes never require an entry.
+          TRIGGER_RE='^(alembic/versions/|src/api/routes/|src/api/schemas/|clients/python/)'
+          ZERO=0000000000000000000000000000000000000000
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ "$PR_HAS_OPT_OUT" == "true" ]]; then
+              echo "no-changelog label set; skipping"
+              exit 0
+            fi
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
+          else
+            base="$PUSH_BEFORE_SHA"
+            head="$PUSH_AFTER_SHA"
+            if [[ "$base" == "$ZERO" || -z "$base" ]]; then
+              echo "no prior SHA on push (initial or force-with-lease edge); skipping"
+              exit 0
+            fi
+
+            # A labelled PR's `no-changelog` opt-out must survive the merge:
+            # this push run has no label in the event payload, so resolve the
+            # PR whose merge produced the pushed commit (merge, squash, and
+            # rebase merges all leave merge_commit_sha == the pushed head) and
+            # skip when it carries the label. No associated PR (direct push to
+            # main) → empty label list → fall through to the path check,
+            # preserving today's strictness. Fail OPEN on API errors: the
+            # trailing `|| true` swallows any gh/jq failure so a network
+            # hiccup degrades to the plain path check, never a crashed job.
+            pr_labels="$(gh api "repos/${REPO}/commits/${head}/pulls" 2>/dev/null \
+              | jq -r --arg sha "$head" \
+                  '.[] | select(.merge_commit_sha == $sha) | .labels[].name' \
+              || true)"
+            if printf '%s\n' "$pr_labels" | grep -qx 'no-changelog'; then
+              echo "merged PR carries the no-changelog label; skipping"
+              exit 0
+            fi
+          fi
+
+          changed_files="$(git diff --name-only "$base" "$head")"
+
+          if printf '%s\n' "$changed_files" | grep -Eq "$TRIGGER_RE"; then
+            if ! printf '%s\n' "$changed_files" | grep -qx 'CHANGELOG.md'; then
+              echo "::error::Contract-visible path changed without a CHANGELOG.md entry."
+              echo "Matched trigger paths:"
+              printf '%s\n' "$changed_files" | grep -E "$TRIGGER_RE" | sed 's/^/  /'
+              echo
+              echo "Update CHANGELOG.md, or apply the 'no-changelog' label to the PR"
+              echo "(honored on the PR run and, via commit->PR lookup, on the merge push)."
+              exit 1
+            fi
+          fi
+          echo "changelog check OK"
+
+      # Every archiver-client release on the base carries its annotated
+      # sdk-v<version> tag on origin, at the first-parent commit that set it
+      # (archiver#409). The base, not this run's head: a bump PR and its merge
+      # push (when merge-check does not skip it, #460) stay green, and every
+      # later PR is red until the tag is pushed.
+      # Stdlib python3 (3.12 on ubuntu-24.04); this job's full history is what
+      # finds each release, ls-remote is what a consumer's uv sees.
+      - name: every SDK release on the base is tagged
+        if: |
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base="$PR_BASE_SHA"
+          [[ "$EVENT_NAME" == "pull_request" ]] || base="$PUSH_BEFORE_SHA"
+          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
+            echo "no base SHA; skipping"
+            exit 0
+          fi
+          python3 scripts/sdk_tag.py check "$base"
+
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -91,7 +272,10 @@ jobs:
 
   test:
     name: test
+    needs: merge-check
+    if: ${{ !cancelled() && needs.merge-check.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     # WIF: mint an OIDC token for google-github-actions/auth (see the lint job).
     permissions:
       contents: read
@@ -170,6 +354,8 @@ jobs:
   # not pass fails the gate.
   browser:
     name: browser
+    needs: merge-check
+    if: ${{ !cancelled() && needs.merge-check.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # WIF: mint an OIDC token for google-github-actions/auth (see the lint job).
@@ -232,143 +418,3 @@ jobs:
 
       - name: pytest (browser)
         run: uv run --group browser pytest tests/browser -m browser -v
-
-  client-drift:
-    name: client-drift
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          prune-cache: true
-
-      - name: Install Python
-        run: uv python install 3.12
-
-      # Regenerate each vendored generated client from its committed OpenAPI
-      # snapshot and fail on any diff vs the committed generated/ tree — turns a
-      # stale client (the #66 failure mode) into a red build. Stdlib-only driver
-      # (--no-project skips the root sync); the per-SDK regen syncs that SDK's
-      # own lockfile, pinning its openapi-python-client + ruff versions.
-      - name: detect generated-client drift vs committed OpenAPI snapshot
-        run: uv run --no-project --python 3.12 python scripts/check_client_drift.py
-
-      # The SDK's own suite: the root testpaths never reach clients/python/tests,
-      # and the drift diff says nothing about the hand-written wrappers. Run from
-      # the SDK dir so its own lockfile pins the toolchain (archiver#248).
-      - name: SDK test suite
-        working-directory: clients/python
-        run: uv run pytest
-
-  changelog:
-    name: changelog
-    runs-on: ubuntu-24.04
-    # pull-requests: read — the push branch resolves the merged PR's labels
-    # via the commits/{sha}/pulls API so a `no-changelog` opt-out survives
-    # the merge (archiver#91). Job-level grant; the workflow default is
-    # contents-only.
-    permissions:
-      contents: read
-      pull-requests: read
-    if: |
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: require CHANGELOG.md on contract-visible changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_HAS_OPT_OUT: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-          PUSH_AFTER_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # Path-based trigger — mirrors scripts/check_changelog_lib.sh CHANGELOG_TRIGGER_RE.
-          # A CHANGELOG.md entry is required only when a contract-visible path changes:
-          #   alembic/versions/  deployed DB migrations
-          #   src/api/routes/    HTTP API surface
-          #   src/api/schemas/   Pydantic request/response contract models
-          #   clients/python/    archiver-client SDK
-          # Dashboard, tests, docs, tooling changes never require an entry.
-          TRIGGER_RE='^(alembic/versions/|src/api/routes/|src/api/schemas/|clients/python/)'
-          ZERO=0000000000000000000000000000000000000000
-
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            if [[ "$PR_HAS_OPT_OUT" == "true" ]]; then
-              echo "no-changelog label set; skipping"
-              exit 0
-            fi
-            base="$PR_BASE_SHA"
-            head="$PR_HEAD_SHA"
-          else
-            base="$PUSH_BEFORE_SHA"
-            head="$PUSH_AFTER_SHA"
-            if [[ "$base" == "$ZERO" || -z "$base" ]]; then
-              echo "no prior SHA on push (initial or force-with-lease edge); skipping"
-              exit 0
-            fi
-
-            # A labelled PR's `no-changelog` opt-out must survive the merge:
-            # this push run has no label in the event payload, so resolve the
-            # PR whose merge produced the pushed commit (merge, squash, and
-            # rebase merges all leave merge_commit_sha == the pushed head) and
-            # skip when it carries the label. No associated PR (direct push to
-            # main) → empty label list → fall through to the path check,
-            # preserving today's strictness. Fail OPEN on API errors: the
-            # trailing `|| true` swallows any gh/jq failure so a network
-            # hiccup degrades to the plain path check, never a crashed job.
-            pr_labels="$(gh api "repos/${REPO}/commits/${head}/pulls" 2>/dev/null \
-              | jq -r --arg sha "$head" \
-                  '.[] | select(.merge_commit_sha == $sha) | .labels[].name' \
-              || true)"
-            if printf '%s\n' "$pr_labels" | grep -qx 'no-changelog'; then
-              echo "merged PR carries the no-changelog label; skipping"
-              exit 0
-            fi
-          fi
-
-          changed_files="$(git diff --name-only "$base" "$head")"
-
-          if printf '%s\n' "$changed_files" | grep -Eq "$TRIGGER_RE"; then
-            if ! printf '%s\n' "$changed_files" | grep -qx 'CHANGELOG.md'; then
-              echo "::error::Contract-visible path changed without a CHANGELOG.md entry."
-              echo "Matched trigger paths:"
-              printf '%s\n' "$changed_files" | grep -E "$TRIGGER_RE" | sed 's/^/  /'
-              echo
-              echo "Update CHANGELOG.md, or apply the 'no-changelog' label to the PR"
-              echo "(honored on the PR run and, via commit->PR lookup, on the merge push)."
-              exit 1
-            fi
-          fi
-          echo "changelog check OK"
-
-      # Every archiver-client release on the base carries its annotated
-      # sdk-v<version> tag on origin, at the first-parent commit that set it
-      # (archiver#409). The base, not this run's head: a bump PR and its merge
-      # push stay green, and every later PR is red until the tag is pushed.
-      # Stdlib python3 (3.12 on ubuntu-24.04); this job's full history is what
-      # finds each release, ls-remote is what a consumer's uv sees.
-      - name: every SDK release on the base is tagged
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          base="$PR_BASE_SHA"
-          [[ "$EVENT_NAME" == "pull_request" ]] || base="$PUSH_BEFORE_SHA"
-          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
-            echo "no base SHA; skipping"
-            exit 0
-          fi
-          python3 scripts/sdk_tag.py check "$base"

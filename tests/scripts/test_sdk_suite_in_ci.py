@@ -7,8 +7,9 @@ stale behind #150's required ``watch_spec``, and ``__version__`` sat at 5.0.0
 through seven SDK releases, while the test written to catch exactly that failed
 unwatched.
 
-The suite runs inside ``client-drift``, from ``clients/python`` so it resolves
-the SDK's own lockfile and pinned toolchain rather than the service's.
+The suite runs beside the ``client-drift`` check, in ``lint`` since #460, from
+``clients/python`` so it resolves the SDK's own lockfile and pinned toolchain
+rather than the service's.
 """
 
 from pathlib import Path
@@ -21,7 +22,7 @@ _CI = _ROOT / ".github" / "workflows" / "ci.yml"
 
 def _client_drift_steps() -> list[dict]:
     workflow = yaml.safe_load(_CI.read_text())
-    return workflow["jobs"]["client-drift"]["steps"]
+    return workflow["jobs"]["lint"]["steps"]
 
 
 def test_client_drift_runs_the_sdk_suite():
@@ -31,4 +32,4 @@ def test_client_drift_runs_the_sdk_suite():
         if step.get("working-directory") == "clients/python"
         and step.get("run", "").split()[:3] == ["uv", "run", "pytest"]
     ]
-    assert len(runs) == 1, "client-drift must run `uv run pytest` in clients/python"
+    assert len(runs) == 1, "lint must run `uv run pytest` in clients/python"
