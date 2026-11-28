@@ -40,8 +40,8 @@ and here.
   on_revision}`, a `src.core.capture_policy.CapturePolicy` stored with every default filled. Each
   viewport side `1..4096`; `wait` is `null` (after `load`), `networkidle`, `selector` (non-blank
   CSS) or `delay` (`0 < seconds <= 30`), Replicator's limits. Unknown keys refused; validated on
-  write (`PATCH /info-sources/{id}/capture-policy`, the dashboard's Capture Policy card) and by the
-  stored-document sweep. **`NULL` is "no policy"** - on-demand captures send the default
+  write (`PATCH /info-sources/{id}/capture-policy`, replaced whole, `null` clears; the dashboard's
+  Capture Policy card) and by the stored-document sweep. A save sends no capture. **`NULL` is "no policy"** - on-demand captures send the default
   (1280×800, full page, after `load`) and no revision triggers one - stored as SQL `NULL`, never
   JSON `null` (`none_as_null`). The issuance rules: [BUS.md](BUS.md), `content.capture`.
   `render varchar(16) NOT NULL DEFAULT 'http'` (archiver#379) — how Watcher's `content.fetch` for
@@ -52,7 +52,16 @@ and here.
   Written only by `set_render` (`PATCH /info-sources/{id}/render`, the dashboard's Fetch Mode
   card): a change is a fingerprint discontinuity, refused without an explicit acknowledgement,
   and with one it re-announces every item the source backs and logs `fetch render mode changed`
-  at WARNING. Not recorded on the revision history (a follow-up shared with #376 D3). `browser`
+  at WARNING. The API's refusal is a **409** `render_discontinuity` storing nothing; its `data`
+  names `render_before`/`render_after`, the `info_item_ids` it would re-announce,
+  `latest_source_media_type`, and `not_fetchable_media_type` when a change to `browser` meets a
+  non-HTML one (a warning, not a refusal: resend with `acknowledge_discontinuity: true`). Saving
+  the current mode is a 200 that announces nothing; a mode outside the two is a 422.
+  **Throughput is documented, not limited:** Replicator renders one page at a time, a few seconds
+  each, beside viewport capture, inside its 120 s per-command deadline, so flipping many sources
+  drains slowly. **Previews fetch over HTTP only:** `preview-extraction` and `fetch-and-render`
+  take a URL, not a source, and Archiver has no browser, so on a `browser` source they show the
+  HTTP response, and a selector authored on it may not match the rendered DOM. Not recorded on the revision history (a follow-up shared with #376 D3). `browser`
   is for HTML only: Replicator closes a download or a non-HTML document `not_fetchable`. Once
   #376 stores fetch headers, its D5 refusal (a change to `browser` while the source carries any
   header but `user-agent`, or a credential) belongs in `set_render`.

@@ -60,12 +60,8 @@ which calls the same core functions without these routes.
 | Discard dead-lettered outbox rows | `POST /tools/outbox/dead-lettered/discard` | generated only (operator control, archiver#191): `{"row_ids": [...]}` (1-500 ULIDs) → `{discarded, not_found}`; each row logged in full to journald, then deleted, in one transaction. A live or published row is never deleted and comes back in `not_found` |
 | `resolve_rep_fields` | `POST /tools/resolve-rep-fields` | `resolve_rep_fields(bag)` |
 | `find_info_item` | `GET /tools/find-info-items?q=…` | `find_info_item(query, limit=20)` |
-| `fetch_and_render` | `POST /tools/fetch-and-render` | `fetch_and_render(url)`. 422 code `target_unreachable`; a non-2xx is a 200 with `status_code`; `render=True` is a 501 |
+| `fetch_and_render` | `POST /tools/fetch-and-render` | `fetch_and_render(url)`. 422 code `target_unreachable`; a non-2xx is a 200 with `status_code` |
 | `preview_extraction` | `POST /tools/preview-extraction` | `preview_extraction(url, source_spec)`. 422 codes `target_unreachable`, `target_http_error` (non-2xx, archiver#473), `extraction_failed`: see OpenAPI |
-
-**Both fetch over HTTP only** (archiver#379). They take a URL, not a source, and Archiver has no
-browser, so for a `browser`-mode source they show the HTTP response, which can be the empty shell
-that mode exists to avoid, and a selector authored on it may not match the rendered DOM.
 | `propose_selectors` | `POST /tools/propose-selectors` | `propose_selectors(url, description, top_k=5)`. 422 codes `target_unreachable`, `target_http_error` |
 
 **Mutating endpoints:**
@@ -106,25 +102,9 @@ that mode exists to avoid, and a selector authored on it may not match the rende
 
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.
 
-`PATCH /info-sources/{id}/capture-policy` accepts `{capture_policy}` (archiver#380 slice C):
-a `CapturePolicy` - `viewport {width, height}`, `full_page`, `wait`, `on_revision` - replaced
-whole, omitted keys taking their defaults, or `null` to clear it. `InfoSourceOut.capture_policy`
-returns the stored document. 422 on a value Replicator would refuse (a side outside `1..4096`, a
-`delay` over 30 s, a blank selector) or an unknown key, storing nothing; 404 for an unknown
-source. It sends no capture: `on_revision: true` captures each new revision from then on.
-Contract: [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md).
-
-`PATCH /info-sources/{id}/render` accepts `{render: "http" | "browser", acknowledge_discontinuity}`
-(archiver#379); `InfoSourceOut.render` returns the stored mode. A change is a fingerprint
-discontinuity, so without `acknowledge_discontinuity: true` it is a **409** `render_discontinuity`
-storing nothing, whose `data` names `render_before`/`render_after`, the `info_item_ids` it would
-re-announce, the latest revision's `latest_source_media_type`, and `not_fetchable_media_type`
-when a change to `browser` meets a non-HTML one. A warning, not a refusal: resend with the flag.
-Saving the current mode is a 200 that announces nothing; a mode outside the two is a 422. A
-change re-announces each item on `info.registry`. **Throughput is documented, not limited:**
-Replicator renders one page at a time, a few seconds each, beside viewport capture, inside its
-120 s per-command deadline, so flipping many sources drains slowly. Contract:
-[SCHEMA_SOURCES.md](SCHEMA_SOURCES.md).
+`PATCH /info-sources/{id}/capture-policy` (archiver#380) and `PATCH /info-sources/{id}/render`
+(archiver#379, a 409 `render_discontinuity` without `acknowledge_discontinuity`): contracts in
+[SCHEMA_SOURCES.md](SCHEMA_SOURCES.md), `capture_policy` and `render`.
 
 `PUT /info-items/{id}/primary-source` accepts `{info_source_id}` and **is the swap** (archiver#45).
 In one transaction it deactivates the current primary, binds the new one, emits
