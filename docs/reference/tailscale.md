@@ -316,7 +316,7 @@ the broken thing.
 | Tailscale **auth key** (`tskey-auth-...`, pre-approved + tagged + non-ephemeral) | this VM -> joins the tailnet | admin console -> staged 0600, shredded after join |
 | exe.dev **API token** (`exe1....`) | agent -> `POST https://exe.dev/exec` | operator's `.env` as `EXE_API_TOKEN`; the `cmds` scope has to name `ssh` and `set-region` explicitly if they are needed |
 | Redis `requirepass` (inside `ARCHIVER_REDIS_URL`) | archiver -> broker | `/etc/archiver/.env`, unit-scoped |
-| `X-API-Key` | caller -> archiver | `information.api_keys`; **zero rows** - there is no machine caller (D4) |
+| `X-API-Key` | caller -> archiver | `information.api_keys`; no machine caller (D4). Each key holds a scope, `read` < `create` < `admin` ([API_KEYS.md](../API_KEYS.md), #381) |
 
 Independent secrets for independent hops. A tailnet key never authenticates a
 Redis connection, and the Redis password is not what gets a host onto the

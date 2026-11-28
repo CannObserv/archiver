@@ -13,6 +13,10 @@
   {# Prefix column #}
   <td class="data-table__cell"><code>{{ key.key_prefix }}…</code></td>
 
+  {# Scope column: fixed at minting, so no edit mode (archiver#381). #}
+  {% set _scope_badge = {"read": "muted", "create": "info", "admin": "warning"} %}
+  <td class="data-table__cell"><span class="badge badge--{{ _scope_badge.get(key.scope, 'danger') }}">{{ key.scope }}</span></td>
+
   {# Last used column #}
   <td class="data-table__cell data-table__cell--muted">
     {% if key.last_used_at %}

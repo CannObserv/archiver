@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.api.deps import get_db_session, get_notifier
+from src.core.key_scope import DEFAULT_KEY_SCOPE, KEY_SCOPES
 from src.core.models import ApiKey, AppUser
 from src.core.notifier.client import Notifier, NotifierUnavailable
 from src.dashboard.deps import generate_api_key, get_dashboard_user
@@ -28,6 +29,17 @@ router = APIRouter(prefix="/dashboard/settings")
 # operator path rather than a broken template.
 _BLANK_LABEL_FLASH = json.dumps(
     {"showFlash": {"level": "error", "body": "Label is required - nothing was saved."}}
+)
+
+# The form offers only the three, so this is a hand-built request, but it is
+# still refused the page's way: a flash, not a 422 (#178).
+_UNKNOWN_SCOPE_FLASH = json.dumps(
+    {
+        "showFlash": {
+            "level": "error",
+            "body": "Scope must be read, create or admin - nothing was saved.",
+        }
+    }
 )
 
 _templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
@@ -71,18 +83,27 @@ async def settings_api_keys(
 async def settings_create_api_key(
     request: Request,
     label: str = Form(...),
+    scope: str = Form(DEFAULT_KEY_SCOPE),
     user: AppUser = Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Create a new API key; returns the page with the raw key shown once."""
+    """Create a new API key; returns the page with the raw key shown once.
+
+    ``scope`` is fixed here, at minting (archiver#381 D2): rename never touches
+    it, and a different scope is a new key. Any signed-in user may mint any of
+    the three (D3): each already holds the dashboard's own triage and deletes.
+    """
     label = label.strip()
-    if not label:
+    refusal = _BLANK_LABEL_FLASH if not label else None
+    if refusal is None and scope not in KEY_SCOPES:
+        refusal = _UNKNOWN_SCOPE_FLASH
+    if refusal is not None:
         keys = await _get_user_keys(session, user)
         return _templates.TemplateResponse(
             request,
             "settings/api_keys.html",
             {"user": user, "keys": keys, "new_raw_key": None},
-            headers={"HX-Trigger": _BLANK_LABEL_FLASH},
+            headers={"HX-Trigger": refusal},
         )
 
     raw_key, key_prefix, key_hash = generate_api_key()
@@ -91,6 +112,7 @@ async def settings_create_api_key(
         label=label,
         key_prefix=key_prefix,
         key_hash=key_hash,
+        scope=scope,
     )
     session.add(api_key)
     await session.commit()

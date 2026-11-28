@@ -39,8 +39,21 @@
         <input id="key-label" type="text" name="label"
                class="form-input" placeholder="e.g. Watcher production"
                required maxlength="200" style="flex:1;">
+        {# The scope is fixed at minting: there is no edit (archiver#381, API_KEYS.md). #}
+        <label for="key-scope" class="sr-only">Scope</label>
+        <select id="key-scope" name="scope" class="form-select" aria-describedby="key-scope-hint">
+          <option value="read" selected>read</option>
+          <option value="create">create</option>
+          <option value="admin">admin</option>
+        </select>
         <button type="submit" class="btn btn--primary">Create key</button>
       </div>
+      <p id="key-scope-hint" class="form-hint">
+        <strong>read</strong>: GETs and the pure validators.
+        <strong>create</strong>: also registry and spec writes, and the tools that fetch a URL.
+        <strong>admin</strong>: also bus triage, the registry republish, and hard deletes.
+        A key's scope can't be changed later: mint a new key instead.
+      </p>
     </form>
   </div>
 
@@ -52,6 +65,7 @@
         <tr>
           <th class="data-table__th">Label</th>
           <th class="data-table__th">Prefix</th>
+          <th class="data-table__th">Scope</th>
           <th class="data-table__th">Last used</th>
           <th class="data-table__th"><span class="sr-only">Actions</span></th>
         </tr>

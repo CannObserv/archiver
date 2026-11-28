@@ -8,16 +8,14 @@ contracts Archiver produces and consumes are in [BUS.md](BUS.md) and
 ## Authentication
 
 `require_api_key` (`src/api/deps.py`) checks `X-API-Key` on every `/api/v1`
-route: absent 403, unknown 401.
+route: absent 403, unknown 401, **a scope below the route's 403** with `data`
+naming both (#381). Each route declares `read`, `create` or `admin`
+(`x-api-key-scope` in the OpenAPI); the scopes, the table and the Settings page
+that mints keys: [API_KEYS.md](API_KEYS.md).
 
-**No transaction across an outbound wait (#521).** It stamps `last_used_at`
-and **commits**, so every route body starts with no transaction. Uncommitted,
-the stamp held the key's row lock across Power Map, fetch and broker waits,
-queueing same-key requests and blocking migrations; read-only routes rolled it
-back. A route that reads and then waits commits first, holding what it read
-(the identity map is weak): today `PUT /info-items/{id}/org`. No other
-dependency takes the session. Pinned by `tests/api/test_transaction_scope.py`
-(#405's shape, [UI.md](UI.md)); a new wait gets a test there.
+**No transaction across an outbound wait (#521):** the key check commits its
+stamp, and a route that reads then waits commits first
+([API_KEYS.md](API_KEYS.md#the-check)).
 
 ## Authoring tools + assignment endpoints (v2)
 

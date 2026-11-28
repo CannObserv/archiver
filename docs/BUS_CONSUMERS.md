@@ -267,7 +267,7 @@ triage** screen (`/dashboard/bus-triage`, archiver#271: one section per
 badge in every state; [BUS_TRIAGE.md](BUS_TRIAGE.md)) and three operator routes:
 
 ```bash
-H='X-API-Key: <key>'; Q=http://localhost:8000/api/v1/tools/dead-letters/content.revisions.dlq
+H='X-API-Key: <admin key>'; Q=http://localhost:8000/api/v1/tools/dead-letters/content.revisions.dlq
 curl -s -H "$H" "$Q"                          # list: a read of prod's broker
 curl -s -X POST -H "$H" -H 'Content-Type: application/json' \
   -d '{"entry_ids": ["<entry_id>"]}' "$Q/reprocess"   # skew: run the handler, then delete
