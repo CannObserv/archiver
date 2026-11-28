@@ -191,7 +191,7 @@ REDIS_ARGS=(-h "${host:-127.0.0.1}" -p "${port:-6379}" "${REDIS_USER_ARGS[@]}")
 [ "${scheme}" = rediss ] && REDIS_ARGS+=(--tls)
 
 # Run "$@" with the password in its environment only. A prefix assignment
-# applies to that one command and is inherited through `timeout` to redis-cli.
+# applies to that one command and is inherited through `timeout` to ${CLIENT}.
 with_auth() {
   if [ "${HAS_AUTH}" = 1 ]; then
     REDISCLI_AUTH="${REDIS_PASS}" "$@"
@@ -201,10 +201,11 @@ with_auth() {
 }
 
 # Wrap every probe in `timeout` so this ExecStartPre can never hang archiver
-# startup: redis-cli has no connect-timeout flag, and a rediss:// URL against a
-# plaintext/unreachable endpoint blocks on the TLS handshake indefinitely. A
-# timeout kill yields an empty reply → soft-skip. ARCHIVER_REDIS_FLOOR_TIMEOUT
-# (seconds, default 5) bounds each call; tests lower it.
+# startup: the probe passes the client no connect timeout of its own, and a
+# rediss:// URL against a plaintext/unreachable endpoint blocks on the TLS
+# handshake indefinitely. A timeout kill yields an empty reply → soft-skip.
+# ARCHIVER_REDIS_FLOOR_TIMEOUT (seconds, default 5) bounds each call; tests
+# lower it.
 TIMEOUT_SECS="${ARCHIVER_REDIS_FLOOR_TIMEOUT:-5}"
 TIMEOUT_BIN="$(command -v timeout || true)"
 
@@ -238,7 +239,7 @@ redis_probe() {
   PROBE_ERR="$(tr -d '\r' < "${ERR_FILE}")"
 }
 
-# Quote PROBE_ERR to stderr under a label, prefixing EVERY line: redis-cli's
+# Quote PROBE_ERR to stderr under a label, prefixing EVERY line: the client's
 # stderr can be several lines, and an unprefixed continuation reaches journald
 # unlabelled.
 quote_probe_err() {
@@ -248,7 +249,7 @@ quote_probe_err() {
   done <<< "${PROBE_ERR}"
 }
 
-# Pass on whatever redis-cli said on a probe that otherwise succeeded. Healthy
+# Pass on whatever ${CLIENT} said on a probe that otherwise succeeded. Healthy
 # probes are silent on stderr, so anything here is news - and discarding it
 # would hide the advisory above on exactly the starts that go green.
 relay_probe_err() {
