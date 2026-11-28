@@ -110,7 +110,7 @@ def _stub_redis_cli(
     (binder / name).write_text(
         "#!/usr/bin/env bash\n"
         'if [[ "$1" == "--help" ]]; then\n'
-        f'  printf "usage: redis-cli\\n{help_tls}"\n'
+        f'  printf "usage: {name}\\n{help_tls}"\n'
         "  exit 0\n"
         "fi\n"
         f'calls="{tmp_path / "calls"}"\n'
