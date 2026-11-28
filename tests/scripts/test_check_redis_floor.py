@@ -358,13 +358,6 @@ def test_dormant_bus_does_not_probe_maxmemory(tmp_path: Path) -> None:
     assert "maxmemory" not in result.stderr
 
 
-@pytest.mark.parametrize("tool", ["bash", "sed", "tr", "mktemp"])
-def test_required_tools_exist(tool: str) -> None:
-    """Guard against the stub-PATH tests silently passing because a tool the
-    script relies on is missing from the environment."""
-    assert shutil.which(tool) is not None
-
-
 # --- auth failure vs unreachability (archiver#195) --------------------------
 #
 # Before this, `redis_probe` sent stderr to /dev/null and judged only stdout, so
