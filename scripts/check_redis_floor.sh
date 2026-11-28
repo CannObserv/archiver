@@ -50,9 +50,11 @@ fi
 # A host that keeps one engine purges redis-tools, and a script that named
 # redis-cli would then skip the floor on every start with one quiet line. With
 # neither, CLIENT stays valkey-cli so the message below names the package.
-# Missing stays soft: the producer needs no CLI. Both read REDISCLI_AUTH, take
-# -h/-p/--user/-n/--tls, and send AUTH then the command
-# (CannObserv/replicator#258). Every message below names ${CLIENT}.
+# Missing stays soft: the producer needs no CLI. valkey-cli 7.2.4 honours
+# REDISCLI_AUTH, has --user and --tls, and sends AUTH then the command - stated
+# by CannObserv/replicator#258, which measured the -u form. The -h/-p form used
+# here shares that option parser but is unmeasured (archiver#564). Every
+# message below names ${CLIENT}.
 if command -v valkey-cli >/dev/null 2>&1 || ! command -v redis-cli >/dev/null 2>&1; then
   CLIENT=valkey-cli
 else
