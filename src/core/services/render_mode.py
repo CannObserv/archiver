@@ -161,12 +161,17 @@ async def set_render(
     The source row is locked first, so two saves serialize and neither judges
     "no change" from a mode the other is replacing. That is the spec save's
     order too: the source row, then (through the announcement) its items.
+    ``FOR NO KEY UPDATE``, the lock the spec save's ``UPDATE`` takes: it
+    conflicts with itself, but not with the ``FOR KEY SHARE`` a revision insert
+    takes through its foreign key, nor with ``bind_info_source``'s, which comes
+    after the bind's item lock. ``FOR UPDATE`` would stall ingest for the source
+    and invert that order (CR 1, ``test_render_mode_locking.py``).
 
     Raises ``LookupError`` for a missing source and ``RenderDiscontinuity`` for
     an unacknowledged change. ``render`` is a ``RenderMode``; callers validate it.
     """
     source = await session.get(
-        InfoSource, info_source_id, with_for_update=True, populate_existing=True
+        InfoSource, info_source_id, with_for_update={"key_share": True}, populate_existing=True
     )
     if source is None:
         raise LookupError(str(info_source_id))
