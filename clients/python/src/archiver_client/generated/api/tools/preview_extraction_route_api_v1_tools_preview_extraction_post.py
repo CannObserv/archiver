@@ -104,6 +104,11 @@ def sync_detailed(
     per item) + the canonical-text fingerprint, so an authoring agent can verify
     the spec yields the expected content before persisting.
 
+    **Over HTTP only.** It takes a URL, not a source, and Archiver has no
+    browser: for a source whose render mode is ``browser`` (archiver#379) it
+    extracts from the HTTP response, which can be an empty shell, so a selector
+    that previews here may not match the DOM Replicator renders.
+
     Returns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec
     fails validation or no extractor honours it on this body (``css`` on XML,
     ``jsonpath`` on HTML, ``css`` or ``xpath`` on JSON, an invalid ``xpath`` or
@@ -149,6 +154,11 @@ def sync(
     per item) + the canonical-text fingerprint, so an authoring agent can verify
     the spec yields the expected content before persisting.
 
+    **Over HTTP only.** It takes a URL, not a source, and Archiver has no
+    browser: for a source whose render mode is ``browser`` (archiver#379) it
+    extracts from the HTTP response, which can be an empty shell, so a selector
+    that previews here may not match the DOM Replicator renders.
+
     Returns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec
     fails validation or no extractor honours it on this body (``css`` on XML,
     ``jsonpath`` on HTML, ``css`` or ``xpath`` on JSON, an invalid ``xpath`` or
@@ -188,6 +198,11 @@ async def asyncio_detailed(
     Processor would dispatch for the response's media type (RSS/Atom: one line
     per item) + the canonical-text fingerprint, so an authoring agent can verify
     the spec yields the expected content before persisting.
+
+    **Over HTTP only.** It takes a URL, not a source, and Archiver has no
+    browser: for a source whose render mode is ``browser`` (archiver#379) it
+    extracts from the HTTP response, which can be an empty shell, so a selector
+    that previews here may not match the DOM Replicator renders.
 
     Returns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec
     fails validation or no extractor honours it on this body (``css`` on XML,
@@ -231,6 +246,11 @@ async def asyncio(
     Processor would dispatch for the response's media type (RSS/Atom: one line
     per item) + the canonical-text fingerprint, so an authoring agent can verify
     the spec yields the expected content before persisting.
+
+    **Over HTTP only.** It takes a URL, not a source, and Archiver has no
+    browser: for a source whose render mode is ``browser`` (archiver#379) it
+    extracts from the HTTP response, which can be an empty shell, so a selector
+    that previews here may not match the DOM Replicator renders.
 
     Returns 422 with the standard error envelope: ``kind=\"schema\"`` when the spec
     fails validation or no extractor honours it on this body (``css`` on XML,

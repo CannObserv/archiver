@@ -138,6 +138,16 @@ def resolved_active(
     return False if archived or host_suspended else watch_active
 
 
+def wire_render(mode: str) -> str | None:
+    """The announced ``render`` for a stored mode: ``None`` for ``http``, else the mode.
+
+    archiver#379: ``None`` is co-core's "no opinion, fetch over ``http``", and
+    Replicator takes ``None`` and ``"http"`` down one path. Announcing ``null``
+    keeps every ``http`` source's frame what it was before the column existed.
+    """
+    return None if mode == "http" else mode
+
+
 def build_live_announcement(
     *,
     item: InfoItem,
@@ -165,6 +175,9 @@ def build_live_announcement(
         info_source_id=str(source.info_source_id),
         url=source.url,
         source_specs=source.source_specs,
+        # Beside ``active``, never inside a spec: co-core's spec_fingerprint
+        # hashes each spec dict whole (archiver#379).
+        render=wire_render(source.render),
         active=resolved_active(
             item.watch_active,
             archived=item.archived_at is not None,

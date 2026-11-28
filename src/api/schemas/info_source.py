@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Any
 
+from co_core.pure.models.changes import RenderMode
 from pydantic import BaseModel, Field
 
 from src.core.capture_policy import CapturePolicy
@@ -56,6 +57,34 @@ class InfoSourceCapturePolicyPatch(BaseModel):
     )
 
 
+_RENDER_DOC = (
+    "How this source's content.fetch is carried out (archiver#379): http, a plain request, "
+    "or browser, which Replicator loads in its confined renderer and stores as the DOM at "
+    "the load event. Use browser only for a source that serves HTML: Replicator closes a "
+    "download or a non-HTML document not_fetchable. Announced on info.registry, http as "
+    "null. preview-extraction and fetch-and-render fetch over HTTP only, so on a browser "
+    "source they can show the empty shell the mode exists to avoid."
+)
+
+
+class InfoSourceRenderPatch(BaseModel):
+    """Request body for PATCH /info-sources/{id}/render."""
+
+    model_config = {"extra": "forbid"}
+
+    render: RenderMode = Field(description=_RENDER_DOC)
+    acknowledge_discontinuity: bool = Field(
+        default=False,
+        description=(
+            "Required to change the mode. Rendered bytes differ from HTTP bytes for the same "
+            "URL, so the first revision after a change reads as a content change. Without it "
+            "a change is a 409 render_discontinuity whose data names the items re-announced "
+            "and, for a change to browser, a non-HTML latest revision. Saving the current "
+            "mode is a 200 that changes and announces nothing."
+        ),
+    )
+
+
 class InfoSourceOut(BaseModel):
     """Projection of an info_sources row."""
 
@@ -72,3 +101,5 @@ class InfoSourceOut(BaseModel):
         default=None,
         description=_CAPTURE_POLICY_DOC + " As stored: a CapturePolicy with every default filled.",
     )
+    # A plain str on output: the wire-vocabulary rule, consumers tolerate a new mode.
+    render: str = Field(default="http", description=_RENDER_DOC)

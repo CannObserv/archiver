@@ -102,7 +102,10 @@ def sync_detailed(
     Use during SourceSpec authoring to inspect what the extractor will see (e.g.
     pipe the body into ``propose_selectors`` or ``preview_extraction``). Body
     payloads larger than 5 MiB are truncated; ``truncated`` flags the case.
-    ``render=True`` returns 501 until the Playwright fetcher (#3) lands.
+    **Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,
+    and on a source whose render mode is ``browser`` (archiver#379) this shows
+    the HTTP response, which can be the empty shell the mode exists to avoid.
+    A selector authored on that shell may not match the rendered DOM.
 
     A target that answers, with any status, is a 200: a non-2xx is reported in
     ``status_code``, not refused. A fetch that fails (DNS, a refused connection,
@@ -144,7 +147,10 @@ def sync(
     Use during SourceSpec authoring to inspect what the extractor will see (e.g.
     pipe the body into ``propose_selectors`` or ``preview_extraction``). Body
     payloads larger than 5 MiB are truncated; ``truncated`` flags the case.
-    ``render=True`` returns 501 until the Playwright fetcher (#3) lands.
+    **Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,
+    and on a source whose render mode is ``browser`` (archiver#379) this shows
+    the HTTP response, which can be the empty shell the mode exists to avoid.
+    A selector authored on that shell may not match the rendered DOM.
 
     A target that answers, with any status, is a 200: a non-2xx is reported in
     ``status_code``, not refused. A fetch that fails (DNS, a refused connection,
@@ -181,7 +187,10 @@ async def asyncio_detailed(
     Use during SourceSpec authoring to inspect what the extractor will see (e.g.
     pipe the body into ``propose_selectors`` or ``preview_extraction``). Body
     payloads larger than 5 MiB are truncated; ``truncated`` flags the case.
-    ``render=True`` returns 501 until the Playwright fetcher (#3) lands.
+    **Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,
+    and on a source whose render mode is ``browser`` (archiver#379) this shows
+    the HTTP response, which can be the empty shell the mode exists to avoid.
+    A selector authored on that shell may not match the rendered DOM.
 
     A target that answers, with any status, is a 200: a non-2xx is reported in
     ``status_code``, not refused. A fetch that fails (DNS, a refused connection,
@@ -221,7 +230,10 @@ async def asyncio(
     Use during SourceSpec authoring to inspect what the extractor will see (e.g.
     pipe the body into ``propose_selectors`` or ``preview_extraction``). Body
     payloads larger than 5 MiB are truncated; ``truncated`` flags the case.
-    ``render=True`` returns 501 until the Playwright fetcher (#3) lands.
+    **Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,
+    and on a source whose render mode is ``browser`` (archiver#379) this shows
+    the HTTP response, which can be the empty shell the mode exists to avoid.
+    A selector authored on that shell may not match the rendered DOM.
 
     A target that answers, with any status, is a 200: a non-2xx is reported in
     ``status_code``, not refused. A fetch that fails (DNS, a refused connection,

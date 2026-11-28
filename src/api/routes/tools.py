@@ -79,7 +79,7 @@ from src.core.rep_fields_schema.validator import (
 )
 from src.core.rep_spec_schema.validator import validate_rep_spec
 from src.core.source_spec_schema.validator import validate_source_spec
-from src.core.tools.fetch_and_render import fetch_and_render
+from src.core.tools.fetch_and_render import FETCH_RENDER_UNSUPPORTED, fetch_and_render
 from src.core.tools.find_info_item import find_info_item
 from src.core.tools.preview_extraction import (
     ExtractionFailedError,
@@ -213,7 +213,10 @@ async def fetch_and_render_route(
     Use during SourceSpec authoring to inspect what the extractor will see (e.g.
     pipe the body into ``propose_selectors`` or ``preview_extraction``). Body
     payloads larger than 5 MiB are truncated; ``truncated`` flags the case.
-    ``render=True`` returns 501 until the Playwright fetcher (#3) lands.
+    **Over HTTP only.** Archiver has no browser, so ``render=True`` is a 501,
+    and on a source whose render mode is ``browser`` (archiver#379) this shows
+    the HTTP response, which can be the empty shell the mode exists to avoid.
+    A selector authored on that shell may not match the rendered DOM.
 
     A target that answers, with any status, is a 200: a non-2xx is reported in
     ``status_code``, not refused. A fetch that fails (DNS, a refused connection,
@@ -222,7 +225,7 @@ async def fetch_and_render_route(
     at ``/url``, as ``preview-extraction`` and ``propose-selectors`` do (#561).
     """
     if body.render:
-        raise_envelope(501, "unimplemented", "Playwright fetcher not yet integrated (#3)")
+        raise_envelope(501, "unimplemented", FETCH_RENDER_UNSUPPORTED)
     try:
         result = await fetch_and_render(driver, str(body.url), render=False)
     except TargetUnreachableError as e:
@@ -273,6 +276,11 @@ async def preview_extraction_route(
     Processor would dispatch for the response's media type (RSS/Atom: one line
     per item) + the canonical-text fingerprint, so an authoring agent can verify
     the spec yields the expected content before persisting.
+
+    **Over HTTP only.** It takes a URL, not a source, and Archiver has no
+    browser: for a source whose render mode is ``browser`` (archiver#379) it
+    extracts from the HTTP response, which can be an empty shell, so a selector
+    that previews here may not match the DOM Replicator renders.
 
     Returns 422 with the standard error envelope: ``kind="schema"`` when the spec
     fails validation or no extractor honours it on this body (``css`` on XML,

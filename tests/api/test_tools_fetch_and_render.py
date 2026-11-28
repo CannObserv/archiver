@@ -101,7 +101,10 @@ async def test_fetch_and_render_render_true_returns_501(client):
     assert response.status_code == 501
     detail = response.json()["detail"]
     assert detail["kind"] == "unimplemented"
-    assert "Playwright" in detail["message"]
+    # Plainly (archiver#379): Archiver has no browser, so it can't preview a
+    # browser-mode source. The old "(#3)" named archiver's MCP-server issue.
+    assert "over HTTP only" in detail["message"]
+    assert "#3)" not in detail["message"]
 
 
 @pytest.mark.asyncio

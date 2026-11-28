@@ -211,6 +211,33 @@ async def test_full_set_announces_an_archived_item_inactive(session_factory, pub
 
 
 @pytest.mark.asyncio
+async def test_full_set_replays_each_sources_render(session_factory, publisher, fake_redis):
+    """archiver#379: the snapshot says what the delta said - ``browser``, or ``null``
+    for ``http`` (today's frame)."""
+    async with session_factory() as s:
+        ids = {}
+        for render in ("http", "browser"):
+            item = InfoItem(name=render, announcement_generation=1)
+            source = InfoSource(
+                url=f"https://example.test/{render}", source_specs=_SPECS, render=render
+            )
+            s.add_all([item, source])
+            await s.flush()
+            s.add(
+                InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+            )
+            ids[render] = str(item.info_item_id)
+        await s.commit()
+
+    await publish_full_set(session_factory=session_factory, publisher=publisher)
+
+    payloads = {p["info_item_id"]: p for p in await _stream_payloads(fake_redis)}
+    assert payloads[ids["http"]]["render"] is None
+    assert payloads[ids["browser"]]["render"] == "browser"
+    assert payloads[ids["browser"]]["source_specs"] == _SPECS
+
+
+@pytest.mark.asyncio
 async def test_full_set_announces_the_resolved_cadence(session_factory, publisher, fake_redis):
     """archiver#364: the snapshot resolves cadence through the same builder.
 

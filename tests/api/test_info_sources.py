@@ -9,9 +9,12 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
+from datetime import UTC, datetime
 
-from src.core.models import InfoSource
+import pytest
+from ulid import ULID
+
+from src.core.models import InfoSource, SourceRevision
 
 HEADERS = {"X-API-Key": "test-secret-key"}
 
@@ -439,3 +442,113 @@ async def test_a_stored_policy_that_no_longer_validates_is_still_served(client, 
     assert one.json()["capture_policy"] == stale
     assert listed.status_code == 200
     assert listed.json()["items"][0]["capture_policy"] == stale
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/v1/info-sources/{id}/render (archiver#379)
+# ---------------------------------------------------------------------------
+
+
+async def _render(client, src_id: str, render, **body):
+    return await client.patch(
+        f"/api/v1/info-sources/{src_id}/render",
+        headers=HEADERS,
+        json={"render": render, **body},
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_new_source_renders_over_http(client):
+    src_id = await _created(client, "https://example.com/render-new")
+    resp = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert resp.json()["render"] == "http"
+
+
+@pytest.mark.asyncio
+async def test_patch_render_to_the_current_mode_is_a_200_no_op(client):
+    src_id = await _created(client, "https://example.com/render-same")
+
+    resp = await _render(client, src_id, "http")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["render"] == "http"
+
+
+@pytest.mark.asyncio
+async def test_patch_render_change_without_acknowledgement_is_a_409(client, session):
+    src_id = await _created(client, "https://example.com/render-409")
+    session.add(
+        SourceRevision(
+            info_source_id=ULID.from_str(src_id),
+            content_fingerprint="sha256:" + "c" * 64,
+            captured_at=datetime.now(UTC),
+            source_media_type="application/pdf",
+        )
+    )
+    await session.commit()
+
+    resp = await _render(client, src_id, "browser")
+
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()["detail"]
+    assert detail["kind"] == "conflict"
+    (error,) = detail["errors"]
+    assert (error["path"], error["code"]) == ("/render", "render_discontinuity")
+    assert detail["data"] == {
+        "info_source_id": src_id,
+        "render_before": "http",
+        "render_after": "browser",
+        "info_item_ids": [],
+        "latest_source_media_type": "application/pdf",
+        "not_fetchable_media_type": "application/pdf",
+    }
+    got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert got.json()["render"] == "http"
+
+
+@pytest.mark.asyncio
+async def test_patch_render_change_with_acknowledgement_stores_it(client):
+    src_id = await _created(client, "https://example.com/render-ack")
+
+    resp = await _render(client, src_id, "browser", acknowledge_discontinuity=True)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["render"] == "browser"
+    got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert got.json()["render"] == "browser"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["HTTP", "", None, "chrome"])
+async def test_patch_render_outside_the_vocabulary_is_a_422(client, bad):
+    src_id = await _created(client, "https://example.com/render-422")
+
+    resp = await _render(client, src_id, bad, acknowledge_discontinuity=True)
+
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail["kind"] == "body"
+    assert [e["path"] for e in detail["errors"]] == ["/render"]
+
+
+@pytest.mark.asyncio
+async def test_patch_render_refuses_an_unknown_key(client):
+    src_id = await _created(client, "https://example.com/render-extra")
+
+    resp = await _render(client, src_id, "browser", acknowledge=True)
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_patch_render_not_found_is_a_404(client):
+    resp = await _render(client, str(ULID()), "browser", acknowledge_discontinuity=True)
+    assert resp.status_code == 404
+    assert resp.json()["detail"]["kind"] == "lookup"
+
+
+@pytest.mark.asyncio
+async def test_patch_render_requires_api_key(client):
+    src_id = await _created(client, "https://example.com/render-key")
+    resp = await client.patch(f"/api/v1/info-sources/{src_id}/render", json={"render": "http"})
+    assert resp.status_code == 403

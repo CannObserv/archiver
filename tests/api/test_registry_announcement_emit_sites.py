@@ -186,6 +186,37 @@ async def test_source_spec_patch_fans_out_to_bound_items(client, session):
 
 
 @pytest.mark.asyncio
+async def test_render_change_fans_out_to_bound_items(client, session):
+    """archiver#379: a render flip re-announces every item the source backs."""
+    item_id, source_id = await _make_bound_item(client)
+
+    resp = await client.patch(
+        f"/api/v1/info-sources/{source_id}/render",
+        headers=HEADERS,
+        json={"render": "browser", "acknowledge_discontinuity": True},
+    )
+    assert resp.status_code == 200, resp.text
+
+    rows = sorted(await _registry_rows(session), key=lambda p: p["generation"])
+    assert [r["generation"] for r in rows] == [1, 2]
+    assert rows[-1]["info_item_id"] == item_id
+    assert rows[-1]["render"] == "browser"
+    assert rows[-1]["source_specs"] == [_SPEC]
+
+
+@pytest.mark.asyncio
+async def test_unacknowledged_or_unchanged_render_announces_nothing(client, session):
+    _item_id, source_id = await _make_bound_item(client)
+    url = f"/api/v1/info-sources/{source_id}/render"
+
+    refused = await client.patch(url, headers=HEADERS, json={"render": "browser"})
+    same = await client.patch(url, headers=HEADERS, json={"render": "http"})
+
+    assert (refused.status_code, same.status_code) == (409, 200)
+    assert [r["generation"] for r in await _registry_rows(session)] == [1]
+
+
+@pytest.mark.asyncio
 async def test_source_create_announces_nothing(client, session):
     resp = await client.post(
         "/api/v1/info-sources",
@@ -331,6 +362,29 @@ async def test_dashboard_source_spec_edit_fans_out(client, session):
     rows = sorted(await _registry_rows(session), key=lambda p: p["generation"])
     assert rows[-1]["info_item_id"] == item_id
     assert rows[-1]["source_specs"][0]["extraction"]["algorithm"] == "full_page"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_render_confirm_fans_out(client, session):
+    """archiver#379: the dashboard's Confirm announces; its warning step doesn't."""
+    item_id, source_id = await _make_bound_item(client)
+    url = f"/dashboard/info-sources/{source_id}/render"
+
+    warned = await client.post(url, headers=DASH_HEADERS, data={"render": "browser"})
+    assert warned.status_code == 409
+    assert len(await _registry_rows(session)) == 1
+
+    resp = await client.post(
+        url,
+        headers=DASH_HEADERS,
+        data={"render": "browser", "acknowledge": "1"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+
+    rows = sorted(await _registry_rows(session), key=lambda p: p["generation"])
+    assert rows[-1]["info_item_id"] == item_id
+    assert rows[-1]["render"] == "browser"
 
 
 @pytest.mark.asyncio

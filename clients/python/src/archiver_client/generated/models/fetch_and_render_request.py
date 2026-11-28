@@ -17,8 +17,9 @@ class FetchAndRenderRequest:
 
     Attributes:
         url (str): Target URL to fetch (http/https only).
-        render (bool | Unset): If True, render the page via Playwright before returning. v1 returns 501 — wired in once
-            the Playwright fetcher (#3) lands. Default: False.
+        render (bool | Unset): Unsupported: True returns 501. Archiver has no browser, so this tool fetches over HTTP
+            only, and on a source whose render mode is browser (archiver#379) it can show the empty shell that mode exists
+            to avoid. Default: False.
     """
 
     url: str

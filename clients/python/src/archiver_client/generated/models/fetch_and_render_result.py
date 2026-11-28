@@ -27,8 +27,8 @@ class FetchAndRenderResult:
         status_code (int): HTTP status code from the target.
         truncated (bool): True when ``body`` was truncated to the 5 MiB cap.
         url (str): Echo of the requested URL.
-        screenshot_url (None | str | Unset): Reserved for the Playwright fetcher path; always None in v1 since
-            screenshot capture isn't wired.
+        screenshot_url (None | str | Unset): Always None: this tool takes no screenshot. A viewport capture of a source
+            is Replicator's (archiver#380).
     """
 
     body: str

@@ -204,6 +204,9 @@ Payload: `co_core.pure.models.changes.RegistryAnnouncementState`
   transition tombstones. The fan-out is one batch over the item set.
   One InfoSource mutation fans out to every item it actively backs. Swaps announce
   exactly once, with the final state.
+- **`render`** (archiver#379) sits beside `active`, never in `source_specs`: `http` announces
+  `null` (today's frame), `browser` itself; a change fans out like a spec edit
+  ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) `render`).
 - **Snapshots** bypass the outbox (`src/core/changes/registry_snapshot.py`): a
   full-set republish direct to the stream at startup and every
   `ARCHIVER_REGISTRY_SNAPSHOT_INTERVAL` (default 3600s), reading generations

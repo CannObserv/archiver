@@ -1,0 +1,91 @@
+{#
+  Fetch Mode card (archiver#379) - InfoSource detail, after the Source
+  Specification card. Also the response of its own POST and GET.
+
+  Requires `src`, `render_change` and `render_error`, all from `_render_context`,
+  the card's one builder. `render_change` is a RenderChange
+  (src/core/services/render_mode.py) the operator hasn't acknowledged yet, else
+  None; `render_error` refuses a mode outside http/browser. `swapped` is the
+  caller's: true only for a swap.
+
+  Warn-then-confirm (docs/HTMX.md, the Rep Fields precedent): the server
+  decides whether a save changes the mode. A change comes back as a warning
+  (role="alert") whose Confirm form re-sends the **pinned** mode plus
+  acknowledge=1, never the select's current value, and focus moves to Confirm.
+  Cancel re-reads the card. Without JS: Save posts; a change answers a
+  full-page 409 with the same Confirm form; Confirm posts -> 303; Cancel links
+  back to the page.
+#}
+<div class="entity-card" id="render-card" style="margin-top:var(--space-3);">
+  <div class="entity-card__header">
+    <h2 id="render-heading" tabindex="-1">Fetch Mode</h2>
+  </div>
+
+  {% if src.render == "browser" %}
+  <p style="margin:0;"><strong>Rendered in a browser.</strong> Replicator loads the page and stores its DOM at the <code>load</code> event.</p>
+  <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;">Spec previews fetch over HTTP only: Archiver has no browser. A preview can show the empty shell this mode exists to avoid, and a selector that previews there may not match the rendered page.</p>
+  {% else %}
+  <p style="margin:0;"><strong>Fetched over HTTP</strong>, a plain request.</p>
+  {% endif %}
+
+  {% if render_change %}
+  <div class="alert alert--warning" role="alert" style="margin-top:var(--space-2);">
+    <p style="margin:0;">Changing to <strong>{{ render_change.after }}</strong> is a fingerprint discontinuity: rendered and HTTP bytes differ for the same URL, so the next revision reads as a content change. It re-announces {{ render_change.info_item_ids | length }} item{{ "" if render_change.info_item_ids | length == 1 else "s" }} to Watcher.</p>
+    {% if render_change.not_fetchable_media_type %}
+    <p style="margin:var(--space-1) 0 0;">The latest revision is <code>{{ render_change.not_fetchable_media_type }}</code>, not HTML. Replicator closes a non-HTML document <code>not_fetchable</code> under browser.</p>
+    {% endif %}
+    {% if render_change.after == "browser" %}
+    <p style="margin:var(--space-1) 0 0;">Replicator renders one page at a time, a few seconds each, with the same browser that takes viewport captures.</p>
+    {% endif %}
+    <form method="post" action="/dashboard/info-sources/{{ src.info_source_id }}/render"
+          hx-post="/dashboard/info-sources/{{ src.info_source_id }}/render"
+          hx-target="#render-card" hx-swap="outerHTML" hx-disabled-elt="find button"
+          style="display:flex;gap:var(--space-2);margin-top:var(--space-2);">
+      <input type="hidden" name="render" value="{{ render_change.after }}">
+      <input type="hidden" name="acknowledge" value="1">
+      <button type="submit" id="render-confirm" class="btn btn--sm btn--primary">Confirm change to {{ render_change.after }}</button>
+      <a href="/dashboard/info-sources/{{ src.info_source_id }}" class="btn btn--sm btn--secondary"
+         hx-get="/dashboard/info-sources/{{ src.info_source_id }}/render"
+         hx-target="#render-card" hx-swap="outerHTML">Cancel</a>
+    </form>
+  </div>
+  {% else %}
+  <form method="post" action="/dashboard/info-sources/{{ src.info_source_id }}/render"
+        hx-post="/dashboard/info-sources/{{ src.info_source_id }}/render"
+        hx-target="#render-card" hx-swap="outerHTML"
+        style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-2);margin-top:var(--space-2);">
+    <div>
+      <label for="render-mode" class="form-label">Fetch with</label>
+      <select id="render-mode" name="render" class="form-select">
+        <option value="http"{% if src.render == "http" %} selected{% endif %}>HTTP (a plain request)</option>
+        <option value="browser"{% if src.render == "browser" %} selected{% endif %}>a browser (HTML pages only)</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn--sm btn--primary">Save</button>
+  </form>
+  {% if render_error %}
+  <p class="alert alert--error" role="alert">{{ render_error }}</p>
+  {% endif %}
+  {% endif %}
+
+  {% if swapped %}
+  {# After a swap move focus: to Confirm under a warning, else to the heading
+     (archiver#78 pattern). Rendered only for a swap - never on page load.
+     Confirm takes focus only at htmx:afterSettle: htmx binds a swapped form in
+     settle, and an Enter on a Confirm focused before then submits the form
+     natively - a second, plain POST (seen on 8001, archiver#379). #}
+  <script>
+    (function () {
+      function focusTarget() {
+        var el = document.getElementById("{{ 'render-confirm' if render_change else 'render-heading' }}");
+        if (el) { el.focus(); }
+      }
+      {% if render_change %}
+      document.addEventListener("htmx:afterSettle", focusTarget, { once: true });
+      {% else %}
+      focusTarget();
+      {% endif %}
+    }());
+  </script>
+  {% endif %}
+</div>

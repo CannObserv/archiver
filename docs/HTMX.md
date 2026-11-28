@@ -35,6 +35,14 @@ something else. When one target receives successes, refusals and confirmations
 alike, it is the only live region (`aria-live="polite" aria-atomic="true"`), and
 the fragments swapped into it carry no `role="alert"` of their own.
 
+**Focus a swapped control only at `htmx:afterSettle`.** A focus script in a swap
+response runs during the swap, but htmx binds the swapped-in forms in settle. An
+Enter on a button focused before then submits its form natively: a second, plain
+POST and a full-page reload, which drops focus to `<body>`. The Fetch Mode card's
+Confirm hit this in Chromium on 8001 (archiver#379,
+`tests/browser/test_render_confirm.py`), so it listens for `htmx:afterSettle`
+once. Focusing a heading needs no wait: it submits nothing.
+
 This is the form-level counterpart to the pagination clamp (see **Pagination
 params are clamped, not validated**) - query-param errors are removed by
 clamping, form-field errors are rendered.
