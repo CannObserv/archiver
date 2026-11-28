@@ -21,6 +21,10 @@
 # tree is what says the code was the same: a base that moved since is another
 # tree, and the push run runs in full. Branch protection is not relied on.
 #
+# The evidence is GitHub's record of the PR run: a rollback to an old merge
+# whose run GitHub no longer lists is not tested here, and deploys with
+# --skip-ci, saying why.
+#
 # Exits 0 with the evidence, {"id","html_url","tree"}, as one JSON line; 1 when
 # not tested, the reason on stderr; 2 when git or GitHub gave no usable answer.
 #

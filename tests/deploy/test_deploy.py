@@ -1256,6 +1256,18 @@ class TestTheSkippedPushRun:
         assert "Re-run all jobs" in result.stderr
         assert_nothing_happened(world)
 
+    def test_a_rollback_whose_pr_run_github_no_longer_lists_says_skip_ci(self, world):
+        """CR 3: an old skipped merge needs its PR run; once GitHub drops it, --skip-ci."""
+        merge, _ = world.merge_pr()
+        world.ci_answers([ci_run(7, merge)])
+        world.ci_jobs(7, **self.SKIPPED)
+        world.pr_runs()
+        result = world.run()
+        assert result.returncode == 1
+        assert "no longer lists" in result.stderr
+        assert "--skip-ci" in result.stderr
+        assert_nothing_happened(world)
+
     @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
     def test_a_red_pr_run_is_refused(self, world, conclusion):
         """#409 CR 6: a red PR run never counts, whatever merge-check said."""

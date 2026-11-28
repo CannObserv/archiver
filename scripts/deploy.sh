@@ -346,7 +346,8 @@ tested_evidence() { # <push run url>
     0) printf '%s\n' "$evidence" ;;
     1) die "CI did not pass for $build: merge-check skipped its jobs, and no passing pull_request" \
       "run tested its tree (above). Nothing was built. \"Re-run all jobs\" on the run: merge-check" \
-      "decides again and, with no evidence, runs every job. Run: $1" ;;
+      "decides again and, with no evidence, runs every job. A rollback whose PR run GitHub no" \
+      "longer lists: --skip-ci, saying why. Run: $1" ;;
     *) die "GitHub gave no usable answer about the pull_request run that tested $build (above)." \
       "Nothing was built; deploy again later, or pass --skip-ci. Run: $1" ;;
   esac
