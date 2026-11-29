@@ -9,7 +9,11 @@ What the HTML tests can't see:
   then, once a reply is seeded (8001 has no Watcher, so the done rung is a row
   written here), the poll's one toast and a section refresh that moves Last
   attempted and Last observed without a reload. That is #485's observation 1.
-  The toast is counted for longer than a poll tick, so a second toast would show.
+  The toast is counted once the refresh has settled, so a re-render that toasts
+  would show. A *second tick* toasting is not visible here - the refresh
+  replaces the control well inside a tick - so the inert terminal body that
+  rules it out is pinned by ``tests/dashboard/test_watch_check.py``
+  (``test_the_terminal_poll_toasts_refreshes_the_section_and_stops``).
 - **The phone width.** At #400's 390 px the in-flow header wraps inside the
   panel, and the page doesn't scroll sideways.
 
@@ -38,6 +42,8 @@ _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}, "finge
 HEADER = "#watcher-section .watch-panel__header"
 #: Long enough for one poll tick to land, and for a second to show a duplicate.
 OUTCOME_MS = (POLL_SECONDS * 3) * 1000
+#: After the refresh lands: time for a toast its render fired to arrive.
+SETTLE_MS = 1_500
 
 
 @pytest.fixture
@@ -139,8 +145,8 @@ async def test_check_now_by_keyboard_unwinds_through_health_and_one_toast(
     )
     assert await page.locator("#watcher-section .badge--info").count() == 0
     assert await check.is_enabled()
-    # One toast per command: another poll interval and more brings no second.
-    await page.wait_for_timeout(POLL_SECONDS * 2 * 1000)
+    # One toast per command: the refresh's own render must not toast again.
+    await page.wait_for_timeout(SETTLE_MS)
     assert await _flashes(page, "Check done") == 1
     assert await _flashes(page, "Check requested") == 1
 
