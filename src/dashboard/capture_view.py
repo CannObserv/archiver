@@ -3,8 +3,8 @@
 Pure: the route reads the source's latest ``capture_commands`` row and its
 ``capture_policy``, and this turns them into what ``info_sources/_capture_card.html``
 and ``info_sources/_capture_policy_card.html`` show, and the policy form back
-into a ``CapturePolicy``. Metadata only: Archiver reads no stored bytes; the
-browser fetches the image from its own route.
+into a ``CapturePolicy``. Metadata only: this module reads no bytes; the
+browser fetches the image from the image route.
 
 **One toast per request, from the poll that sees it close (archiver#491).** The
 poll's URL carries the command and state the card last rendered; ``poll_flash``
