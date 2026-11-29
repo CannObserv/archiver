@@ -87,17 +87,39 @@ def test_it_cannot_become_the_owner():
     assert denied(psql("SET ROLE archiver"))
 
 
+def deployed_columns(table: str) -> set[str]:
+    """The columns ``table`` has in production now, from the catalog.
+
+    A branch can name a column its own migration adds (``api_keys.scope``,
+    archiver#381) before that migration is deployed. Production can't prove
+    anything about such a column yet, so these tests judge only the columns it
+    has; after the deploy they judge the whole list.
+    """
+    result = psql(
+        "SELECT attname FROM pg_attribute"
+        f" WHERE attrelid = '{SCHEMA}.{table}'::regclass AND attnum > 0 AND NOT attisdropped"
+    )
+    assert result.returncode == 0, result.stderr
+    return set(result.stdout.split())
+
+
 @pytest.mark.parametrize(
     ("table", "column"),
     [(table, column) for table, r in RESTRICTED.items() for column in r.withheld],
 )
 def test_a_withheld_column_is_denied(table, column):
+    if column not in deployed_columns(table):
+        pytest.skip(f"{table}.{column} is not in production yet")
     assert denied(psql(f"SELECT {column} FROM {SCHEMA}.{table} LIMIT 0"))
 
 
 @pytest.mark.parametrize("table", list(RESTRICTED))
 def test_a_restricted_table_reads_its_allowlist_but_not_star(table):
-    columns = ", ".join(RESTRICTED[table].readable)
+    present = deployed_columns(table)
+    readable = [c for c in RESTRICTED[table].readable if c in present]
+    # Non-vacuity: a catalog read that found nothing is broken, not passing.
+    assert readable, f"none of {table}'s readable columns found in production"
+    columns = ", ".join(readable)
     allowed = psql(f"SELECT {columns} FROM {SCHEMA}.{table} LIMIT 0")
     assert allowed.returncode == 0, allowed.stderr
     assert denied(psql(f"SELECT * FROM {SCHEMA}.{table} LIMIT 0"))

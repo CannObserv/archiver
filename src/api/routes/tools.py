@@ -56,6 +56,7 @@ from src.api.schemas.tools import (
     ValidateWatchSpecRequest,
     ValidateWatchSpecResponse,
 )
+from src.api.scopes import requires
 from src.api.serializers import info_item_to_out
 from src.core.changes.dlq_triage import (
     DiscardInterruptedError,
@@ -100,6 +101,7 @@ router = APIRouter(prefix="/tools", tags=["tools"])
     "/validate-source-spec",
     response_model=ValidateSourceSpecResponse,
     response_model_exclude_none=True,
+    openapi_extra=requires("read"),
 )
 async def validate_source_spec_route(
     body: ValidateSourceSpecRequest,
@@ -122,6 +124,7 @@ async def validate_source_spec_route(
     "/validate-rep-spec",
     response_model=ValidateRepSpecResponse,
     response_model_exclude_none=True,
+    openapi_extra=requires("read"),
 )
 async def validate_rep_spec_route(
     body: ValidateRepSpecRequest,
@@ -142,6 +145,7 @@ async def validate_rep_spec_route(
     "/validate-rep-fields",
     response_model=ValidateRepFieldsResponse,
     response_model_exclude_none=True,
+    openapi_extra=requires("read"),
 )
 async def validate_rep_fields_route(
     body: ValidateRepFieldsRequest,
@@ -164,7 +168,9 @@ async def validate_rep_fields_route(
     )
 
 
-@router.post("/resolve-rep-fields", response_model=ResolveRepFieldsResponse)
+@router.post(
+    "/resolve-rep-fields", response_model=ResolveRepFieldsResponse, openapi_extra=requires("read")
+)
 async def resolve_rep_fields_route(
     body: ResolveRepFieldsRequest,
 ) -> ResolveRepFieldsResponse:
@@ -178,7 +184,7 @@ async def resolve_rep_fields_route(
     return ResolveRepFieldsResponse(bag=resolved)
 
 
-@router.get("/find-info-items", response_model=list[InfoItemOut])
+@router.get("/find-info-items", response_model=list[InfoItemOut], openapi_extra=requires("read"))
 async def find_info_items_route(
     q: str = Query(
         min_length=1,
@@ -203,7 +209,9 @@ async def find_info_items_route(
     ]
 
 
-@router.post("/fetch-and-render", response_model=FetchAndRenderResult)
+@router.post(
+    "/fetch-and-render", response_model=FetchAndRenderResult, openapi_extra=requires("create")
+)
 async def fetch_and_render_route(
     body: FetchAndRenderRequest,
     driver: AsyncFetchDriver = Depends(get_fetch_driver),
@@ -265,7 +273,9 @@ def _raise_fetch_refusal(e: TargetUnreachableError | TargetHttpError) -> NoRetur
     )
 
 
-@router.post("/preview-extraction", response_model=PreviewExtractionResult)
+@router.post(
+    "/preview-extraction", response_model=PreviewExtractionResult, openapi_extra=requires("create")
+)
 async def preview_extraction_route(
     body: PreviewExtractionRequest,
     driver: AsyncFetchDriver = Depends(get_fetch_driver),
@@ -329,7 +339,11 @@ async def preview_extraction_route(
     )
 
 
-@router.post("/propose-selectors", response_model=list[SelectorCandidateOut])
+@router.post(
+    "/propose-selectors",
+    response_model=list[SelectorCandidateOut],
+    openapi_extra=requires("create"),
+)
 async def propose_selectors_route(
     body: ProposeSelectorsRequest,
     driver: AsyncFetchDriver = Depends(get_fetch_driver),
@@ -371,6 +385,7 @@ async def propose_selectors_route(
     "/validate-watch-spec",
     response_model=ValidateWatchSpecResponse,
     response_model_exclude_none=True,
+    openapi_extra=requires("read"),
 )
 async def validate_watch_spec_route(
     body: ValidateWatchSpecRequest,
@@ -391,6 +406,7 @@ async def validate_watch_spec_route(
     "/republish-registry-announcements",
     status_code=202,
     response_model=RepublishRegistryResponse,
+    openapi_extra=requires("admin"),
 )
 async def republish_registry_announcements_route(request: Request) -> RepublishRegistryResponse:
     """Trigger an immediate full-set republish on ``info.registry`` (archiver#141).
@@ -419,7 +435,9 @@ def _require_bus(redis: "RedisAsync | None") -> "RedisAsync":
     return redis
 
 
-@router.get("/dead-letters/{dlq}", response_model=Page[DeadLetterOut])
+@router.get(
+    "/dead-letters/{dlq}", response_model=Page[DeadLetterOut], openapi_extra=requires("admin")
+)
 async def list_dead_letters_route(
     dlq: TriageDlqStr,
     limit: int = Query(default=100, ge=1, le=500),
@@ -445,7 +463,11 @@ async def list_dead_letters_route(
     )
 
 
-@router.post("/dead-letters/{dlq}/discard", response_model=DiscardDeadLettersResponse)
+@router.post(
+    "/dead-letters/{dlq}/discard",
+    response_model=DiscardDeadLettersResponse,
+    openapi_extra=requires("admin"),
+)
 async def discard_dead_letters_route(
     dlq: TriageDlqStr,
     body: DiscardDeadLettersRequest,
@@ -480,7 +502,11 @@ async def discard_dead_letters_route(
     )
 
 
-@router.post("/dead-letters/{dlq}/reprocess", response_model=ReprocessDeadLettersResponse)
+@router.post(
+    "/dead-letters/{dlq}/reprocess",
+    response_model=ReprocessDeadLettersResponse,
+    openapi_extra=requires("admin"),
+)
 async def reprocess_dead_letters_route(
     dlq: TriageDlqStr,
     body: ReprocessDeadLettersRequest,
@@ -521,7 +547,11 @@ async def reprocess_dead_letters_route(
     )
 
 
-@router.get("/outbox/dead-lettered", response_model=Page[DeadLetteredOutboxRowOut])
+@router.get(
+    "/outbox/dead-lettered",
+    response_model=Page[DeadLetteredOutboxRowOut],
+    openapi_extra=requires("admin"),
+)
 async def list_dead_lettered_outbox_route(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=2**63 - 1),
@@ -554,7 +584,11 @@ async def list_dead_lettered_outbox_route(
     )
 
 
-@router.post("/outbox/dead-lettered/discard", response_model=DiscardOutboxRowsResponse)
+@router.post(
+    "/outbox/dead-lettered/discard",
+    response_model=DiscardOutboxRowsResponse,
+    openapi_extra=requires("admin"),
+)
 async def discard_dead_lettered_outbox_route(
     body: DiscardOutboxRowsRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -570,7 +604,11 @@ async def discard_dead_lettered_outbox_route(
     return DiscardOutboxRowsResponse(discarded=outcome.discarded, not_found=outcome.not_found)
 
 
-@router.post("/outbox/dead-lettered/rearm", response_model=RearmOutboxRowsResponse)
+@router.post(
+    "/outbox/dead-lettered/rearm",
+    response_model=RearmOutboxRowsResponse,
+    openapi_extra=requires("admin"),
+)
 async def rearm_dead_lettered_outbox_route(
     body: RearmOutboxRowsRequest,
     session: AsyncSession = Depends(get_db_session),

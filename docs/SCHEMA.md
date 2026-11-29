@@ -237,6 +237,9 @@ document; the dashboard's Registry badge reports the count
     `assign_rep_spec` refuses first (`DuplicateAssignmentError` → 409) under the RepSpec row lock;
     the index is the backstop for any other writer. Deactivated rows are history and may repeat, so
     reassigning after a deactivate is allowed. It is also the item-only active lookups' index (#311).
+- **`AppUser`** (`app_users`), **`ApiKey`** (`api_keys`) — dashboard operators and their
+  hashed keys. `api_keys.scope` is `read`, `create` or `admin` (`ck_api_keys_scope`,
+  default `read`, #381), fixed at minting: [API_KEYS.md](API_KEYS.md#the-column).
 - **Bus-state tables** — `revoked_info_items`, `fetch_policy_tombstones`, `replication_commands`, `persist_commands`,
   `changes_outbox`, `watch_status`, `watch_check_commands`, `capture_commands`, `bus_tail_cursors`: [SCHEMA_BUS.md](SCHEMA_BUS.md).
 

@@ -2,10 +2,11 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 from ulid import ULID
 
+from src.core.key_scope import DEFAULT_KEY_SCOPE
 from src.core.models.base import Base, ULIDType, generate_ulid
 
 
@@ -24,6 +25,12 @@ class ApiKey(Base):
     label: Mapped[str] = mapped_column(Text(), nullable=False)
     key_prefix: Mapped[str] = mapped_column(String(8), nullable=False)
     key_hash: Mapped[str] = mapped_column(Text(), nullable=False)
+    scope: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=DEFAULT_KEY_SCOPE, server_default=DEFAULT_KEY_SCOPE
+    )
+    """``read``, ``create`` or ``admin`` (archiver#381, ``src.core.key_scope``): the
+    highest class of ``/api/v1`` route this key may call. Fixed at minting: a
+    different scope is a new key, never an edit of this one."""
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -35,4 +42,7 @@ class ApiKey(Base):
         default=None,
     )
 
-    __table_args__ = ({"schema": "information"},)
+    __table_args__ = (
+        CheckConstraint("scope IN ('read', 'create', 'admin')", name="ck_api_keys_scope"),
+        {"schema": "information"},
+    )

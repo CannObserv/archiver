@@ -71,7 +71,7 @@ every state; per-row Rearm and Discard, logged with the acting
 user) and three operator routes, every write by explicit row id:
 
 ```bash
-H='X-API-Key: <key>'; Q=http://localhost:8000/api/v1/tools/outbox/dead-lettered
+H='X-API-Key: <admin key>'; Q=http://localhost:8000/api/v1/tools/outbox/dead-lettered
 curl -s -H "$H" "$Q"                              # list, oldest first
 curl -s -X POST -H "$H" -H 'Content-Type: application/json' \
   -d '{"row_ids": ["<row_id>"]}' "$Q/rearm"       # cause fixed: back to the drain

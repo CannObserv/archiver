@@ -288,7 +288,7 @@ async def test_get_keys_header_has_add_key_button(client):
 
 @pytest.mark.asyncio
 async def test_thead_label_column_before_prefix(client, session):
-    """Column order is Label, Prefix, Last Used, Actions."""
+    """Column order is Label, Prefix, Scope, Last Used, Actions."""
     user = AppUser(external_id="ext-settings", email="settings@example.com")
     session.add(user)
     await session.flush()
@@ -331,3 +331,119 @@ async def test_reveal_copy_button_is_secondary_not_ghost(client):
     snippet = response.text[start : start + 600]
     assert "btn--secondary" in snippet
     assert "btn--ghost" not in snippet
+
+
+# ---------------------------------------------------------------------------
+# Issue #381 - a key's scope: chosen at minting, shown in the list, never edited
+# ---------------------------------------------------------------------------
+
+
+class _ScopeSelect(HTMLParser):
+    """The create form's ``<select name="scope">``: its options, and which is selected."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.inside = False
+        self.options: list[str] = []
+        self.selected: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "select" and a.get("name") == "scope":
+            self.inside = True
+        elif tag == "option" and self.inside:
+            self.options.append(a["value"])
+            if "selected" in a:
+                self.selected.append(a["value"])
+
+    def handle_endtag(self, tag):
+        if tag == "select":
+            self.inside = False
+
+
+@pytest.mark.asyncio
+async def test_the_create_form_offers_the_three_scopes_with_read_preselected(client):
+    response = await client.get(_URL, headers=_HEADERS)
+    select_ = _ScopeSelect()
+    select_.feed(response.text)
+
+    assert select_.options == ["read", "create", "admin"]
+    assert select_.selected == ["read"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["read", "create", "admin"])
+async def test_post_create_key_stores_the_chosen_scope(client, session, scope):
+    label = f"Scoped {scope}"
+    response = await client.post(_URL, data={"label": label, "scope": scope}, headers=_HEADERS)
+    assert response.status_code == 200
+
+    stored = await session.scalar(select(ApiKey).where(ApiKey.label == label))
+    assert stored.scope == scope
+
+
+@pytest.mark.asyncio
+async def test_post_create_key_without_a_scope_mints_read(client, session):
+    await client.post(_URL, data={"label": "No scope named"}, headers=_HEADERS)
+
+    stored = await session.scalar(select(ApiKey).where(ApiKey.label == "No scope named"))
+    assert stored.scope == "read"
+
+
+@pytest.mark.asyncio
+async def test_post_create_key_with_an_unknown_scope_flashes_and_creates_nothing(client, session):
+    """A refusal is a 200 with a flash, never a 4xx (#178, docs/STYLE.md)."""
+    response = await client.post(
+        _URL, data={"label": "Bad scope", "scope": "root"}, headers=_HEADERS
+    )
+    assert response.status_code == 200
+    flash = read_flash(response)["showFlash"]
+    assert flash["level"] == "error"
+    assert "scope" in flash["body"].lower()
+
+    assert await session.scalar(select(ApiKey).where(ApiKey.label == "Bad scope")) is None
+
+
+@pytest.mark.asyncio
+async def test_the_list_shows_each_keys_scope_after_its_prefix(client, session):
+    user = AppUser(external_id="ext-settings", email="settings@example.com")
+    session.add(user)
+    await session.flush()
+    _, prefix, key_hash = generate_api_key()
+    session.add(
+        ApiKey(
+            user_id=user.id,
+            label="Listed scope",
+            key_prefix=prefix,
+            key_hash=key_hash,
+            scope="create",
+        )
+    )
+    await session.flush()
+
+    response = await client.get(_URL, headers=_HEADERS)
+    thead = response.text[response.text.index("<thead>") : response.text.index("</thead>")]
+    assert thead.index("Prefix") < thead.index("Scope") < thead.index("Last used")
+    row = response.text[response.text.index("Listed scope") :]
+    row = row[: row.index("</tr>")]
+    assert '<span class="badge badge--info">create</span>' in row
+
+
+@pytest.mark.asyncio
+async def test_patch_renames_but_never_changes_the_scope(client, session):
+    """The scope is fixed at minting: a different scope is a new key (#381 D2)."""
+    user = AppUser(external_id="ext-settings", email="settings@example.com")
+    session.add(user)
+    await session.flush()
+    _, prefix, key_hash = generate_api_key()
+    api_key = ApiKey(user_id=user.id, label="Fixed", key_prefix=prefix, key_hash=key_hash)
+    session.add(api_key)
+    await session.flush()
+
+    response = await client.patch(
+        f"{_URL}/{api_key.id}", data={"label": "Renamed", "scope": "admin"}, headers=_HEADERS
+    )
+    assert response.status_code == 200
+
+    await session.refresh(api_key)
+    assert (api_key.label, api_key.scope) == ("Renamed", "read")

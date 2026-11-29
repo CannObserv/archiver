@@ -241,6 +241,9 @@ applicable doc is a CR blocker.
   or the register wizard's summary bar, Step 1 Case B choice or Step 3 controls. PAGES.md keeps only
   the inventory line for those routes: update it too when a route, or a form
   field it lists, is added, removed or renamed.
+- `docs/API_KEYS.md` - required when the change alters the API Keys settings
+  page, or a route's scope (its table is `tests/api/test_key_scopes.py`'s).
+  PAGES.md keeps its inventory line, on the same terms as above.
 - `docs/BUS_TRIAGE.md` - required when the change alters the Bus triage screen: a
   section, its states, a row action, its flash or the audit line. PAGES.md keeps
   its inventory line, on the same terms as above.

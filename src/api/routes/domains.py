@@ -21,6 +21,7 @@ from src.api.deps import get_db_session
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.domain import DomainOut, DomainPatch
 from src.api.schemas.pagination import Page
+from src.api.scopes import requires
 from src.core.models.domain import Domain
 from src.core.services import domain_policy
 from src.core.services.domain_policy import update_domain
@@ -44,7 +45,7 @@ def _domain_to_out(d: Domain) -> DomainOut:
     )
 
 
-@router.get("", response_model=Page[DomainOut])
+@router.get("", response_model=Page[DomainOut], openapi_extra=requires("read"))
 async def list_domains(
     is_active: bool | None = Query(default=None, description="Filter by active status."),
     archived: bool | None = Query(
@@ -73,7 +74,7 @@ async def list_domains(
     )
 
 
-@router.get("/{name}", response_model=DomainOut)
+@router.get("/{name}", response_model=DomainOut, openapi_extra=requires("read"))
 async def get_domain(
     name: str,
     session: AsyncSession = Depends(get_db_session),
@@ -86,7 +87,7 @@ async def get_domain(
     return _domain_to_out(domain)
 
 
-@router.patch("/{name}", response_model=DomainOut)
+@router.patch("/{name}", response_model=DomainOut, openapi_extra=requires("create"))
 async def upsert_domain(
     name: str,
     body: DomainPatch,
@@ -156,7 +157,7 @@ def _check_default_watch_spec(doc: dict) -> None:
         )
 
 
-@router.delete("/{name}", status_code=204)
+@router.delete("/{name}", status_code=204, openapi_extra=requires("admin"))
 async def delete_domain(
     name: str,
     session: AsyncSession = Depends(get_db_session),
@@ -190,7 +191,7 @@ def _in_use_message(e: domain_policy.DomainInUse) -> str:
     return f"Domain has {' and '.join(held)} referencing it; {remedy}."
 
 
-@router.post("/{name}/archive", response_model=DomainOut)
+@router.post("/{name}/archive", response_model=DomainOut, openapi_extra=requires("create"))
 async def archive_domain(
     name: str,
     session: AsyncSession = Depends(get_db_session),
@@ -204,7 +205,7 @@ async def archive_domain(
     return _domain_to_out(domain)
 
 
-@router.post("/{name}/restore", response_model=DomainOut)
+@router.post("/{name}/restore", response_model=DomainOut, openapi_extra=requires("create"))
 async def restore_domain(
     name: str,
     session: AsyncSession = Depends(get_db_session),

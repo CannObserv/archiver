@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.api.deps import get_db_session, require_api_key
+from src.api.deps import get_db_session
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.info_source import (
     InfoSourceCapturePolicyPatch,
@@ -18,6 +18,7 @@ from src.api.schemas.info_source import (
 )
 from src.api.schemas.pagination import Page
 from src.api.schemas.types import ULIDStr
+from src.api.scopes import requires
 from src.api.serializers import info_source_to_out
 from src.core.models import InfoSource
 from src.core.services.capture import set_capture_policy
@@ -48,11 +49,10 @@ from src.core.tools.update_info_source_specs import update_info_source_specs
 router = APIRouter(prefix="/info-sources", tags=["info-sources"])
 
 
-@router.post("", response_model=InfoSourceOut, status_code=201)
+@router.post("", response_model=InfoSourceOut, status_code=201, openapi_extra=requires("create"))
 async def create_info_source_route(
     body: InfoSourceCreate,
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> InfoSourceOut:
     """Create a new InfoSource.
 
@@ -75,12 +75,13 @@ async def create_info_source_route(
     return info_source_to_out(src)
 
 
-@router.patch("/{info_source_id}/source-specs", response_model=InfoSourceOut)
+@router.patch(
+    "/{info_source_id}/source-specs", response_model=InfoSourceOut, openapi_extra=requires("create")
+)
 async def patch_info_source_specs(
     info_source_id: ULIDStr,
     body: InfoSourcePatch,
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> InfoSourceOut:
     """Replace the source_specs list on an existing InfoSource.
 
@@ -108,12 +109,15 @@ async def patch_info_source_specs(
     return info_source_to_out(src)
 
 
-@router.patch("/{info_source_id}/capture-policy", response_model=InfoSourceOut)
+@router.patch(
+    "/{info_source_id}/capture-policy",
+    response_model=InfoSourceOut,
+    openapi_extra=requires("create"),
+)
 async def patch_info_source_capture_policy(
     info_source_id: ULIDStr,
     body: InfoSourceCapturePolicyPatch,
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> InfoSourceOut:
     """Set or clear the InfoSource's viewport-capture policy (archiver#380).
 
@@ -130,12 +134,13 @@ async def patch_info_source_capture_policy(
     return info_source_to_out(src)
 
 
-@router.patch("/{info_source_id}/render", response_model=InfoSourceOut)
+@router.patch(
+    "/{info_source_id}/render", response_model=InfoSourceOut, openapi_extra=requires("create")
+)
 async def patch_info_source_render(
     info_source_id: ULIDStr,
     body: InfoSourceRenderPatch,
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> InfoSourceOut:
     """Set the InfoSource's fetch render mode, http or browser (archiver#379).
 
@@ -190,14 +195,13 @@ async def patch_info_source_render(
     return info_source_to_out(result.source)
 
 
-@router.get("", response_model=Page[InfoSourceOut])
+@router.get("", response_model=Page[InfoSourceOut], openapi_extra=requires("read"))
 async def list_info_sources(
     url: str | None = Query(default=None, description="Filter by exact URL."),
     domain_name: str | None = Query(default=None, description="Filter by domain hostname."),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=2**63 - 1),
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> Page[InfoSourceOut]:
     """List InfoSources with offset pagination, optionally filtered by URL or domain."""
     stmt = select(InfoSource).order_by(InfoSource.created_at, InfoSource.info_source_id)
@@ -217,11 +221,10 @@ async def list_info_sources(
     )
 
 
-@router.get("/{info_source_id}", response_model=InfoSourceOut)
+@router.get("/{info_source_id}", response_model=InfoSourceOut, openapi_extra=requires("read"))
 async def get_info_source(
     info_source_id: ULIDStr,
     session: AsyncSession = Depends(get_db_session),
-    _key=Depends(require_api_key),
 ) -> InfoSourceOut:
     """Fetch a single InfoSource by ID."""
     src = await session.get(InfoSource, ULID.from_str(info_source_id))
