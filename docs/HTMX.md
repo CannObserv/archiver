@@ -78,7 +78,7 @@ Accessibility: announcement is decoupled from the visible overlay (archiver#73).
 
 Levels: `"success"` | `"warning"` | `"error"` | `"info"`.
 
-**A polled outcome toasts once, from the poll's response alone** (archiver#485, #491): never from a render that merely shows it, such as a section re-render or a reload, or the outcome replays. How a poll knows it saw the change: § *Blocks that share a section*. The toast is also how a screen reader hears the outcome: the announcers outlive every swap, and a live region that a swap inserts isn't reliably announced (#370 CR 4). So a polling block carries no `aria-live` of its own. `#watcher-section` still does, until #491's screen-reader run shows whether it doubles a toast. Levels: the request `info`; a success `success`; a failure the far side reports, or no answer, `warning`, which persists; `error` only for the dashboard's own failure, which goes to the assertive announcer.
+**A polled outcome toasts once, from the poll's response alone** (archiver#485, #491): never from a render that merely shows it, such as a section re-render or a reload, or the outcome replays. How a poll knows it saw the change: § *Blocks that share a section*. The toast is also how a screen reader hears the outcome: the announcers outlive every swap, and a live region that a swap inserts isn't reliably announced (#370 CR 4). So a polling block carries no `aria-live` of its own. `#watcher-section` still does, until #491's screen-reader run shows whether it doubles a toast. A polled request's levels: the request `info`; a success `success`; a failure the far side reports, or no answer, `warning`, which persists. `error`, which goes to the assertive announcer, stays for the dashboard's own refusals and failures.
 
 ## Live validation
 
