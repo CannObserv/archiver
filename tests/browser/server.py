@@ -32,6 +32,7 @@ from typing import IO
 import httpx
 
 from src.core.db_safety import database_name
+from src.core.services.capture import ENABLED_ENV as CAPTURE_ENABLED_ENV
 from src.core.services.watch_check import ENABLED_ENV as WATCH_CHECK_ENABLED_ENV
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,12 +80,13 @@ def _server_env() -> dict[str, str]:
 
     Less the GitHub PATs a ``.env`` load may have exported: the server needs
     none of them, as ``scripts/dev_server.sh`` reasons for ``GH_TOKEN``. Plus
-    check-now's switch (archiver#485): production runs with it on since F4
-    (#482), and its header control is what the tier drives. With no bus URL, a
-    click only writes an outbox row the fixture deletes.
+    check-now's switch (archiver#485) and capture's (archiver#491): production
+    runs with both on, and the tier drives the controls they gate. With no bus
+    URL, a click only writes an outbox row the fixture deletes.
     """
     env = {k: v for k, v in os.environ.items() if not k.startswith("GH_TOKEN")}
     env[WATCH_CHECK_ENABLED_ENV] = "1"
+    env[CAPTURE_ENABLED_ENV] = "1"
     name = database_name(env.get("ARCHIVER_DATABASE_URL", "")) or ""
     if not name.endswith("_test"):
         raise RuntimeError(

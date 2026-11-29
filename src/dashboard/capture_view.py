@@ -3,8 +3,15 @@
 Pure: the route reads the source's latest ``capture_commands`` row and its
 ``capture_policy``, and this turns them into what ``info_sources/_capture_card.html``
 and ``info_sources/_capture_policy_card.html`` show, and the policy form back
-into a ``CapturePolicy``. Metadata only: Archiver reads no stored bytes, so the
-image itself waits on slice D.
+into a ``CapturePolicy``. Metadata only: this module reads no bytes; the
+browser fetches the image from the image route.
+
+**One toast per request, from the poll that sees it close (archiver#491).** The
+poll's URL carries the command and state the card last rendered; ``poll_flash``
+toasts only when that request now stands closed. The request is the re-issue
+chain, one hop: the reaper re-issues a silent command under a new id, so the
+command polled may not be the one that answers. A render without those params
+(the detail page, a reload, a policy save) shows the outcome and never toasts.
 """
 
 from __future__ import annotations
@@ -19,7 +26,13 @@ from src.core.capture_policy import CapturePolicy, effective_policy
 from src.core.capture_reader import image_uri
 from src.core.models import CaptureCommand
 from src.core.replication.permanent_store import in_captures_store, kept_capture_uri
-from src.core.services.capture import MAX_CAPTURE_REISSUES, STATE_REQUESTED, STATE_STORED
+from src.core.services.capture import (
+    MAX_CAPTURE_REISSUES,
+    STATE_ABANDONED,
+    STATE_FAILED,
+    STATE_REQUESTED,
+    STATE_STORED,
+)
 from src.dashboard.watch_panel import format_age
 
 #: How often the card re-reads itself while its command is open.
@@ -28,8 +41,13 @@ POLL_SECONDS = 5
 #: Where a dead-lettered command lands - Replicator's, probed by broker.
 DLQ = "content.capture.dlq"
 
+#: The click's toast: transient, because a request is not an outcome.
+REQUESTED_FLASH = ("info", "Capture requested - Replicator will render this source now.")
+
 
 class CaptureView(TypedDict):
+    command_id: str
+    reissue_of: str | None
     state: str
     open: bool
     sent: str
@@ -83,6 +101,8 @@ def capture_view(
     if expires is not None and expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     return CaptureView(
+        command_id=command.command_id,
+        reissue_of=command.reissue_of,
         state=command.state,
         open=command.state == STATE_REQUESTED,
         sent=describe_profile(
@@ -112,6 +132,41 @@ def capture_view(
         dlq=DLQ,
         **_image_fields(command, now=now, image_reader=image_reader),
     )
+
+
+def poll_flash(
+    view: CaptureView | None, *, command: str | None, shown: str | None
+) -> tuple[str, str] | None:
+    """The poll's toast, given the command and state the card last rendered.
+
+    ``None`` unless ``command`` - or the command it was re-issued as - has moved
+    off ``shown`` to a closed state. Another command (a revision's capture,
+    issued after this one closed) re-renders silently.
+    """
+    if view is None or command is None:
+        return None
+    if command not in (view["command_id"], view["reissue_of"]) or view["state"] == shown:
+        return None
+    return _outcome_flash(view)
+
+
+def _outcome_flash(view: CaptureView) -> tuple[str, str] | None:
+    """The toast for a closed ``view``; levels per docs/HTMX.md § Flash messages."""
+    state = view["state"]
+    if state == STATE_STORED:
+        return ("success", f"Capture stored: {view['image_width']}×{view['image_height']} px.")
+    if state == STATE_FAILED:
+        code = f" · HTTP {view['status_code']}" if view["status_code"] is not None else ""
+        return ("warning", f"Capture failed: {view['reason']}{code}.")
+    if state == STATE_ABANDONED:
+        attempt = view["attempt"]
+        tail = f" (attempt {attempt} of {view['max_attempts']})" if attempt > 1 else ""
+        return (
+            "warning",
+            f"No answer to the capture after {view['horizon_minutes']} min{tail}. Replicator "
+            f"may still be retrying, or the command was dead-lettered ({view['dlq']}).",
+        )
+    return None
 
 
 def image_path(command: CaptureCommand) -> str:

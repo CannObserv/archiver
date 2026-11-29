@@ -20,6 +20,15 @@
   closed state is the swap that stops it. The button syncs on the card with
   `drop`, so a poll never beats a click (archiver#220).
 
+  The poll speaks once (archiver#491, docs/HTMX.md § Blocks that share a
+  section): its URL carries the command and state this render shows, and the
+  response that finds that request closed - the command, or its re-issue -
+  carries the outcome's one `showFlash`, which flash.js's announcer reads. The
+  same state re-renders silently, so the ages and the attempt keep moving. A
+  render without those params never toasts. The click toasts "Capture
+  requested". After No answer the card stops polling: a late answer shows on
+  the next load, untoasted.
+
   A stored capture in the captures bucket shows its image (slice D, D4),
   fetched by the browser from GET .../captures/{command_id}.png; one stored
   before the split, or with no reader on this server, says why instead. A
@@ -32,7 +41,7 @@
 {% from "_macros.html" import copyable, open_button %}
 {% if capture_enabled %}
 <div class="entity-card" id="capture-card" style="margin-top:var(--space-3);"
-     {% if capture and capture.open %}hx-get="/dashboard/info-sources/{{ src.info_source_id }}/capture"
+     {% if capture and capture.open %}hx-get="/dashboard/info-sources/{{ src.info_source_id }}/capture?command={{ capture.command_id }}&amp;shown={{ capture.state }}"
      hx-trigger="every {{ capture_poll_seconds }}s" hx-swap="outerHTML"
      hx-sync="this:abort" hx-disinherit="hx-sync"{% endif %}>
   <div class="entity-card__header">

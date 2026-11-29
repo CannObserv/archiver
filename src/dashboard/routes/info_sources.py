@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -58,12 +58,14 @@ from src.core.tools.update_info_source_specs import (
 )
 from src.dashboard.capture_view import POLL_SECONDS as CAPTURE_POLL_SECONDS
 from src.dashboard.capture_view import (
+    REQUESTED_FLASH,
     PolicyForm,
     PolicyFormError,
     capture_view,
     parse_policy_form,
     policy_form,
     policy_view,
+    poll_flash,
 )
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
@@ -562,14 +564,26 @@ def _require_capture() -> None:
 async def capture_card(
     source_id: str,
     request: Request,
+    command: str | None = Query(default=None),
+    shown: str | None = Query(default=None),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """HTMX partial: the Viewport Capture card, re-read by its own poll while pending."""
+    """HTMX partial: the Viewport Capture card, re-read by its own poll while pending.
+
+    ``command`` and ``shown`` are what the polling card last rendered. The
+    response that finds that request closed carries its one toast
+    (``poll_flash``, archiver#491); every other render is silent.
+    """
     _require_capture()
     src = await _resolve_source(source_id, session)
     context = await _capture_context(src, session)
-    return _templates.TemplateResponse(request, "info_sources/_capture_card.html", context)
+    response = _templates.TemplateResponse(request, "info_sources/_capture_card.html", context)
+    flash = poll_flash(context["capture"], command=command, shown=shown)
+    if flash is not None:
+        level, body = flash
+        response.headers["HX-Trigger"] = json.dumps({"showFlash": {"level": level, "body": body}})
+    return response
 
 
 @router.post("/{source_id}/capture-now", response_model=None)
@@ -581,12 +595,14 @@ async def capture_now(
 ) -> HTMLResponse | RedirectResponse:
     """Ask Replicator to capture the source now: one ``content.capture`` command, outboxed.
 
-    HTMX: the card swaps in place (pending, polling); a click while one is
-    pending writes nothing and flashes. Without JS: a POST → 303 to detail.
+    HTMX: the card swaps in place (pending, polling) and "Capture requested"
+    toasts (archiver#491); a click while one is pending writes nothing and
+    flashes the refusal instead. Without JS: a POST → 303 to detail.
     """
     _require_capture()
     src = await _resolve_source(source_id, session)
-    flash: dict | None = None
+    level, body = REQUESTED_FLASH
+    flash: dict = {"level": level, "body": body}
     try:
         await request_capture(session, src.info_source_id, requested_by=user.id)
         await session.commit()
@@ -611,8 +627,7 @@ async def capture_now(
     src = await _resolve_source(source_id, session)
     context = {**await _capture_context(src, session), "swapped": True}
     response = _templates.TemplateResponse(request, "info_sources/_capture_card.html", context)
-    if flash is not None:
-        response.headers["HX-Trigger"] = json.dumps({"showFlash": flash})
+    response.headers["HX-Trigger"] = json.dumps({"showFlash": flash})
     return response
 
 
