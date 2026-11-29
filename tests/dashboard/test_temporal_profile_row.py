@@ -143,10 +143,11 @@ async def test_delete_removes_the_profile(client, session, bind_source):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("suffix", ["", "/delete"])
-async def test_a_failed_write_degrades_the_panel_instead_of_a_500(
+async def test_a_failed_write_flashes_instead_of_a_500(
     client, session, bind_source, monkeypatch, suffix
 ):
-    """CR 1: the cadence editor's contract - roll back, flash, render degraded."""
+    """CR 1: the cadence editor's contract - roll back and flash. The body is
+    empty (archiver#479): the form swaps nothing, so the flash is what is read."""
     item = await _watched(session, bind_source, f"row-fail{suffix.replace('/', '-')}")
 
     async def _boom(*_args, **_kwargs):
@@ -158,5 +159,5 @@ async def test_a_failed_write_degrades_the_panel_instead_of_a_500(
     r = await client.post(_url(item, suffix), headers=_HEADERS, data=_form())
 
     assert r.status_code == 200
-    assert "showFlash" in r.headers["HX-Trigger"]
-    assert "Couldn't update this item" in r.text
+    assert "the change was not saved" in r.headers["HX-Trigger"]
+    assert r.text == ""

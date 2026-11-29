@@ -104,8 +104,8 @@ having been the InfoItem "Watcher ↗" `<h2>` that retired with archiver#142.
 `_macros.html` (archiver#371) renders the health badge (`ok` → success,
 anything else verbatim on danger). When the health is not `ok` it adds the
 reason verbatim, then ` · <code>`, or a muted "reason not reported". A `None`
-health renders `-`. The Watch panel's Health cell and the check-now block both
-use it, so the two cannot drift. Rules: [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md).
+health renders `-`. The Watch panel's Health cell uses it, and carries a
+check-now outcome too (#485). Rules: [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md).
 
 **Replication state affordance.** `replication_state(command)` from
 `_macros.html` - the latest `replication_commands` row for one assignment,

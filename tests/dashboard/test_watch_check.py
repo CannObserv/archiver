@@ -10,9 +10,13 @@ Covers:
    one outbox row, requested_by the operator
 3. One open command per item (D4): pending disables the button; a POST while
    pending writes nothing and flashes
-4. Each rung of the ladder renders (D2): pending (polls), done (+ health and
-   reason), rejected (verbatim), no answer yet (names the DLQ)
-5. Not offered on an item outside the announced set
+4. The header (#485): Check now beside Pause/Resume, Restore or the suspended
+   note, and alone in no_status; no label, readout or second badge
+5. Each rung (D2) through Health and the poll (#485): pending badges Health and
+   polls; a poll on the same rung is a 204; a changed rung of the same command
+   toasts once, refreshes the section and lands an inert block; no answer keeps
+   watching slowly (D5); nothing else ever toasts
+6. Not offered on an item outside the announced set
 """
 
 from __future__ import annotations
@@ -24,7 +28,14 @@ import pytest
 from sqlalchemy import func, select
 from ulid import ULID
 
-from src.core.models import AppUser, ChangesOutboxRow, InfoItem, WatchCheckCommand, WatchStatus
+from src.core.models import (
+    AppUser,
+    ChangesOutboxRow,
+    Domain,
+    InfoItem,
+    WatchCheckCommand,
+    WatchStatus,
+)
 from src.core.services.watch_check import DEFAULT_TIMEOUT, ENABLED_ENV
 from tests.dashboard.conftest import poll_sync_violations, read_flash
 
@@ -129,6 +140,12 @@ async def test_switch_off_poll_is_404(client, session, bind_source, check_off):
 # ---------------------------------------------------------------------------
 
 
+def _header(html: str) -> str:
+    """The panel header's markup: from its start to the first status row."""
+    start = html.index("watch-panel__header")
+    return html[start : html.index('class="detail-row"', start)]
+
+
 @pytest.mark.asyncio
 async def test_the_button_follows_the_watcher_post_contract(client, session, bind_source, check_on):
     item = await _watched(session, bind_source)
@@ -143,9 +160,111 @@ async def test_the_button_follows_the_watcher_post_contract(client, session, bin
     assert "Check now" in block
     # Never checked: no poll.
     assert "every " not in block
-    # #watcher-section is the live region; the block swaps itself whole, and a
-    # region inserted fresh is not reliably announced (#370 CR 4).
-    assert "aria-live" not in block
+    # #watcher-section is the live region; a region inserted fresh is not
+    # reliably announced (#370 CR 4). The toasts are the announcement (#485).
+    assert "aria-live" not in block[: block.index("</form>")]
+
+
+@pytest.mark.asyncio
+async def test_check_now_sits_in_the_header_beside_pause(client, session, bind_source, check_on):
+    """#485: the same kind of action as Pause/Resume, so the same place (#181)."""
+    item = await _watched(session, bind_source)
+
+    header = _header((await _section(client, item)).text)
+
+    assert "toggle-watch-active" in header
+    assert 'id="watch-check"' in header
+    assert header.index("toggle-watch-active") < header.index('id="watch-check"')
+
+
+@pytest.mark.asyncio
+async def test_no_label_readout_or_second_badge(client, session, bind_source, check_on):
+    """#485: Health carries the outcome; the block is a button and nothing else."""
+    item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
+    session.add(_command(item, ago=timedelta(minutes=1)))
+    await session.flush()
+
+    html = (await _section(client, item)).text
+
+    assert ">Check now</span>" not in html
+    assert "Checked " not in html
+    assert html.count("badge--success") == 1  # Health's own OK, once
+
+
+@pytest.mark.asyncio
+async def test_no_status_has_a_header_holding_check_now_alone(
+    client, session, bind_source, check_on
+):
+    """Announced, never reported: no toggle (it cannot name its effect), but a
+    check is exactly how to get Watcher's first report."""
+    item = InfoItem(name="check-now no status")
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=f"check-nostatus-{item.info_item_id}")
+    await session.flush()
+
+    html = (await _section(client, item)).text
+
+    assert "NO STATUS YET" in html
+    header = _header(html)
+    assert 'id="watch-check"' in header
+    assert "toggle-watch-active" not in header
+
+
+@pytest.mark.asyncio
+async def test_no_status_with_the_switch_off_renders_no_empty_header(
+    client, session, bind_source, check_off
+):
+    item = InfoItem(name="check-off no status")
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=f"check-off-nostatus-{item.info_item_id}")
+    await session.flush()
+
+    assert "watch-panel__header" not in (await _section(client, item)).text
+
+
+@pytest.mark.asyncio
+async def test_an_archived_item_keeps_check_now_beside_restore(
+    client, session, bind_source, check_on
+):
+    """The gates are #370's, unchanged: has_active_source, not archive state."""
+    item = await _watched(session, bind_source)
+    item.archived_at = datetime.now(UTC)
+    await session.flush()
+
+    header = _header((await _section(client, item)).text)
+
+    assert "/restore" in header
+    assert 'id="watch-check"' in header
+
+
+@pytest.mark.asyncio
+async def test_a_suspended_host_keeps_check_now_beside_its_note(
+    client, session, bind_source, check_on
+):
+    host = "check-suspended.example.test"
+    session.add(Domain(name=host, is_active=False))
+    item = InfoItem(name="check-suspended")
+    session.add(item)
+    await session.flush()
+    src = await bind_source(session, item, slug=f"check-suspended-{item.info_item_id}")
+    src.domain_name = host
+    session.add(
+        WatchStatus(
+            info_item_id=item.info_item_id,
+            applied_generation=item.announcement_generation,
+            applied_active=False,
+            health="ok",
+            occurred_at=datetime.now(UTC),
+        )
+    )
+    await session.flush()
+
+    header = _header((await _section(client, item)).text)
+
+    assert "is suspended" in header
+    assert 'id="watch-check"' in header
 
 
 @pytest.mark.asyncio
@@ -164,6 +283,19 @@ async def test_post_enqueues_one_command_for_the_operator(client, session, bind_
         await session.execute(select(AppUser).where(AppUser.external_id == "ext-check-now"))
     ).scalar_one()
     assert command.requested_by == user.id
+
+
+@pytest.mark.asyncio
+async def test_post_toasts_check_requested(client, session, bind_source, check_on):
+    """#485: the first toast of the unwinding; transient, as a request is no outcome."""
+    item = await _watched(session, bind_source)
+
+    r = await _check_now(client, item)
+
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "info"
+    assert "Check requested" in flash["body"]
+    assert r.text == ""
 
 
 @pytest.mark.asyncio
@@ -191,42 +323,104 @@ async def test_post_for_an_unknown_item_is_404(client, check_on):
 
 
 # ---------------------------------------------------------------------------
-# The ladder, rendered
+# The ladder, rendered: Health carries it (#485), the block only polls
 # ---------------------------------------------------------------------------
+
+
+async def _poll(client, item, *, command, shown):
+    return await client.get(
+        f"/dashboard/info-items/{item.info_item_id}/watch-check",
+        params={"command": command, "shown": shown},
+        headers=_HEADERS,
+    )
+
+
+def _health_cell(html: str) -> str:
+    start = html.index(">Health<")
+    return html[start : html.index("detail-grid__item", start)]
 
 
 @pytest.mark.asyncio
 async def test_pending_disables_the_button_and_polls(client, session, bind_source, check_on):
     item = await _watched(session, bind_source)
-    session.add(_command(item))
+    command = _command(item)
+    session.add(command)
     await session.flush()
 
     for r in (await _section(client, item), await _block(client, item)):
         assert r.status_code == 200
-        assert "Check pending" in r.text
         block = r.text[r.text.index('id="watch-check"') :]
-        assert f'hx-get="/dashboard/info-items/{item.info_item_id}/watch-check"' in block
-        assert "every " in block
+        assert (
+            f'hx-get="/dashboard/info-items/{item.info_item_id}/watch-check'
+            f'?command={command.command_id}&amp;shown=pending"'
+        ) in block
+        assert 'hx-trigger="every 5s"' in block
         assert "disabled" in block
-        assert poll_sync_violations(r.text, "watch-check") == []
+    # The block's own response is the poll fragment the #220 rules hold to.
+    assert poll_sync_violations((await _block(client, item)).text, "watch-check") == []
 
 
 @pytest.mark.asyncio
-async def test_done_shows_the_health(client, session, bind_source, check_on):
+async def test_health_shows_the_check_in_flight(client, session, bind_source, check_on):
+    item = await _watched(session, bind_source)
+    session.add(_command(item))
+    await session.flush()
+
+    cell = _health_cell((await _section(client, item)).text)
+
+    assert "badge--info" in cell
+    assert "Check pending" in cell
+
+
+@pytest.mark.asyncio
+async def test_health_shows_no_pending_badge_once_done(client, session, bind_source, check_on):
     item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
     session.add(_command(item, ago=timedelta(minutes=1)))
     await session.flush()
 
-    r = await _block(client, item)
+    assert "Check pending" not in (await _section(client, item)).text
 
-    assert "Checked" in r.text
-    assert "OK" in r.text
-    assert "every " not in r.text
+
+@pytest.mark.asyncio
+async def test_a_poll_that_finds_the_same_rung_answers_204(client, session, bind_source, check_on):
+    """No swap, no trigger: the `every` timer runs on, and nothing toasts."""
+    item = await _watched(session, bind_source)
+    command = _command(item)
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+
+    assert r.status_code == 204
+    assert "HX-Trigger" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_the_terminal_poll_toasts_refreshes_the_section_and_stops(
+    client, session, bind_source, check_on
+):
+    """#485 observation 1: the swap that lands the rung now refreshes the section."""
+    item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
+    command = _command(item, ago=timedelta(minutes=1))
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+
+    assert r.status_code == 200
+    triggers = read_flash(r)
+    assert "watcherUpdated" in triggers
+    assert triggers["showFlash"]["level"] == "success"
+    assert "OK" in triggers["showFlash"]["body"]
+    assert 'id="watch-check"' in r.text
+    assert "every " not in r.text  # inert on receipt: no second tick sees `pending`
     assert "disabled" not in r.text
 
 
 @pytest.mark.asyncio
-async def test_done_with_an_error_shows_the_reason_and_code(client, session, bind_source, check_on):
+async def test_done_with_an_error_toasts_the_reason_and_code(
+    client, session, bind_source, check_on
+):
     item = await _watched(
         session,
         bind_source,
@@ -235,81 +429,100 @@ async def test_done_with_an_error_shows_the_reason_and_code(client, session, bin
         health_reason="http_status",
         health_status_code=503,
     )
-    session.add(_command(item, ago=timedelta(minutes=1)))
+    command = _command(item, ago=timedelta(minutes=1))
+    session.add(command)
     await session.flush()
 
-    r = await _block(client, item)
-
-    assert "Checked" in r.text
-    assert "ERROR" in r.text
-    assert "http_status · 503" in r.text
+    flash = read_flash(await _poll(client, item, command=command.command_id, shown="pending"))
+    assert flash["showFlash"]["level"] == "warning"
+    assert "http_status · 503" in flash["showFlash"]["body"]
 
 
 @pytest.mark.asyncio
-async def test_done_with_an_error_and_no_reason_says_not_reported(
-    client, session, bind_source, check_on
-):
-    """archiver#371 D3: the panel's rule, through the same macro."""
-    item = await _watched(
-        session, bind_source, last_full_fetch_at=datetime.now(UTC), health="error"
-    )
-    session.add(_command(item, ago=timedelta(minutes=1)))
-    await session.flush()
-
-    r = await _block(client, item)
-
-    assert "ERROR" in r.text
-    assert "reason not reported" in r.text
-
-
-@pytest.mark.asyncio
-async def test_done_ok_hides_a_stored_reason(client, session, bind_source, check_on):
-    """archiver#371 D3: reason and code show only when health != ok."""
-    item = await _watched(
-        session,
-        bind_source,
-        last_full_fetch_at=datetime.now(UTC),
-        health_reason="http_status",
-        health_status_code=200,
-    )
-    session.add(_command(item, ago=timedelta(minutes=1)))
-    await session.flush()
-
-    r = await _block(client, item)
-
-    assert "OK" in r.text
-    assert "http_status" not in r.text
-    assert "not reported" not in r.text
-
-
-@pytest.mark.asyncio
-async def test_rejected_shows_the_reason_verbatim(client, session, bind_source, check_on):
+async def test_rejected_toasts_the_reason_verbatim(client, session, bind_source, check_on):
     item = await _watched(session, bind_source)
-    session.add(_command(item, rejected_reason="some_future_token", rejected_at=datetime.now(UTC)))
+    command = _command(item, rejected_reason="some_future_token", rejected_at=datetime.now(UTC))
+    session.add(command)
     await session.flush()
 
-    r = await _block(client, item)
+    r = await _poll(client, item, command=command.command_id, shown="pending")
 
-    assert "Check rejected" in r.text
-    assert "some_future_token" in r.text
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "warning"
+    assert "some_future_token" in flash["body"]
     assert "every " not in r.text
     assert "disabled" not in r.text
 
 
 @pytest.mark.asyncio
-async def test_no_answer_names_the_dlq_and_allows_a_new_click(
+async def test_no_answer_toasts_once_and_keeps_watching_slowly(
     client, session, bind_source, check_on
 ):
     item = await _watched(session, bind_source)
-    session.add(_command(item, ago=DEFAULT_TIMEOUT + timedelta(minutes=1)))
+    command = _command(item, ago=DEFAULT_TIMEOUT + timedelta(minutes=1))
+    session.add(command)
     await session.flush()
 
-    r = await _block(client, item)
+    r = await _poll(client, item, command=command.command_id, shown="pending")
 
-    assert "No answer yet" in r.text
-    assert "info.watch-check.dlq" in r.text
-    assert "every " not in r.text
-    assert "disabled" not in r.text
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "warning"
+    assert "info.watch-check.dlq" in flash["body"]
+    assert "shown=no_answer" in r.text
+    assert 'hx-trigger="every 30s"' in r.text
+    assert "disabled" not in r.text  # a new click is allowed (D4)
+
+    again = await _poll(client, item, command=command.command_id, shown="no_answer")
+    assert again.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_a_late_completion_after_no_answer_still_toasts(
+    client, session, bind_source, check_on
+):
+    """D5: no answer is not a verdict."""
+    item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
+    command = _command(item, ago=DEFAULT_TIMEOUT + timedelta(minutes=5))
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, item, command=command.command_id, shown="no_answer")
+
+    assert read_flash(r)["showFlash"]["level"] == "success"
+
+
+@pytest.mark.parametrize("render", ["section", "block"])
+@pytest.mark.asyncio
+async def test_a_render_that_is_not_the_poll_never_toasts(
+    client, session, bind_source, check_on, render
+):
+    """A reload, a watcherUpdated re-render, or a GET without the poll's
+    params shows the rung and never replays its toast."""
+    item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
+    session.add(_command(item, ago=timedelta(minutes=1)))
+    await session.flush()
+
+    r = await (_section if render == "section" else _block)(client, item)
+
+    assert "showFlash" not in r.headers.get("HX-Trigger", "")
+
+
+@pytest.mark.asyncio
+async def test_a_poll_for_a_superseded_command_refreshes_without_a_toast(
+    client, session, bind_source, check_on
+):
+    """Another tab clicked after this one's no answer: the new command is not
+    the one this page watched, so it says nothing and re-reads."""
+    item = await _watched(session, bind_source)
+    session.add(_command(item))
+    await session.flush()
+
+    r = await _poll(client, item, command=str(ULID()), shown="no_answer")
+
+    assert r.status_code == 200
+    triggers = read_flash(r)
+    assert "watcherUpdated" in triggers
+    assert "showFlash" not in triggers
 
 
 @pytest.mark.asyncio

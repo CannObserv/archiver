@@ -26,6 +26,7 @@ from src.core.models import (
     SourceRevision,
     WatchStatus,
 )
+from src.dashboard.routes import info_items as info_items_routes
 
 _HEADERS = {"X-ExeDev-UserID": "ext-section", "X-ExeDev-Email": "section@example.com"}
 _STATUS_TS = datetime(2026, 6, 11, 11, 0, tzinfo=UTC)
@@ -240,6 +241,87 @@ async def test_toggle_watch_active_triggers_watcher_updated(client, session, bin
     )
     assert r.status_code == 200
     assert "watcherUpdated" in r.headers.get("HX-Trigger", "")
+
+
+# ---------------------------------------------------------------------------
+# archiver#479: the action POSTs build no body, and the strip is gone
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "data"),
+    [
+        ("toggle-watch-active", {"active": "false"}),
+        ("watch-cadence", {"interval": "6h"}),
+        ("temporal-profile/delete", {}),
+    ],
+)
+async def test_each_watcher_post_answers_an_empty_body_and_the_trigger(
+    client, session, bind_source, path, data
+):
+    """The forms post with hx-swap="none": a rendered partial was built and
+    thrown away. `watcherUpdated` re-renders the section from committed state."""
+    item = InfoItem(name=f"empty-{path}")
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=f"empty-{path.replace('/', '-')}")
+    _seed_status(session, item)
+    await session.flush()
+
+    r = await client.post(
+        f"/dashboard/info-items/{item.info_item_id}/{path}", headers=_HEADERS, data=data
+    )
+
+    assert r.status_code == 200
+    assert r.text == ""
+    assert "watcherUpdated" in r.headers["HX-Trigger"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_toggle_write_flashes_and_blames_the_local_write(
+    client, session, bind_source, monkeypatch
+):
+    """Since archiver#142 the only way to fail is a local write (CR round 1,
+    finding 1), so the flash names it and never sends the operator to Watcher.
+    It was the strip's `degraded` copy, in a body nobody saw (archiver#479)."""
+    item = InfoItem(name="toggle-fails")
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug="toggle-fails")
+    _seed_status(session, item)
+    await session.flush()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("announce failed")
+
+    monkeypatch.setattr(info_items_routes, "announce_policy_change", boom)
+
+    r = await client.post(
+        f"/dashboard/info-items/{item.info_item_id}/toggle-watch-active",
+        headers=_HEADERS,
+        data={"active": "false"},
+    )
+
+    assert r.status_code == 200
+    assert r.text == ""
+    trigger = r.headers["HX-Trigger"]
+    assert "the change was not saved" in trigger
+    assert "Watcher" not in trigger.split("showFlash", 1)[1]
+
+
+@pytest.mark.asyncio
+async def test_the_status_strip_route_is_gone(client, session):
+    """archiver#479: no page embedded it since #62, and nothing requested it."""
+    item = InfoItem(name="no-strip")
+    session.add(item)
+    await session.flush()
+
+    r = await client.get(
+        f"/dashboard/info-items/{item.info_item_id}/watcher-status", headers=_HEADERS
+    )
+
+    assert r.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -710,10 +792,8 @@ async def test_both_actions_move_focus_to_the_heading(client, session, bind_sour
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("partial", ["watcher-section", "watcher-status"])
-async def test_item_on_a_suspended_host_says_so_and_offers_no_toggle(
-    client, session, bind_source, partial
-):
+async def test_item_on_a_suspended_host_says_so_and_offers_no_toggle(client, session, bind_source):
+    partial = "watcher-section"
     host = f"suspended-{partial}.example.test"
     session.add(Domain(name=host, is_active=False))
     item = InfoItem(name="suspended", watch_active=True)
@@ -734,10 +814,8 @@ async def test_item_on_a_suspended_host_says_so_and_offers_no_toggle(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("partial", ["watcher-section", "watcher-status"])
-async def test_no_status_item_on_a_suspended_host_says_so_too(
-    client, session, bind_source, partial
-):
+async def test_no_status_item_on_a_suspended_host_says_so_too(client, session, bind_source):
+    partial = "watcher-section"
     """Announced but never reported: still announced paused, so say why."""
     host = f"suspended-nostatus-{partial}.example.test"
     session.add(Domain(name=host, archived_at=_STATUS_TS))

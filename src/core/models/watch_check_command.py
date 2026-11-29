@@ -13,7 +13,7 @@ class WatchCheckCommand(Base):
     """The issuer's record of one ``info.watch-check`` command.
 
     Written in the transaction that outboxes the command, so a row means a
-    command is on its way. The check-now block's state derives from the item's
+    command is on its way. The check-now control's state derives from the item's
     latest row plus ``watch_status`` (``src.core.services.watch_check``):
 
     - ``rejected_reason`` set → **rejected**, the reason verbatim (Watcher's

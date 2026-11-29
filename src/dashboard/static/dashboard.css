@@ -1206,30 +1206,19 @@ a.badge:hover { text-decoration: underline; }
   padding: var(--space-3);
   border-radius: var(--radius-lg);
 }
-/* Panel header: the pause/resume toggle, anchored to the top right inside
-   corner and OUT OF FLOW. In flow it was a block-level row of its own, so one
-   button cost a full button's height of vertical space and pushed row one
-   down. Out of flow it costs none - at the price of a gutter on the row it now
-   sits beside, below. */
+/* Panel header: Pause/Resume (or Restore, or the suspended note) and Check now,
+   right-aligned above row one. IN FLOW since #485: out of flow (#181) it cost
+   no vertical space, but only by a gutter on every row sized for one button;
+   two buttons needed ~12rem, which turned the grid 1-up far too early and left
+   a phone-width panel almost nothing. In flow it wraps instead. */
 .watch-panel__header {
-  position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
-/* The gutter. Sized for the widest label the button takes ("Resume") at
-   .btn--sm, and applied to the whole row rather than one cell because which
-   cell sits under the button changes with the column count: the third at
-   3-up, the first once the row is 1-up.
-
-   `~`, not `+`: EVERY row in the panel, not just the one under the button.
-   `auto-fit` counts columns from the container it is handed, so a gutter on one
-   row alone made that row 2-up while its sibling was still 3-up - two ~96px
-   bands of panel width where the panel's two authored rows visibly disagreed
-   about the grid they share (CR round 3, finding 12). Row two spends 6rem it
-   does not need; the rows staying locked together is worth more. */
-.watch-panel__header ~ .detail-row { padding-right: 6rem; }
 /* Watch lifecycle (archiver#361): "Archived · Restore", or Archive, on one line. */
 .watch-lifecycle {
   display: inline-flex;
