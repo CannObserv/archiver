@@ -29,8 +29,9 @@ from tests.browser.conftest import OpenPage
 CARD = "#capture-card"
 #: Long enough for one poll tick to land, and for a second to show a duplicate.
 OUTCOME_MS = (POLL_SECONDS * 3) * 1000
-#: After the closing swap: room for one more tick, had the card kept polling.
-SETTLE_MS = (POLL_SECONDS + 1) * 1000
+#: After the closing swap: time for a toast its render fired to arrive. A
+#: second tick is ruled out directly: the closed card carries no hx-trigger.
+SETTLE_MS = 1_500
 
 
 @pytest.fixture
