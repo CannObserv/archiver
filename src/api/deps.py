@@ -16,7 +16,7 @@ from ulid import ULID
 from src.api.errors import raise_envelope
 from src.api.scopes import SCOPE_EXTENSION
 from src.core.database import get_session_factory
-from src.core.key_scope import STRICTEST_KEY_SCOPE, scope_allows
+from src.core.key_scope import STRICTEST_KEY_SCOPE, KeyScope, scope_allows
 from src.core.models import ApiKey
 from src.core.notifier.client import Notifier
 from src.core.power_map import PowerMapClient
@@ -94,7 +94,8 @@ class ApiPrincipal:
 
     key_id: ULID
     user_id: ULID
-    scope: str
+    scope: KeyScope
+    """One of the three: ``ck_api_keys_scope`` holds the stored value to them."""
 
 
 async def resolve_api_key(raw_key: str | None, session: AsyncSession) -> ApiKey:
