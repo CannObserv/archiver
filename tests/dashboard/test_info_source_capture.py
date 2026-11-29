@@ -197,7 +197,7 @@ async def test_requested_disables_the_button_and_polls(client, session, capture_
         assert r.status_code == 200
         card = _card_html(r.text)
         assert "Capture pending" in card
-        assert f'hx-get="/dashboard/info-sources/{source.info_source_id}/capture"' in card
+        assert f'hx-get="/dashboard/info-sources/{source.info_source_id}/capture?command=' in card
         assert "every " in card
         assert "disabled" in card
         assert poll_sync_violations(card, "capture-card") == []
@@ -445,3 +445,129 @@ async def test_capture_now_with_an_unusable_policy_writes_nothing_and_flashes(
     assert read_flash(r)["showFlash"]["level"] == "error"
     assert "no longer validates" in read_flash(r)["showFlash"]["body"]
     assert await _count(session, CaptureCommand.command_id) == 0
+
+
+# ---------------------------------------------------------------------------
+# 5. The poll announces the close, once (archiver#491)
+# ---------------------------------------------------------------------------
+
+
+async def _poll(client, source, command_id: str, shown: str):
+    return await client.get(
+        f"/dashboard/info-sources/{source.info_source_id}/capture",
+        params={"command": command_id, "shown": shown},
+        headers=_HTMX,
+    )
+
+
+def _poll_url(source, command) -> str:
+    return (
+        f'hx-get="/dashboard/info-sources/{source.info_source_id}/capture'
+        f'?command={command.command_id}&amp;shown={command.state}"'
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_poll_url_carries_what_the_card_shows(client, session, capture_on):
+    source = await _source(session)
+    command = _command(source)
+    session.add(command)
+    await session.flush()
+
+    for r in (await _detail(client, source), await _card(client, source)):
+        assert _poll_url(source, command) in _card_html(r.text)
+
+
+@pytest.mark.asyncio
+async def test_the_click_toasts_the_request(client, session, capture_on):
+    source = await _source(session)
+
+    r = await _capture_now(client, source)
+
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "info"
+    assert flash["body"].startswith("Capture requested")
+    [command] = (await session.execute(select(CaptureCommand))).scalars().all()
+    assert _poll_url(source, command) in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_poll_on_the_same_state_rerenders_without_a_toast(client, session, capture_on):
+    """The re-render keeps the card's ages moving; only a close speaks."""
+    source = await _source(session)
+    command = _command(source, ago=timedelta(minutes=3))
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, source, command.command_id, "requested")
+
+    assert r.status_code == 200
+    assert "HX-Trigger" not in r.headers
+    assert "requested 3 min ago" in r.text
+    assert poll_sync_violations(r.text, "capture-card") == []
+
+
+@pytest.mark.asyncio
+async def test_the_poll_that_sees_the_close_toasts_once_and_stops(client, session, capture_on):
+    source = await _source(session)
+    command = _command(
+        source,
+        state="stored",
+        image_width=1280,
+        image_height=4210,
+        captured_at=datetime.now(UTC),
+        final_url=source.url,
+        content_fingerprint=DIGEST,
+        size_bytes=1000,
+        blob_uri="gs://bucket/x.png",
+    )
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, source, command.command_id, "requested")
+
+    assert r.status_code == 200
+    assert read_flash(r)["showFlash"] == {
+        "level": "success",
+        "body": "Capture stored: 1280×4210 px.",
+    }
+    assert "every " not in r.text  # inert once closed: no second tick
+    # Reloads and param-less renders show the outcome and never replay it.
+    assert "HX-Trigger" not in (await _card(client, source)).headers
+    assert "showFlash" not in (await _detail(client, source)).headers.get("HX-Trigger", "")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_close_toasts_a_warning(client, session, capture_on):
+    source = await _source(session)
+    command = _command(source, state="failed", reason="http_error", status_code=503, terminal=True)
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, source, command.command_id, "requested")
+
+    assert read_flash(r)["showFlash"] == {
+        "level": "warning",
+        "body": "Capture failed: http_error · HTTP 503.",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_poll_follows_the_reissue(client, session, capture_on):
+    """The reaper re-issued the silent command: the card polls the new one, silently."""
+    source = await _source(session)
+    first = _command(
+        source, state="abandoned", reason="no_fact_before_horizon", ago=timedelta(hours=1)
+    )
+    session.add(first)
+    await session.flush()
+    second = _command(source, reissue_of=first.command_id, attempt=2)
+    session.add(second)
+    await session.flush()
+
+    r = await _poll(client, source, first.command_id, "requested")
+
+    assert r.status_code == 200
+    assert "HX-Trigger" not in r.headers
+    assert _poll_url(source, second) in r.text
+    assert "attempt 2 of 3" in r.text
