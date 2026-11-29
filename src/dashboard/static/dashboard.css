@@ -1201,7 +1201,6 @@ a.badge:hover { text-decoration: underline; }
    `var(--radius)` that names no token - the panel had square corners nobody
    had noticed. */
 .watch-panel {
-  position: relative;
   background: var(--color-surface-alt);
   padding: var(--space-3);
   border-radius: var(--radius-lg);

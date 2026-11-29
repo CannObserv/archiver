@@ -152,6 +152,8 @@ def test_the_header_is_in_flow_and_wraps_with_no_gutter_on_the_rows() -> None:
     header = _rule(".watch-panel__header", css)
 
     assert "position: absolute" not in header
+    # Nothing in the panel is positioned now, so neither is the panel (CR 5).
+    assert "position" not in _rule(".watch-panel", css)
     assert "flex-wrap: wrap" in header
     assert "justify-content: flex-end" in header
     assert not _rule(".watch-panel__header ~ .detail-row", css)
