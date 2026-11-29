@@ -27,7 +27,8 @@ POLL_SECONDS = 5
 NO_ANSWER_POLL_SECONDS = 30
 
 #: How long after the request no answer keeps watching: Watcher reaps a silent
-#: fetch at 1800 s and errors the item after 3 re-issues, about 2 h.
+#: fetch at 1800 s and errors the item after 3 re-issues, about 2 h. Never less
+#: than twice the timeout, so a long configured timeout still leaves a window.
 NO_ANSWER_WATCH = timedelta(hours=2)
 
 #: The stream a dead-lettered command lands on - Watcher's, probed by broker.
@@ -64,7 +65,8 @@ def check_view(state: CheckState | None, *, now: datetime, timeout: timedelta) -
     """``None`` for an item never checked; else the control's fields for ``state``."""
     if state is None:
         return None
-    watching = state.kind == "no_answer" and now - state.requested_at < NO_ANSWER_WATCH
+    horizon = max(NO_ANSWER_WATCH, 2 * timeout)
+    watching = state.kind == "no_answer" and now - state.requested_at < horizon
     return CheckView(
         kind=state.kind,
         command_id=state.command_id,

@@ -56,6 +56,15 @@ def test_no_answer_stops_watching_past_watchers_error_horizon():
     assert view["polls"] is False
 
 
+def test_a_timeout_past_the_horizon_still_leaves_a_window_to_watch():
+    """D5 holds under any configured timeout: no answer always gets a window."""
+    long = timedelta(hours=3)
+    state = CheckState(
+        kind="no_answer", command_id="C1", requested_at=NOW - long - timedelta(minutes=1)
+    )
+    assert check_view(state, now=NOW, timeout=long)["polls"] is True
+
+
 def test_terminal_rungs_do_not_poll():
     assert _view("done", completed_at=NOW, health="ok")["polls"] is False
     assert _view("rejected", reason="fetch_open")["polls"] is False
