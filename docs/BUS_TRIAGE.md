@@ -85,4 +85,6 @@ broker, so they go to 8000, and only when the operator asks
 ([BUS_CONSUMERS.md](BUS_CONSUMERS.md)). Outbox discard and rearm
 (#191) follow the same rule on 8000 ([BUS.md](BUS.md)). The operator
 can do both on the dashboard's `/dashboard/bus-triage` (#271); the rule binds an
-agent there too.
+agent there too. **On the API, triage needs an `admin` key** (#381,
+[API_KEYS.md](API_KEYS.md)): production holds none until the operator mints one.
+The dashboard screen needs no key; its session authenticates it.
