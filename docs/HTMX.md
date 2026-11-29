@@ -78,6 +78,8 @@ Accessibility: announcement is decoupled from the visible overlay (archiver#73).
 
 Levels: `"success"` | `"warning"` | `"error"` | `"info"`.
 
+**A polled outcome toasts once, from the poll's response alone** (archiver#485): never from a render that merely shows it, such as a section re-render or a reload, or the outcome replays. How a poll knows it saw the change: § *Blocks that share a section*.
+
 ## Live validation
 
 SourceSpec and RepSpec editors use HTMX to POST to `/api/v1/tools/validate-source-spec` (or `-rep-spec`) on blur and render inline error feedback.
@@ -225,7 +227,7 @@ Rules:
 - **An action outside the section syncs on `#the-section:drop`** - `closest` finds nothing from outside (the picker's *Replicate now* prompt, archiver#308); `outside_action_sync_violations` checks it.
 - Each screen asserts `poll_sync_violations(fragment, wrapper_id) == []` (`tests/dashboard/conftest.py`) against its poll fragment. That holds the templates to the attributes; `tests/js/htmx-poll-sync.test.js` holds the vendored htmx to what they are relied on to do. It has to: the `drop`-aborts-an-abortable-poll rule is htmx 2.0.8's implementation, not its documented contract - the docs say `drop` ignores a request while one is in flight - so a vendor bump could undo it with every Python test green.
 
-Used by `info_items/_rep_spec_assignments.html`, `rep_specs/_assignments.html`, and `info_items/_watch_check.html` (archiver#370, a block within the Watcher section, polling only while its command is pending). The Bus
+Used by `info_items/_rep_spec_assignments.html`, `rep_specs/_assignments.html`, and `info_items/_watch_check.html` (archiver#370, #485: a header control within the Watcher section, polling while its command is pending or unanswered). The Bus
 triage sections (`bus_triage/_*_section.html`, archiver#271) take the action half without a
 poll: every request inside, Re-list and paging included, syncs on `#<section>:drop`.
 
@@ -248,7 +250,8 @@ Rules:
 - **An action that changes what a sibling renders also fires `HX-Trigger: {"replicationChanged": {"source": "<block>"}}`**; the siblings re-fetch on it. Sources: `assignments` (Deactivate), `fields` (a save), `picker` (Assign), `org` (Link / Unlink, archiver#306). *Replicate now* fires nothing, anywhere: a re-fetch would discard unsaved Fields input. Fire on a real change, not on a click or a refusal.
 - **Each listener skips its own source** (`[detail.source!=='<block>']`): the response already swapped the block, and a re-fetch too renders twice and can land the stale read second (`HX-Trigger` fires on receipt, before the swap).
 - **A re-fetch never moves focus** (`swapped=False`): the operator acted in another block, and focus belongs there.
-- **A polling block keeps its poll contract** (§ *A section that polls and takes actions*): its poll fires nothing and wraps no other block, so a tick never clobbers a half-edited form. It listens through a hidden element inside the wrapper, synced like a row action.
+- **A polling block keeps its poll contract** (§ *A section that polls and takes actions*): it wraps no other block, and its poll fires nothing **except on the transition it exists to observe**. It listens through a hidden element inside the wrapper, synced like a row action.
+- **A poll that fires a section refresh** (check-now, archiver#485) does it once per change. The URL carries what the page last rendered (`?command=…&shown=…`); the same state is a 204, with no swap and no trigger. A changed state swaps the block in at that state, inert once terminal, and fires the event and its one toast. The block swaps on receipt, before the refresh it triggered lands, so no later tick can see the old state. The #220 rules still hold. The button is enabled after no answer, while the poll runs on, and it syncs `closest #watch-check:drop`, so a click still aborts a tick and a tick never beats it. One limit: a refresh fired by *another* block during an in-flight tick detaches it, and that tick's toast is lost. The re-rendered state still shows.
 - **A block may swap a sibling** that is what changes (the picker's *Select* GETs Fields with a spec's keys added); the sibling carries that state itself, so its saves and re-fetches keep it.
 - `hx-disinherit="*"` on a block root that declares its own `hx-target`/`hx-swap`, so they do not leak to the forms inside it. A polling block keeps its own section's `hx-sync` rules instead.
 

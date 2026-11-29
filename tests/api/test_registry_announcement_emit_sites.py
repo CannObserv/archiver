@@ -611,10 +611,10 @@ async def test_dashboard_toggle_watch_active_refuses_an_unannounceable_item(clie
         data={"active": "false"},
     )
 
-    assert resp.status_code == 200  # partial re-render + flash, never a 4xx/5xx
+    assert resp.status_code == 200  # empty body + flash, never a 4xx/5xx (#479)
     trigger = resp.headers.get("HX-Trigger", "")
     assert "showFlash" in trigger and "error" in trigger
-    assert "Not watching" in resp.text  # the re-render corrects the stale tab
+    assert "watcherUpdated" in trigger  # its re-render corrects the stale tab
     assert len(await _registry_rows(session)) == before
     item = await _item(session, item_id)
     assert item.watch_active is None
@@ -635,7 +635,7 @@ async def test_dashboard_set_cadence_refuses_an_unannounceable_item(client, sess
     assert resp.status_code == 200
     trigger = resp.headers.get("HX-Trigger", "")
     assert "showFlash" in trigger and "error" in trigger
-    assert "Not watching" in resp.text
+    assert "watcherUpdated" in trigger
     assert len(await _registry_rows(session)) == before
     item = await _item(session, item_id)
     assert item.watch_spec == DEFAULT_WATCH_SPEC

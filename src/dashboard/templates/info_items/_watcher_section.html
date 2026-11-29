@@ -4,15 +4,16 @@
    What is left is Archiver's own control plane - pause/resume, cadence and the watch
    lifecycle (archive/restore, archiver#361) - which write locally and announce, and
    check-now (archiver#370), which commands Watcher over info.watch-check.
-   Root div carries hx-trigger="watcherUpdated from:body" so a pause/resume or cadence
-   response (which sends HX-Trigger: {"watcherUpdated":{}}) causes this section to
-   self-refresh without an explicit swap target.
+   Root div carries hx-trigger="watcherUpdated from:body" so an action's empty
+   response (HX-Trigger: {"watcherUpdated":{}}, archiver#479) or check-now's
+   terminal poll (#485) causes this section to self-refresh without a swap target.
    States: not_watching (outside the announced set) / no_status (announced, Watcher has never
-   reported - distinct from paused and healthy) / watching / degraded (a local write failed).
+   reported - distinct from paused and healthy) / watching.
 
-   Layout, archiver#181: a header anchoring the pause toggle to the top right
-   inside corner - out of flow, so it costs no vertical space and row one starts
-   at the top of the panel - then two *authored* .detail-row grids (status at a
+   Layout, archiver#181 and #485: a right-aligned header row holding the pause
+   toggle (or Restore, or the suspended note) and Check now - in flow since
+   #485, when a second button outgrew the out-of-flow header's one-button
+   gutter - then two *authored* .detail-row grids (status at a
    glance, then provenance, stepping 3 -> 2 -> 1 columns as the panel
    narrows), then the editable fields one per row. The rows are authored rather than auto-filled
    because grouping by meaning is the whole point: an operator reading the panel
@@ -34,22 +35,22 @@
     {% include "info_items/_watch_lifecycle.html" %}
   </div>
 
-{% elif state == "degraded" %}
-  {# `degraded` is unreachable from anything Watcher does - since archiver#142
-     there is no outbound call to fail. The only way in is a local write failing,
-     so the copy must not send the operator to check Watcher (CR round 1, finding 1). #}
-  <p class="text-muted text-sm" style="margin:0;">Couldn't update this item{% if error_message %} - {{ error_message }}{% endif %}.</p>
-
 {% elif state == "no_status" %}
   {# Announced, never reported. Every provenance field is empty by construction,
      so this state gets the status row alone rather than a second row of dashes.
      No pause toggle either: `applied_active` is None here, so the button could
-     not name its own effect - "Pause" and "Resume" would both be guesses. #}
+     not name its own effect - "Pause" and "Resume" would both be guesses. Check
+     now stands alone in the header (#485): a check is how to get a first report. #}
+  {% if has_active_source and check_enabled %}
+  <div class="watch-panel__header">{% include "info_items/_watch_check.html" %}</div>
+  {% endif %}
   <div class="detail-row">
     <div class="detail-grid__item">
       <span class="detail-grid__label">Health</span>
       <span class="detail-grid__value">
         <span class="badge badge--muted" style="font-size:0.7rem;">NO STATUS YET</span>
+        {#- archiver#485: a check in flight - badge--info, replication_state's in-flight colour. -#}
+        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
       </span>
     </div>
     <div class="detail-grid__item">
@@ -78,8 +79,6 @@
     {% if has_active_source %}
     {% include "info_items/_cadence_editor.html" %}
     {% include "info_items/_temporal_profile.html" %}
-    {# archiver#370: check-now, live since F4 #482 (renders nothing while off). #}
-    {% include "info_items/_watch_check.html" %}
     {% endif %}
     {# archiver#361: archive stores state before Watcher has ever reported, too. #}
     <div>{% include "info_items/_watch_lifecycle.html" %}</div>
@@ -93,26 +92,23 @@
      key, so the gate and the state agree by construction rather than by
      coincidence, and the header is empty only in a state this branch cannot
      reach. #}
-  {% if watch.archived %}
-  {# archiver#361: archived overrides the item's own pause state on the wire, so
-     Restore takes the toggle's place - a toggle would write a `watch_active` the
-     wire ignores until restore. "Archived" is the Health cell's badge: the
-     header's gutter is sized for one button. Takes precedence over a suspended
-     host, because Restore is the action this item offers. #}
+  {% if watch.archived or has_active_source %}
   <div class="watch-panel__header">
+  {% if watch.archived %}
+    {# archiver#361: archived overrides the item's own pause state on the wire, so
+       Restore takes the toggle's place - a toggle would write a `watch_active` the
+       wire ignores until restore. "Archived" is the Health cell's badge. Takes
+       precedence over a suspended host, because Restore is the action this item
+       offers. #}
     <form method="post" action="/dashboard/info-items/{{ item_id }}/restore">
       <button type="submit" class="btn btn--secondary btn--sm">Restore</button>
     </form>
-  </div>
-  {% elif has_active_source and watch.suspended_by %}
-  {# archiver#360: the host's suspension overrides this item's own pause state,
-     so a toggle here would change nothing on the wire. #}
-  <div class="watch-panel__header">
+  {% elif watch.suspended_by %}
+    {# archiver#360: the host's suspension overrides this item's own pause state,
+       so a toggle here would change nothing on the wire. #}
     <span class="text-muted text-sm">Paused: host
       <a href="/dashboard/domains/{{ watch.suspended_by }}">{{ watch.suspended_by }}</a> is suspended</span>
-  </div>
-  {% elif has_active_source %}
-  <div class="watch-panel__header">
+  {% else %}
     {# Focus the section heading: this button is about to be destroyed by the
        refresh its own response triggers, dropping keyboard focus to <body>.
        Done here rather than in the response body, which hx-swap="none"
@@ -123,6 +119,9 @@
       <input type="hidden" name="active" value="{{ 'false' if watch.applied_active else 'true' }}">
       <button type="submit" class="btn btn--secondary btn--sm">{{ 'Pause' if watch.applied_active else 'Resume' }}</button>
     </form>
+  {% endif %}
+    {# archiver#485: check-now beside it, on #370's gates (nothing while off). #}
+    {% if has_active_source %}{% include "info_items/_watch_check.html" %}{% endif %}
   </div>
   {% endif %}
 
@@ -142,6 +141,7 @@
         {% if watch.pending_toggle %}
         <span class="badge badge--muted" style="font-size:0.7rem;margin-left:var(--space-1);">{{ 'Resume' if watch.pending_toggle == 'resume' else 'Pause' }} pending</span>
         {% endif %}
+        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
       </span>
     </div>
 
@@ -208,8 +208,6 @@
     {% if has_active_source %}
     {% include "info_items/_cadence_editor.html" %}
     {% include "info_items/_temporal_profile.html" %}
-    {# archiver#370: check-now, live since F4 #482 (renders nothing while off). #}
-    {% include "info_items/_watch_check.html" %}
     {% endif %}
     {# Archived items carry Restore in the header instead (archiver#361). #}
     {% if not watch.archived %}

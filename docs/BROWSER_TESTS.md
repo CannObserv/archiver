@@ -65,7 +65,9 @@ no tier for this cache and needs none.
   kernel-assigned 127.0.0.1 port, never 8000 or 8001
   (`tests/browser/server.py`). It inherits the `ARCHIVER_DATABASE_URL` pin and
   the outbound-env scrub of `tests/conftest.py`, refuses a database not named
-  `*_test`, and drops `GH_TOKEN*`. Its `cwd` is the tree under test, so a `git
+  `*_test`, and drops `GH_TOKEN*`. It sets `ARCHIVER_WATCH_CHECK_ENABLED=1`
+  (archiver#485): production runs check-now since F4, and with no bus URL a
+  click only writes an outbox row. Its `cwd` is the tree under test, so a `git
   archive` of an old commit serves its own `src/`.
 - **Teardown:** terminate, then kill; it depends on `test_engine`, so it is
   down before the schema drops. `PR_SET_PDEATHSIG` kills the server when pytest

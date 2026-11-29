@@ -128,8 +128,7 @@ from src.dashboard.replication_actions import (
 )
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
-from src.dashboard.watch_check_view import POLL_SECONDS as WATCH_CHECK_POLL_SECONDS
-from src.dashboard.watch_check_view import check_view
+from src.dashboard.watch_check_view import REQUESTED_FLASH, check_view, poll_answer
 from src.dashboard.watch_panel import build_watch_context
 
 router = APIRouter(prefix="/dashboard/info-items")
@@ -1704,7 +1703,6 @@ def _format_spec_summary(source_specs: list) -> str:
     return " · ".join(parts)
 
 
-_POLICY_WRITE_FAILED_MSG = "the watch policy write didn't commit"
 _POLICY_WRITE_FAILED_FLASH = "Couldn't update the watch state — the change was not saved."
 # The routes' own announceability gate (archiver#167); the copy names what
 # closes the gap, as the not-watching panel does.
@@ -1712,31 +1710,6 @@ _UNANNOUNCEABLE_FLASH = (
     "Not saved — this item has no active source with extraction specs, "
     "so there is no watch policy to announce."
 )
-
-
-def _status_degraded(request: Request, item_id: str, error_message: str) -> HTMLResponse:
-    """Render the _watcher_status.html partial in the degraded state from an id alone.
-
-    Takes ``item_id`` (not an ``InfoItem``) because its callers reach it from a
-    rolled-back transaction, where the ORM object's attributes are expired and
-    re-reading them would emit IO from the template and raise ``MissingGreenlet``.
-    (The original caller was the stale-link reconcile, deleted in archiver#142;
-    the constraint outlived it — the local-write rollback path has it too.)
-    """
-    return _templates.TemplateResponse(
-        request,
-        "info_items/_watcher_status.html",
-        {"item_id": item_id, "state": "degraded", "error_message": error_message},
-    )
-
-
-def _section_degraded(request: Request, item_id: str, error_message: str) -> HTMLResponse:
-    """Render the _watcher_section.html partial in the degraded state from an id alone."""
-    return _templates.TemplateResponse(
-        request,
-        "info_items/_watcher_section.html",
-        {"item_id": item_id, "state": "degraded", "error_message": error_message},
-    )
 
 
 async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict:
@@ -1820,13 +1793,6 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         last_changed_at=last_changed_at,
         now=now,
     )
-    # Check-now (archiver#370): read only while F4's switch is on.
-    enabled = check_enabled()
-    check = None
-    if enabled:
-        timeout = check_timeout()
-        state = await current_state(session, item.info_item_id, now=now, timeout=timeout)
-        check = check_view(state, now=now, timeout=timeout)
     return {
         "item_id": str(item.info_item_id),
         "state": watch["state"],
@@ -1847,24 +1813,25 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         "cadence_value": (item.watch_spec or {}).get("interval") or "",
         # The Temporal profile row (archiver#365), on the cadence editor's gate.
         "profile": profile_view(profile),
-        # The check-now block (archiver#370), on the same gate plus the F4 switch.
-        # Every render site of the section and of the block's poll reads these
-        # from here: a site without `check` would render a block that never polls.
-        "check_enabled": enabled,
-        "check": check,
-        "check_poll_seconds": WATCH_CHECK_POLL_SECONDS,
+        # The check-now control (archiver#370, #485), on the same gate plus the F4
+        # switch, and the Health cell's pending badge.
+        **await _check_context(session, item, now=now),
     }
 
 
-async def _render_status_partial(
-    request: Request,
-    *,
-    session: AsyncSession,
-    item: InfoItem,
-) -> HTMLResponse:
-    """Render the _watcher_status.html partial from local state."""
-    context = await _watch_template_context(session, item)
-    return _templates.TemplateResponse(request, "info_items/_watcher_status.html", context)
+async def _check_context(session: AsyncSession, item: InfoItem, *, now: datetime) -> dict:
+    """``check_enabled`` and ``check``: read only while F4's switch is on.
+
+    Every render site of the section and of the control's poll reads these from
+    here: a site without ``check`` would render a control that never polls.
+    """
+    enabled = check_enabled()
+    check = None
+    if enabled:
+        timeout = check_timeout()
+        state = await current_state(session, item.info_item_id, now=now, timeout=timeout)
+        check = check_view(state, now=now, timeout=timeout)
+    return {"item_id": str(item.info_item_id), "check_enabled": enabled, "check": check}
 
 
 async def _render_watcher_section(
@@ -1891,21 +1858,16 @@ def _watcher_hx_trigger(flash: tuple[str, str] | None = None) -> str:
     return json.dumps(triggers)
 
 
-# ---------------------------------------------------------------------------
-# GET /{item_id}/watcher-status  (HTMX partial)
-# ---------------------------------------------------------------------------
+def _watcher_response(flash: tuple[str, str] | None = None) -> Response:
+    """A Watcher action's answer: an empty 200 and the trigger (archiver#479).
 
-
-@router.get("/{item_id}/watcher-status", response_class=HTMLResponse)
-async def watcher_status(
-    item_id: str,
-    request: Request,
-    user=Depends(get_dashboard_user),
-    session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
-    """HTMX partial: load WatchedItem health strip from Watcher."""
-    item = await _resolve_item(item_id, session)
-    return await _render_status_partial(request, session=session, item=item)
+    Every Watcher form posts with ``hx-swap="none"``, so a rendered body was
+    built and discarded; ``watcherUpdated`` re-renders the section from committed
+    state, and the flash is what the operator reads of a refusal or a failure.
+    """
+    response = Response(status_code=200)
+    response.headers["HX-Trigger"] = _watcher_hx_trigger(flash)
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -1933,11 +1895,10 @@ async def watcher_section(
 @router.post("/{item_id}/toggle-watch-active", response_class=HTMLResponse)
 async def toggle_watch_active(
     item_id: str,
-    request: Request,
     active: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
+) -> Response:
     """Pause or resume by writing ``watch_active`` locally and announcing it.
 
     ``active`` is the desired target state ("true" → resume, anything else →
@@ -1970,29 +1931,21 @@ async def toggle_watch_active(
     # ``announce_policy_change``, which re-checks under the row lock, so a
     # binding change landing between the two cannot announce anything wrong.
     if not await is_announceable(session, item.info_item_id):
-        response = await _render_status_partial(request, session=session, item=item)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(("error", _UNANNOUNCEABLE_FLASH))
-        return response
+        return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))
 
     try:
         item.watch_active = active == "true"
         await announce_policy_change(session, item.info_item_id)
         await session.commit()
     except Exception:
-        # A failed local write is our fault, not an upstream outage — but the
-        # panel degrades rather than 500s (the #151 precedent). Render from the
-        # path id, not through ``item``: the rollback expires its attributes and
-        # re-reading them would emit IO from the template and raise
-        # MissingGreenlet.
+        # A failed local write is our fault, not an upstream outage — but it
+        # flashes rather than 500s (the #151 precedent). Nothing renders, so
+        # the rolled-back ``item`` is never read again (MissingGreenlet).
         await session.rollback()
         logger.exception("Local watch_active write failed for InfoItem %s", item_id)
-        response = _status_degraded(request, item_id, _POLICY_WRITE_FAILED_MSG)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(("error", _POLICY_WRITE_FAILED_FLASH))
-        return response
+        return _watcher_response(("error", _POLICY_WRITE_FAILED_FLASH))
 
-    response = await _render_status_partial(request, session=session, item=item)
-    response.headers["HX-Trigger"] = _watcher_hx_trigger()
-    return response
+    return _watcher_response()
 
 
 # ---------------------------------------------------------------------------
@@ -2013,14 +1966,29 @@ def _require_check_now() -> None:
 async def watch_check_block(
     item_id: str,
     request: Request,
+    command: str | None = Query(default=None),
+    shown: str | None = Query(default=None),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
-    """HTMX partial: the check-now block, re-read by its own poll while pending."""
+) -> Response:
+    """HTMX partial: the check-now control, re-read by its own poll (archiver#485).
+
+    ``command`` and ``shown`` are what the page last rendered. The same rung is a
+    204 - no swap, no trigger, the timer runs on. A changed one answers the
+    control (inert once terminal, so no second tick sees the old rung) and fires
+    ``watcherUpdated``, so Health, Last attempted and Last observed refresh, plus
+    the rung's toast when it is this page's own command (``poll_answer``).
+    """
     _require_check_now()
     item = await _resolve_item(item_id, session)
-    context = await _watch_template_context(session, item)
-    return _templates.TemplateResponse(request, "info_items/_watch_check.html", context)
+    context = await _check_context(session, item, now=datetime.now(UTC))
+    answer = poll_answer(context["check"], command=command, shown=shown)
+    if not answer.changed:
+        return Response(status_code=204)
+    response = _templates.TemplateResponse(request, "info_items/_watch_check.html", context)
+    if command is not None:
+        response.headers["HX-Trigger"] = _watcher_hx_trigger(answer.flash)
+    return response
 
 
 @router.post("/{item_id}/check-now", response_class=HTMLResponse)
@@ -2032,12 +2000,12 @@ async def check_now(
 ) -> Response:
     """Ask Watcher to check the item now: one ``info.watch-check`` command, outboxed.
 
-    The Watcher-POST contract (docs/INFO_ITEM_ACTIONS.md): the form swaps
-    nothing, ``watcherUpdated`` re-renders the section - whose block then shows
-    *pending* and polls - and a refusal rides ``showFlash``. A click while the
-    item's latest command is pending writes nothing (D4). Not gated on
-    announceability: Watcher's pre-flight is the authority on what it will run,
-    and its ``check_rejected`` reason is the answer the block shows.
+    The Watcher-POST contract (docs/INFO_ITEM_ACTIONS.md): an empty body,
+    ``watcherUpdated`` re-renders the section - Health badged pending, the
+    control polling - and "Check requested" or a refusal rides ``showFlash``. A
+    click while the item's latest command is pending writes nothing (D4). Not
+    gated on announceability: Watcher's pre-flight is the authority on what it
+    will run, and its ``check_rejected`` reason is the toast the poll fires.
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
@@ -2056,10 +2024,8 @@ async def check_now(
         logger.exception("Check-now request failed for InfoItem %s", item_id)
         flash = ("error", _CHECK_WRITE_FAILED_FLASH)
     else:
-        flash = None
-    response = Response(status_code=200)
-    response.headers["HX-Trigger"] = _watcher_hx_trigger(flash)
-    return response
+        flash = REQUESTED_FLASH
+    return _watcher_response(flash)
 
 
 # ---------------------------------------------------------------------------
@@ -2102,27 +2068,11 @@ async def restore_info_item(
 # ---------------------------------------------------------------------------
 
 
-async def _profile_response(
-    request: Request, session: AsyncSession, item: InfoItem, flash: tuple[str, str] | None = None
-) -> HTMLResponse:
-    response = await _render_watcher_section(request, session=session, item=item)
-    response.headers["HX-Trigger"] = _watcher_hx_trigger(flash)
-    return response
-
-
-async def _profile_write_failed(
-    request: Request, session: AsyncSession, item_id: str
-) -> HTMLResponse:
-    """The cadence editor's failure path: roll back, render ``degraded`` from the id.
-
-    From the path id, not the item: the rollback expires it, and reading it in
-    the template would emit IO and raise MissingGreenlet.
-    """
+async def _profile_write_failed(session: AsyncSession, item_id: str) -> Response:
+    """The cadence editor's failure path: roll back and flash."""
     await session.rollback()
     logger.exception("Local temporal-profile write failed for InfoItem %s", item_id)
-    response = _section_degraded(request, item_id, _POLICY_WRITE_FAILED_MSG)
-    response.headers["HX-Trigger"] = _watcher_hx_trigger(("error", _POLICY_WRITE_FAILED_FLASH))
-    return response
+    return _watcher_response(("error", _POLICY_WRITE_FAILED_FLASH))
 
 
 @router.post("/{item_id}/temporal-profile", response_class=HTMLResponse)
@@ -2131,17 +2081,17 @@ async def save_temporal_profile(
     request: Request,
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
+) -> Response:
     """Create or replace the item's temporal profile, through the API's service.
 
-    Answers like the cadence editor: the section, with ``watcherUpdated``, and a
+    Answers like the cadence editor: an empty body with ``watcherUpdated``, and a
     refusal - unparseable text, or anything ``ProfileInvalid`` names - as a
     ``showFlash`` with nothing stored. Gated on announceability like the cadence
     editor (archiver#167); the service re-checks under the item lock.
     """
     item = await _resolve_item(item_id, session)
     if not await is_announceable(session, item.info_item_id):
-        return await _profile_response(request, session, item, ("error", _UNANNOUNCEABLE_FLASH))
+        return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))
 
     fields, problems = fields_from_form(dict(await request.form()))
     if not problems:
@@ -2153,23 +2103,19 @@ async def save_temporal_profile(
         except profiles.ProfileInvalid as e:
             problems = [f"{path}: {message}" for path, message in e.errors]
         except Exception:
-            return await _profile_write_failed(request, session, item_id)
+            return await _profile_write_failed(session, item_id)
     if problems:
-        # Nothing was written: the service validates before it locks. No rollback,
-        # which would expire ``item`` under the render (MissingGreenlet).
-        return await _profile_response(
-            request, session, item, ("error", "Profile not saved — " + "; ".join(problems))
-        )
-    return await _profile_response(request, session, item)
+        # Nothing was written: the service validates before it locks.
+        return _watcher_response(("error", "Profile not saved — " + "; ".join(problems)))
+    return _watcher_response()
 
 
 @router.post("/{item_id}/temporal-profile/delete", response_class=HTMLResponse)
 async def delete_temporal_profile(
     item_id: str,
-    request: Request,
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
+) -> Response:
     """Delete the item's temporal profile; the tier below takes over on the wire.
 
     Not gated: removing a profile from an item that cannot announce changes
@@ -2180,8 +2126,8 @@ async def delete_temporal_profile(
         await profiles.delete_temporal_profile(session, item.info_item_id)
         await session.commit()
     except Exception:
-        return await _profile_write_failed(request, session, item_id)
-    return await _profile_response(request, session, item)
+        return await _profile_write_failed(session, item_id)
+    return _watcher_response()
 
 
 # ---------------------------------------------------------------------------
@@ -2196,7 +2142,7 @@ async def set_watch_cadence(
     interval: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
+) -> Response:
     """Replace the item's cadence policy and announce it (archiver#158).
 
     **This affordance did not exist before the cutover.** Cadence was chosen at
@@ -2221,9 +2167,7 @@ async def set_watch_cadence(
     # Same server-side refusal as pause/resume, and likewise advisory: the
     # service re-checks under the row lock (archiver#167).
     if not await is_announceable(session, item.info_item_id):
-        response = await _render_watcher_section(request, session=session, item=item)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(("error", _UNANNOUNCEABLE_FLASH))
-        return response
+        return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))
 
     # The item's *own* stored interval passes even when the dropdown does not
     # offer it (CR round 1, finding 2). The guard is aimed at a hand-posted value
@@ -2234,11 +2178,7 @@ async def set_watch_cadence(
     # hand-edited row holding garbage is refused there rather than announced.
     own_interval = (item.watch_spec or {}).get("interval") or ""
     if interval and interval not in CADENCE_OPTIONS and interval != own_interval:
-        response = await _render_watcher_section(request, session=session, item=item)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(
-            ("error", f"“{interval}” is not one of the offered cadences.")
-        )
-        return response
+        return _watcher_response(("error", f"“{interval}” is not one of the offered cadences."))
 
     document: dict[str, object] = {"schema_version": 1}
     if interval:
@@ -2250,11 +2190,9 @@ async def set_watch_cadence(
         # unreachable. If the two ever disagree, refuse rather than announce a
         # document the consumer will fail to parse.
         logger.error("Dashboard built an invalid watch_spec for InfoItem %s: %s", item_id, errors)
-        response = await _render_watcher_section(request, session=session, item=item)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(
+        return _watcher_response(
             ("error", "Couldn't set the cadence — the policy document was rejected.")
         )
-        return response
 
     try:
         item.watch_spec = document
@@ -2263,10 +2201,6 @@ async def set_watch_cadence(
     except Exception:
         await session.rollback()
         logger.exception("Local watch_spec write failed for InfoItem %s", item_id)
-        response = _section_degraded(request, item_id, _POLICY_WRITE_FAILED_MSG)
-        response.headers["HX-Trigger"] = _watcher_hx_trigger(("error", _POLICY_WRITE_FAILED_FLASH))
-        return response
+        return _watcher_response(("error", _POLICY_WRITE_FAILED_FLASH))
 
-    response = await _render_watcher_section(request, session=session, item=item)
-    response.headers["HX-Trigger"] = _watcher_hx_trigger()
-    return response
+    return _watcher_response()

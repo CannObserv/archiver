@@ -139,34 +139,25 @@ def _rule(selector: str, css: str) -> str:
     return match.group(1) if match else ""
 
 
-def test_the_pause_toggle_is_anchored_without_taking_a_row() -> None:
-    """The header is pulled out of flow, so row one starts at the panel's top.
+def test_the_header_is_in_flow_and_wraps_with_no_gutter_on_the_rows() -> None:
+    """Two header controls since archiver#485, so the header is a row of its own.
 
-    It was a block-level flex row of its own, which cost a full button's height
-    of vertical space for one control. Out of flow it needs a gutter beside it
-    instead, or the first row's cells run underneath the button.
+    Out of flow (#181) it cost no vertical space, but only through a
+    ``padding-right`` gutter on every row sized for one button. Pause plus
+    Check now needed about twice that, turning the authored grid 1-up early and
+    starving a phone-width panel. In flow, right-aligned and wrapping, the
+    rows get the panel's full width back - so no gutter rule may survive.
     """
     css = _CSS.read_text()
+    header = _rule(".watch-panel__header", css)
 
-    assert "position: relative" in _rule(".watch-panel", css), (
-        ".watch-panel must establish a containing block for its header"
-    )
-    assert "position: absolute" in _rule(".watch-panel__header", css), (
-        "the header must be out of flow, or it takes a row of its own again"
-    )
-    # Every row after the header, not just the first (CR round 3, finding 12).
-    # `auto-fit` counts columns from the container it is given, so a gutter on
-    # one row alone makes that row compute a different column count from its
-    # sibling - the two authored rows then misalign across ~96px-wide bands of
-    # panel width, which is the alignment the pattern exists to guarantee.
-    gutter = _rule(".watch-panel__header ~ .detail-row", css)
-    assert "padding-right" in gutter, (
-        "every row beside the button must reserve the same space, or the rows "
-        "disagree about their column count"
-    )
-    assert not _rule(".watch-panel__header + .detail-row", css), (
-        "an adjacent-sibling gutter reaches only the first row"
-    )
+    assert "position: absolute" not in header
+    # Nothing in the panel is positioned now, so neither is the panel (CR 5).
+    assert "position" not in _rule(".watch-panel", css)
+    assert "flex-wrap: wrap" in header
+    assert "justify-content: flex-end" in header
+    assert not _rule(".watch-panel__header ~ .detail-row", css)
+    assert not _rule(".watch-panel__header + .detail-row", css)
 
 
 def test_the_detail_row_wraps_on_its_container_not_the_viewport() -> None:

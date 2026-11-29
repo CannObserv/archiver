@@ -2,8 +2,8 @@
 
 Archive and Restore are plain POSTs that 303 back to the detail page (the
 Domain precedent, #360), so the Overview badge and the panel re-render
-together. Once archived, both partials replace Pause/Resume with "Archived ·
-Restore" - a toggle there would write a ``watch_active`` the wire ignores until
+together. Once archived, the panel replaces Pause/Resume with Restore - a
+toggle there would write a ``watch_active`` the wire ignores until
 restore - and the applied pause never reads as a pending resume.
 """
 
@@ -18,7 +18,6 @@ from src.core.models import Domain, InfoItem, WatchStatus
 
 _HEADERS = {"X-ExeDev-UserID": "ext-archive", "X-ExeDev-Email": "archive@example.com"}
 _TS = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
-_PARTIALS = ["watcher-section", "watcher-status"]
 
 
 async def _item(session, bind_source, *, archived: bool, bound: bool = True, status: bool = True):
@@ -54,13 +53,10 @@ async def _get(client, item, partial: str):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("partial", _PARTIALS)
-async def test_an_archived_item_offers_restore_instead_of_the_toggle(
-    client, session, bind_source, partial
-):
+async def test_an_archived_item_offers_restore_instead_of_the_toggle(client, session, bind_source):
     item = await _item(session, bind_source, archived=True)
 
-    text = await _get(client, item, partial)
+    text = await _get(client, item, "watcher-section")
 
     assert "Archived" in text
     assert f'action="/dashboard/info-items/{item.info_item_id}/restore"' in text
@@ -124,7 +120,7 @@ async def test_the_lifecycle_control_renders_outside_the_watching_state(
     client, session, bind_source, bound, status, state, archived
 ):
     """Archive stores state on any item (D2, #167), so it is offered in every
-    state but ``degraded``, not only where Pause is."""
+    state, not only where Pause is."""
     item = await _item(session, bind_source, archived=archived, bound=bound, status=status)
 
     text = await _get(client, item, "watcher-section")
