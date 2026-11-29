@@ -9,6 +9,10 @@ records each `[sdk]` change.
 
 Since v2.0 every non-2xx response surfaces as an `InformationError` subclass
 carrying `.kind`, `.message`, `.errors`, `.data` (the unified error envelope).
+A key below a route's scope (`read` < `create` < `admin`, archiver#381) raises
+`AuthError` with `.data` = `{"required_scope", "key_scope"}`; a missing key's
+`AuthError` has no `.data`. Each operation's scope is `x-api-key-scope` in
+`archiver-openapi.json` ([docs/API_KEYS.md](../../docs/API_KEYS.md)).
 v0.x clients targeted the now-retired InfoSpec model and are not compatible.
 
 ## Install

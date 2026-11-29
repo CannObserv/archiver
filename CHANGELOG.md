@@ -42,7 +42,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **The 403's description changes** on all 59 operations.
 - **What callers need:** the Watcher imports (`ARCHIVER_API_KEY`) need a `create` key, and API triage on 8000 needs an `admin` key.
 - **A scope is fixed once a key is minted.** To change one, mint a new key and delete the old.
-- `[sdk]` **Not an SDK release.** `AuthError` already carries `.data`. The snapshot gains `x-api-key-scope`, a new 403 description and `info.version`, and `generated/` regenerates with no diff.
+- `[sdk]` **Not an SDK release.** `AuthError` already carries `.data`. The snapshot gains `x-api-key-scope`, a new 403 description and `info.version`, and `generated/` regenerates with no diff. The README says what a scope refusal's `AuthError` carries.
 - **Also in this release, outside the contract paths:**
   - Settings → API keys gains a scope picker (`read` preselected; any signed-in user may mint any scope) and a Scope column.
   - The key page's docs move from `docs/PAGES.md` to the new `docs/API_KEYS.md`, which also holds the scope set.
