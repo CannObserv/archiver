@@ -221,9 +221,12 @@ _VALIDATE = ("POST", f"{_T}/validate-watch-spec", {"document": {}})
 async def test_each_scope_reaches_its_class_and_no_higher(client, session, scope, call, status):
     method, url, body = call
     headers = await _mint(session, scope)
-    app.state.registry_snapshot_trigger = None
-
-    r = await client.request(method, url, headers=headers, json=body)
+    before = getattr(app.state, "registry_snapshot_trigger", None)
+    app.state.registry_snapshot_trigger = None  # the republish's 409: past the check
+    try:
+        r = await client.request(method, url, headers=headers, json=body)
+    finally:
+        app.state.registry_snapshot_trigger = before
 
     assert r.status_code == status, r.text
 
