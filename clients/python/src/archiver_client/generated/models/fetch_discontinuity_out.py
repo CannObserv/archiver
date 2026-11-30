@@ -8,9 +8,6 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from dateutil.parser import isoparse
 
-from ..models.fetch_discontinuity_out_field import FetchDiscontinuityOutField
-from ..models.fetch_discontinuity_out_surface import FetchDiscontinuityOutSurface
-
 T = TypeVar("T", bound="FetchDiscontinuityOut")
 
 
@@ -30,9 +27,11 @@ class FetchDiscontinuityOut:
             changed_by_key (None | str): ULID of the API key that saved it; null for a dashboard save.
             domain_name (None | str): The host whose Domain save moved this source; null for a source save.
             fetch_discontinuity_id (str): ULID of this record.
-            field (FetchDiscontinuityOutField): What moved: the render mode, or the resolved user-agent (archiver#376).
+            field (str): What moved: render (the render mode) or user_agent (the resolved user-agent, archiver#376). An open
+                string: a caller tolerates a value it doesn't know.
             info_source_id (str): ULID of the InfoSource whose fetch changed.
-            surface (FetchDiscontinuityOutSurface): How it was saved; backfill is a row written by hand from the log.
+            surface (str): How it was saved: api, dashboard, or backfill (a row written by hand from the log). An open
+                string: a caller tolerates a value it doesn't know.
     """
 
     after_value: None | str
@@ -42,9 +41,9 @@ class FetchDiscontinuityOut:
     changed_by_key: None | str
     domain_name: None | str
     fetch_discontinuity_id: str
-    field: FetchDiscontinuityOutField
+    field: str
     info_source_id: str
-    surface: FetchDiscontinuityOutSurface
+    surface: str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -67,11 +66,11 @@ class FetchDiscontinuityOut:
 
         fetch_discontinuity_id = self.fetch_discontinuity_id
 
-        field = self.field.value
+        field = self.field
 
         info_source_id = self.info_source_id
 
-        surface = self.surface.value
+        surface = self.surface
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -135,11 +134,11 @@ class FetchDiscontinuityOut:
 
         fetch_discontinuity_id = d.pop("fetch_discontinuity_id")
 
-        field = FetchDiscontinuityOutField(d.pop("field"))
+        field = d.pop("field")
 
         info_source_id = d.pop("info_source_id")
 
-        surface = FetchDiscontinuityOutSurface(d.pop("surface"))
+        surface = d.pop("surface")
 
         fetch_discontinuity_out = cls(
             after_value=after_value,

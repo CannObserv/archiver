@@ -29,8 +29,6 @@ from .fetch_and_render_request import FetchAndRenderRequest
 from .fetch_and_render_result import FetchAndRenderResult
 from .fetch_and_render_result_headers import FetchAndRenderResultHeaders
 from .fetch_discontinuity_out import FetchDiscontinuityOut
-from .fetch_discontinuity_out_field import FetchDiscontinuityOutField
-from .fetch_discontinuity_out_surface import FetchDiscontinuityOutSurface
 from .field_error import FieldError
 from .health_out import HealthOut
 from .info_item_create import InfoItemCreate
@@ -168,8 +166,6 @@ __all__ = (
     "FetchAndRenderResult",
     "FetchAndRenderResultHeaders",
     "FetchDiscontinuityOut",
-    "FetchDiscontinuityOutField",
-    "FetchDiscontinuityOutSurface",
     "FieldError",
     "HealthOut",
     "InfoItemCreate",

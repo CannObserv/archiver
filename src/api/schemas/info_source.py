@@ -1,7 +1,7 @@
 """Pydantic IO schemas for top-level InfoSource endpoints."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from co_core.pure.models.changes import RenderMode
 from pydantic import BaseModel, Field
@@ -114,8 +114,11 @@ class FetchDiscontinuityOut(BaseModel):
 
     fetch_discontinuity_id: str = Field(description="ULID of this record.")
     info_source_id: str = Field(description="ULID of the InfoSource whose fetch changed.")
-    field: Literal["render", "user_agent"] = Field(
-        description="What moved: the render mode, or the resolved user-agent (archiver#376)."
+    field: str = Field(
+        description=(
+            "What moved: render (the render mode) or user_agent (the resolved user-agent, "
+            "archiver#376). An open string: a caller tolerates a value it doesn't know."
+        )
     )
     before_value: str | None = Field(
         description="The value before. For user_agent, null is Watcher's default."
@@ -132,8 +135,11 @@ class FetchDiscontinuityOut(BaseModel):
             "issued before it used the old settings."
         )
     )
-    surface: Literal["api", "dashboard", "backfill"] = Field(
-        description="How it was saved; backfill is a row written by hand from the log."
+    surface: str = Field(
+        description=(
+            "How it was saved: api, dashboard, or backfill (a row written by hand from the "
+            "log). An open string: a caller tolerates a value it doesn't know."
+        )
     )
     changed_by: str | None = Field(
         description="ULID of the app user who saved it (a key's owner on the API); null if unknown."

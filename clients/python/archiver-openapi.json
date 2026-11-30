@@ -929,11 +929,7 @@
             "type": "string"
           },
           "field": {
-            "description": "What moved: the render mode, or the resolved user-agent (archiver#376).",
-            "enum": [
-              "render",
-              "user_agent"
-            ],
+            "description": "What moved: render (the render mode) or user_agent (the resolved user-agent, archiver#376). An open string: a caller tolerates a value it doesn't know.",
             "title": "Field",
             "type": "string"
           },
@@ -943,12 +939,7 @@
             "type": "string"
           },
           "surface": {
-            "description": "How it was saved; backfill is a row written by hand from the log.",
-            "enum": [
-              "api",
-              "dashboard",
-              "backfill"
-            ],
+            "description": "How it was saved: api, dashboard, or backfill (a row written by hand from the log). An open string: a caller tolerates a value it doesn't know.",
             "title": "Surface",
             "type": "string"
           }
