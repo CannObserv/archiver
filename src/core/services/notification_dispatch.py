@@ -146,19 +146,20 @@ async def record_fact(
         item = await load_item_facts(session, item_id)
         if item is None:
             raise UnknownInfoItemError(event.info_item_id)
+        matches = [
+            SubscriptionMatch(sub.id, sub.remote_channel_id, options_for(sub, event.event_type))
+            for sub in await subscriptions_for(session, item_id, event.event_type)
+        ]
+        if not matches:
+            return 0
         # Labelled, never held (archiver#567 D3): the first change since this
-        # source's fetch settings changed may be ours, not the page's.
+        # source's fetch settings changed may be ours, not the page's. Looked up
+        # only for a fact some subscription records (CR 2).
         note = (
             fetch_change_note(await changes_spanning_fact(session, event))
             if isinstance(event, ChangeDetectedEvent)
             else ""
         )
-        matches = [
-            SubscriptionMatch(sub.id, sub.remote_channel_id, options_for(sub, event.event_type))
-            for sub in await subscriptions_for(session, item_id, event.event_type)
-        ]
-    if not matches:
-        return 0
 
     diff = await _diff_for(event, matches, text_reader)
     rows = [

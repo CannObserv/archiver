@@ -344,3 +344,24 @@ async def test_a_change_after_the_first_since_carries_no_note(session_factory):
 
     (row,) = await _rows(session_factory)
     assert "fetch settings" not in row.body
+
+
+async def test_with_no_subscription_the_fetch_change_lookup_is_skipped(
+    session_factory, monkeypatch
+):
+    """CR 2: the NOTE's lookup runs only for a fact some subscription will record."""
+    item = await seed_item(session_factory)
+    calls = []
+
+    async def _spy(session, event):
+        calls.append(event.event_id)
+        return []
+
+    monkeypatch.setattr("src.core.services.notification_dispatch.changes_spanning_fact", _spy)
+
+    inserted = await record_fact(
+        session_factory, _change(item), text_reader=_reader(FakeStorage(OLD, NEW)), cutover=None
+    )
+
+    assert inserted == 0
+    assert calls == []
