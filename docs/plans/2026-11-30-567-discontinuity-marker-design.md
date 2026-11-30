@@ -140,9 +140,9 @@ works the way `extraction_changed == "spec"` already adds `SPEC_CHANGED_NOTE`: a
 toggle, because it qualifies the change itself. Nothing is held, and every subscriber gets the
 notice they'd get today, plus the line.
 
-The rule is computed in `record_fact` before composing, with one indexed query per fact. The
-fact carries no `command_id` (correction 1), and the revision it describes may not be ingested
-yet, because `content.revisions` and `info.watch-events` are separate, unordered streams. So it
+The rule is computed in `record_fact` before composing, with one indexed query per fact, or
+two when `previous_changed_at` is null. The fact carries no `command_id` (correction 1), and
+the revision it describes may not be ingested yet, because `content.revisions` and `info.watch-events` are separate, unordered streams. So it
 uses the fact's own times:
 
 > lower < M.changed_at ≤ fact.occurred_at, for M on `fact.info_source_id`
