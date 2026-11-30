@@ -46,6 +46,7 @@ from src.core.notifications.default_templates import (
     DEFAULT_BODY_TEMPLATES,
     DEFAULT_TITLE_TEMPLATES,
     EVENT_LABELS,
+    SPEC_CHANGED_NOTE,
 )
 from src.core.notifications.diff import ChangeDiff, Hunk
 from src.core.public_base_url import item_page_url, public_base_url
@@ -121,12 +122,6 @@ MAX_RENDERED_DIFF_BYTES = 32 * 1024
 _FOOTER_BYTES = 32
 
 _BACKTICK_RUN = re.compile(r"`+")
-
-#: Watcher's #326 D6 label: the spec that bound moved between the two revisions,
-#: so part of the difference may be the selector's, not the page's.
-SPEC_CHANGED_NOTE = (
-    "NOTE: the source spec changed — some of this difference may come from the new selector"
-)
 
 
 class FetchChange(Protocol):
