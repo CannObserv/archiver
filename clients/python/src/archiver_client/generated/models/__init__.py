@@ -28,6 +28,9 @@ from .error_envelope_kind import ErrorEnvelopeKind
 from .fetch_and_render_request import FetchAndRenderRequest
 from .fetch_and_render_result import FetchAndRenderResult
 from .fetch_and_render_result_headers import FetchAndRenderResultHeaders
+from .fetch_discontinuity_out import FetchDiscontinuityOut
+from .fetch_discontinuity_out_field import FetchDiscontinuityOutField
+from .fetch_discontinuity_out_surface import FetchDiscontinuityOutSurface
 from .field_error import FieldError
 from .health_out import HealthOut
 from .info_item_create import InfoItemCreate
@@ -81,6 +84,7 @@ from .notification_subscription_patch_events_type_0_item import (
 from .page_dead_letter_out import PageDeadLetterOut
 from .page_dead_lettered_outbox_row_out import PageDeadLetteredOutboxRowOut
 from .page_domain_out import PageDomainOut
+from .page_fetch_discontinuity_out import PageFetchDiscontinuityOut
 from .page_info_item_out import PageInfoItemOut
 from .page_info_source_out import PageInfoSourceOut
 from .page_notification_subscription_out import PageNotificationSubscriptionOut
@@ -163,6 +167,9 @@ __all__ = (
     "FetchAndRenderRequest",
     "FetchAndRenderResult",
     "FetchAndRenderResultHeaders",
+    "FetchDiscontinuityOut",
+    "FetchDiscontinuityOutField",
+    "FetchDiscontinuityOutSurface",
     "FieldError",
     "HealthOut",
     "InfoItemCreate",
@@ -208,6 +215,7 @@ __all__ = (
     "PageDeadLetteredOutboxRowOut",
     "PageDeadLetterOut",
     "PageDomainOut",
+    "PageFetchDiscontinuityOut",
     "PageInfoItemOut",
     "PageInfoSourceOut",
     "PageNotificationSubscriptionOut",

@@ -104,6 +104,9 @@ from archiver_client.generated.api.info_sources import (
     get_info_source_api_v1_info_sources_info_source_id_get as _get_info_source,
 )
 from archiver_client.generated.api.info_sources import (
+    list_info_source_fetch_discontinuities_api_v1_info_sources_info_source_id_fetch_discontinuities_get as _list_fetch_discontinuities,
+)
+from archiver_client.generated.api.info_sources import (
     list_info_sources_api_v1_info_sources_get as _list_info_sources,
 )
 from archiver_client.generated.api.info_sources import (
@@ -210,6 +213,9 @@ from archiver_client.generated.models.notification_subscription_patch import (
     NotificationSubscriptionPatch,
 )
 from archiver_client.generated.models.page_domain_out import PageDomainOut
+from archiver_client.generated.models.page_fetch_discontinuity_out import (
+    PageFetchDiscontinuityOut,
+)
 from archiver_client.generated.models.page_info_item_out import PageInfoItemOut
 from archiver_client.generated.models.page_info_source_out import PageInfoSourceOut
 from archiver_client.generated.models.page_notification_subscription_out import (
@@ -787,6 +793,30 @@ class ArchiverClient:
         )
         response = await _patch_render.asyncio_detailed(
             client=self._gen_client, info_source_id=info_source_id, body=body
+        )
+        return _unwrap(response)
+
+    async def list_fetch_discontinuities(
+        self,
+        info_source_id: str,
+        *,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> PageFetchDiscontinuityOut:
+        """List an InfoSource's fetch discontinuities, newest first (archiver#567).
+
+        Each is an acknowledged change to how the source is fetched (a render
+        flip, or later a user-agent change): ``field``, ``before_value`` →
+        ``after_value``, ``changed_at``, and who saved it, as ids. A revision
+        whose fetch was issued at or after ``changed_at``, and whose predecessor's
+        before it, may differ because of the change rather than the page.
+        ``limit``/``offset`` are forwarded when set. Raises ``NotFound``.
+        """
+        response = await _list_fetch_discontinuities.asyncio_detailed(
+            client=self._gen_client,
+            info_source_id=info_source_id,
+            limit=UNSET if limit is None else limit,
+            offset=UNSET if offset is None else offset,
         )
         return _unwrap(response)
 

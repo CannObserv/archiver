@@ -1,7 +1,7 @@
 """Pydantic IO schemas for top-level InfoSource endpoints."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from co_core.pure.models.changes import RenderMode
 from pydantic import BaseModel, Field
@@ -103,3 +103,41 @@ class InfoSourceOut(BaseModel):
     )
     # A plain str on output: the wire-vocabulary rule, consumers tolerate a new mode.
     render: str = Field(default="http", description=_RENDER_DOC)
+
+
+class FetchDiscontinuityOut(BaseModel):
+    """One acknowledged change to how a source is fetched (archiver#567).
+
+    A render flip or a user-agent change moves the bytes stored for the same URL,
+    so the first revision after it may differ because of the change, not the page.
+    """
+
+    fetch_discontinuity_id: str = Field(description="ULID of this record.")
+    info_source_id: str = Field(description="ULID of the InfoSource whose fetch changed.")
+    field: Literal["render", "user_agent"] = Field(
+        description="What moved: the render mode, or the resolved user-agent (archiver#376)."
+    )
+    before_value: str | None = Field(
+        description="The value before. For user_agent, null is Watcher's default."
+    )
+    after_value: str | None = Field(
+        description="The value after. For user_agent, null is Watcher's default."
+    )
+    domain_name: str | None = Field(
+        description="The host whose Domain save moved this source; null for a source save."
+    )
+    changed_at: datetime = Field(
+        description=(
+            "When the change was saved (UTC): the save transaction's start. A fetch "
+            "issued before it used the old settings."
+        )
+    )
+    surface: Literal["api", "dashboard", "backfill"] = Field(
+        description="How it was saved; backfill is a row written by hand from the log."
+    )
+    changed_by: str | None = Field(
+        description="ULID of the app user who saved it (a key's owner on the API); null if unknown."
+    )
+    changed_by_key: str | None = Field(
+        description="ULID of the API key that saved it; null for a dashboard save."
+    )

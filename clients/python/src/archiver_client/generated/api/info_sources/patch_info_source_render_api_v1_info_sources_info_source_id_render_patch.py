@@ -107,7 +107,9 @@ def sync_detailed(
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
     change. A change re-announces every item the source actively backs on
-    info.registry (each generation bumped) and is logged at WARNING.
+    info.registry (each generation bumped), is recorded against the calling key
+    (listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at
+    WARNING.
 
     - **409** ``render_discontinuity``: a change without
       ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
@@ -158,7 +160,9 @@ def sync(
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
     change. A change re-announces every item the source actively backs on
-    info.registry (each generation bumped) and is logged at WARNING.
+    info.registry (each generation bumped), is recorded against the calling key
+    (listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at
+    WARNING.
 
     - **409** ``render_discontinuity``: a change without
       ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
@@ -204,7 +208,9 @@ async def asyncio_detailed(
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
     change. A change re-announces every item the source actively backs on
-    info.registry (each generation bumped) and is logged at WARNING.
+    info.registry (each generation bumped), is recorded against the calling key
+    (listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at
+    WARNING.
 
     - **409** ``render_discontinuity``: a change without
       ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
@@ -253,7 +259,9 @@ async def asyncio(
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
     change. A change re-announces every item the source actively backs on
-    info.registry (each generation bumped) and is logged at WARNING.
+    info.registry (each generation bumped), is recorded against the calling key
+    (listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at
+    WARNING.
 
     - **409** ``render_discontinuity``: a change without
       ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
