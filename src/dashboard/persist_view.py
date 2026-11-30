@@ -7,7 +7,7 @@ on is the service's own predicate, called rather than restated, so the block
 cannot drift from what issuance, the reaper and replication do:
 
 - **persisted** is ``replication_issuance.is_persisted``, which is also what
-  makes ``source_blob_uri`` read the permanent store. It comes from the
+  makes ``_source_blob_uri`` read the permanent store. It comes from the
   revision's ``persisted_at``, not the ledger: an adopted digest has no row.
 - **no_blob** is ``persist_issuance.is_persistable`` failing on an unpersisted
   revision: no digest or no cache URI, so nothing to keep. Not a fault.
