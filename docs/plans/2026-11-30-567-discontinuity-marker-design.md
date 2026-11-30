@@ -1,8 +1,8 @@
 ---
 title: Durable marker for a fingerprint discontinuity (render flip, UA change)
 date: 2026-11-30
-status: proposed
-issue: archiver#567 (design only; the build waits for the operator's approval)
+status: approved (operator, 2026-11-30)
+issue: archiver#567 (design approved; the build is a later slice)
 ---
 
 # Fetch discontinuity marker (#567) - design
@@ -281,7 +281,11 @@ No flip has been logged, and every source is still at its default. If one happen
 build ships, the WARNING line has what a row needs: the time, `info_source_id`, before and
 after. It doesn't have an actor. So the operator can add one row, by hand, with
 `surface='backfill'` and null actors. The read role can't write it. A row from a later backfill
-would carry `surface='backfill'` too. The simpler path is no flips until the build is live.
+would carry `surface='backfill'` too.
+
+**The operator's decision (2026-11-30): hold flips until the build is live.** No production
+source changes render mode before then. So `backfill` stays in the vocabulary only as the
+escape hatch, and no row is expected to use it.
 
 ## The build (after approval)
 
@@ -371,10 +375,12 @@ revisit this.
 - Flipping a production source.
 - #376's header build.
 
-## Questions for the operator
+## Operator decisions (2026-11-30)
 
-1. **Notifications:** the NOTE is always on, like the spec NOTE, and not a per-subscription
-   toggle (D3). Agree?
-2. **API:** a list route only, with no derived field on `SourceRevisionOut` (D7). Agree?
-3. **Flips before the build ships:** hold them, or allow them and accept `backfill` rows
-   (D8)?
+The design was approved, and the three questions were settled:
+
+1. **Notifications:** the NOTE is always on, like the spec NOTE, with no per-subscription
+   toggle (D3).
+2. **API:** a list route only, with no derived field on `SourceRevisionOut` (D7).
+3. **Flips before the build ships:** held. No production render flip until the build is live
+   (D8).
