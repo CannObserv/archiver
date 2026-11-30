@@ -444,7 +444,9 @@ def _build_change_detected_body(
 
     ITEM needs a configured origin. NOTE is ``extraction_changed == "spec"``,
     then ``fetch_change_note`` (archiver#567), neither a toggle: each qualifies
-    the change itself. DIFF is the one-line
+    the change itself. The seed mirrors both conditions, in this order
+    (``default_templates.CHANGE_DETECTED_NOTE_LINES``, #579): change one, change
+    the other. DIFF is the one-line
     "unavailable (<reason>)" when a requested diff could not be made.
     """
     ctx = build_template_context(event, item)

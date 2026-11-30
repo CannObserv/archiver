@@ -149,7 +149,8 @@ CHANGE_DETECTED_HEADER_LINES: tuple[str, ...] = (
 
 
 #: The seed's NOTE bullets (#579, option 1), each with the condition the composer
-#: appends it on (``content._build_change_detected_body``), in its order.
+#: appends it on (``content._build_change_detected_body``), in its order. Change a
+#: condition or the order here and the composer must follow, and the other way round.
 CHANGE_DETECTED_NOTE_LINES: tuple[tuple[str, str], ...] = (
     ('extraction_changed == "spec"', SPEC_CHANGED_NOTE),
     ("fetch_change_note", "{{ fetch_change_note }}"),
