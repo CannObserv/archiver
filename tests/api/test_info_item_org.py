@@ -185,6 +185,7 @@ async def test_power_map_unavailable_is_503_and_links_nothing(client, session, p
     assert item.pm_org_id is None
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("error", "reason"),
     [
