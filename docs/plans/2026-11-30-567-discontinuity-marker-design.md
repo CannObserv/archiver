@@ -176,8 +176,10 @@ At most one fact per item per change is labelled.
   record of fetches.
 - A label in the path would need a new key in co-core's pinned `RENDER_KEYS` vocabulary ("a
   key written into an assigned RepSpec can never be withdrawn").
-- The rendered path already carries the revision's `id`, which joins back to the registry and
-  so to the record.
+- A replicated object joins back through its command: `replication_commands.source_revision_id`
+  (FK, indexed `ix_replication_commands_revision`) names the revision, and so its source and the
+  record. The rendered path can't be relied on for that, because a template may leave out `{id}`.
+  Production's one RepSpec does [measured 2026-11-30].
 
 `info.changes`' `source_revision_captured` is unchanged too. An additive field there would be a
 co-core change with no consumer asking for it.
