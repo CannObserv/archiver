@@ -60,7 +60,7 @@ time, whether a comparison it shows spans a change (D2).
 | `field` | text, CHECK in (`render`, `user_agent`) | What moved. |
 | `before_value`, `after_value` | text, nullable | For `render`: `http` or `browser`, and a CHECK holds both non-null. For `user_agent`: the resolved value, where `NULL` means Watcher's pin. |
 | `domain_name` | text, nullable | Set when a Domain save moved this source (#376). `NULL` for a source-level save. |
-| `changed_at` | timestamptz, NOT NULL, default `now()` | The transaction's start. That's always before any fetch under the new settings could be issued (D2). |
+| `changed_at` | timestamptz, NOT NULL, default `now()` | The transaction's start. That's before any fetch under the new settings could be issued, up to clock skew between the hosts (D2). |
 | `surface` | text, CHECK in (`api`, `dashboard`, `backfill`) | D5. |
 | `changed_by` | ULID, FK `app_users` `SET NULL`, nullable | D5. |
 | `changed_by_key` | ULID, FK `api_keys` `SET NULL`, nullable | D5. API saves only. |
@@ -104,7 +104,7 @@ labelled, because there's nothing it's compared with.
 Why this works:
 - **`changed_at` is the save transaction's start.** Watcher sees the new settings only after
   the commit and the outbox publish. So a fetch *issued* before `changed_at` used the old
-  settings, and that holds without exception. The case the brief raises, a fetch issued before
+  settings, up to clock skew between the two hosts. The case the brief raises, a fetch issued before
   the flip that lands after it, is placed correctly, which ordering by `captured_at` alone would
   get wrong.
 - **The label always says "may".** A change moves the raw bytes but moves the extracted text
@@ -124,6 +124,10 @@ Its limits are written down, not engineered around:
   which is wrong only for a fetch in flight across the change. Making it normative in co-core
   would be a cross-repo ask, which the coordinator relays only with the operator's consent.
   This design doesn't ask.
+- **Two clocks.** `command_id`'s time is Watcher's host clock, and `changed_at` is Archiver's
+  database clock. The rule is exact only up to the skew between them. That's milliseconds under
+  NTP, inside the seconds-long propagation gap above [not measured], so it can misplace only a
+  fetch issued within that skew of the save. D3's `occurred_at` is Watcher's clock too.
 - **No sibling field is requested.** Echoing the mode on outcome facts is closed by co-core's
   own rule ("the outcome facts do not echo the mode, by #272's rule"), and changing what
   Watcher or Replicator sends is out of this issue's scope.
@@ -341,8 +345,9 @@ revisit this.
 
 ## Known limits
 
-- **Attribution is by issue time,** with Watcher's apply lag and the ULID habit as the residual
-  errors (D2). Both are written into the "may" wording, not hidden.
+- **Attribution is by issue time.** Its residual errors are Watcher's apply lag, the ULID
+  habit, and clock skew between the hosts (D2), all covered by the "may" wording rather than
+  hidden. D3's notification rule carries the same skew.
 - **A notification is labelled from its own times,** so a fact computed from a fetch that was
   in flight across the change takes the label from the real discontinuity (D3).
 - **If a change moved no extracted text,** the item's next real change is labelled, however
