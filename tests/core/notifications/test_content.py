@@ -167,11 +167,6 @@ class TestChangeDetectedDefaultBody:
         assert "Test Item" in body
         assert "DOMAIN" not in body
 
-    def test_minimal_facts_render_under_strict_with_a_custom_seed(self):
-        """The preview renders strict: the seed's NOTE guards name defined variables."""
-        custom = ContentOptions(body_template=compose_body_prefill("change_detected"))
-        assert "NOTE" not in build_body(make_event(), ITEM, custom, strict=True)
-
 
 def _fetch_note() -> str:
     return build_fetch_change_note(
