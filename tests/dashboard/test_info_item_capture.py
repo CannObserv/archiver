@@ -253,6 +253,21 @@ async def test_stored_without_a_reader_says_why_and_renders_no_img(
 
 
 @pytest.mark.asyncio
+async def test_stored_expired_unkept_shows_the_pill_and_no_image(
+    client, session, capture_on, storage
+):
+    """The temp blob is gone and nothing kept it: the pill says so, no <img>, no note."""
+    item, source = await _item_with_source(session)
+    await _stored(session, source, blob_expires_at=datetime.now(UTC) - timedelta(hours=1))
+
+    block = _block(await _detail(client, item))
+    assert "Stored" in block
+    assert "status-pill--expired" in block
+    assert "<img" not in block
+    assert "No image" not in block
+
+
+@pytest.mark.asyncio
 async def test_never_says_captured(client, session, capture_on, storage):
     """Revision History's Captured is Watcher's observation time, not this (#502)."""
     item, source = await _item_with_source(session)
