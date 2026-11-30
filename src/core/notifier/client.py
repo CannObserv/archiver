@@ -20,6 +20,10 @@ rejected key, a refusal, a 5xx, a refused connection, an unreadable body) raises
 call: a person pressing again is the retry, and the drain retries by
 :attr:`NotifierUnavailable.retryable` (#369 D4).
 
+**Transport.** The SDK runs on httpx2 since notifier v0.4.0 (archiver#520), and a
+transport failure re-raises httpx2's exception, which no ``except httpx.HTTPError``
+matches. ``tests/core/test_httpx2_boundary.py`` keeps httpx out of this module.
+
 **A dispatch waits :data:`DISPATCH_TIMEOUT_SECONDS`**, longer than a listing,
 because Notifier delivers inline. A timeout is "unknown", not "failed": the same
 idempotency key makes the retry safe.
@@ -29,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import httpx
+import httpx2
 from notifier_client import (
     AuthError,
     NotifierClient,
@@ -116,8 +120,8 @@ class Notifier:
             ) from e
         except NotifierError as e:
             raise NotifierUnavailable(f"unexpected HTTP {e.status_code}") from e
-        except httpx.HTTPError as e:
-            # By type only: the text is httpx's, and the type says enough.
+        except httpx2.HTTPError as e:
+            # By type only: the text is httpx2's, and the type says enough.
             raise NotifierUnavailable(f"transport error ({type(e).__name__})") from e
         except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise NotifierUnavailable(f"unreadable channel list ({type(e).__name__})") from e
@@ -165,7 +169,7 @@ class Notifier:
             raise NotifierUnavailable(
                 f"unexpected HTTP {e.status_code}", retryable=_retryable_status(e.status_code)
             ) from e
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             raise NotifierUnavailable(f"transport error ({type(e).__name__})") from e
         except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise NotifierUnavailable(f"unreadable dispatch answer ({type(e).__name__})") from e

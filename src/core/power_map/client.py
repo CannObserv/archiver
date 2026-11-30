@@ -15,6 +15,12 @@ outside ``src/core/power_map/`` sees a generated type:
   route answers 503); the adapter never retries in-request, because the
   authoring path is a person waiting.
 
+**Transport.** The SDK runs on httpx2 since power-map v0.73.0 (archiver#519).
+httpx2 shares no class with httpx, so every timeout, transport and caught
+exception here is httpx2's: an ``except httpx.HTTPError`` would stop matching a
+transport failure without a word, and an outage would reach the link route as a
+500. ``tests/core/test_httpx2_boundary.py`` keeps httpx out of this module.
+
 **Edge rule.** Power Map is called on the authoring path and by the follower,
 never during replication: rendering reads only the local ``pm_organizations``
 snapshot. See CLAUDE.md.
@@ -30,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-import httpx
+import httpx2
 import power_map_client
 from power_map_client.generated.api.public_api import get_org, search_orgs
 from power_map_client.generated.models.entity_gone import EntityGone
@@ -121,7 +127,7 @@ class PowerMapReader(Protocol):
 class PowerMapClient:
     """Archiver's Power Map client: ``get_org`` and ``search_orgs`` over the SDK.
 
-    ``transport`` is for tests (an ``httpx.MockTransport``). One instance owns
+    ``transport`` is for tests (an ``httpx2.MockTransport``). One instance owns
     one connection pool; ``aclose`` releases it.
     """
 
@@ -131,7 +137,7 @@ class PowerMapClient:
         api_key: str,
         *,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         httpx_args: dict[str, Any] = {}
@@ -140,7 +146,7 @@ class PowerMapClient:
         self._client = power_map_client.connect(
             self.base_url,
             api_key,
-            timeout=httpx.Timeout(timeout),
+            timeout=httpx2.Timeout(timeout),
             httpx_args=httpx_args,
         )
 
@@ -160,7 +166,7 @@ class PowerMapClient:
                 client=self._client,
                 if_none_match=etag if etag is not None else UNSET,
             )
-        except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+        except (httpx2.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             raise _transport_unavailable(e) from e
 
         status = int(response.status_code)
@@ -185,7 +191,7 @@ class PowerMapClient:
             response = await search_orgs.asyncio_detailed(
                 client=self._client, q=q, limit=limit, include_archived=False
             )
-        except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+        except (httpx2.HTTPError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             raise _transport_unavailable(e) from e
 
         status = int(response.status_code)
@@ -238,9 +244,9 @@ def _snapshot(detail: OrgDetail, etag: str | None) -> OrgSnapshot:
 
 
 def _transport_unavailable(e: Exception) -> PowerMapUnavailableError:
-    if isinstance(e, httpx.TimeoutException):
+    if isinstance(e, httpx2.TimeoutException):
         reason = "request timed out"
-    elif isinstance(e, httpx.HTTPError):
+    elif isinstance(e, httpx2.HTTPError):
         reason = f"transport error ({type(e).__name__})"
     else:
         reason = f"unreadable response ({type(e).__name__})"

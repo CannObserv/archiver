@@ -309,6 +309,29 @@ Archiver holds no delta over the installer's render (archiver#525): `bash
 PR from `context/weekly-measurement`, opened with `GITHUB_TOKEN`, so no CI starts
 on it: close and reopen it to run the checks.
 
+## httpx2 - Power Map's and Notifier's transport
+
+Both SDKs send through **httpx2** (power-map v0.73.0, notifier v0.4.0; #519, #520), Pydantic's
+fork of httpx 0.28.1. It shares no class with httpx: an `except httpx.HTTPError` around an SDK
+call **stops matching, and nothing says so**, so an outage that should be a 503 or a
+`NotifierUnavailable` escapes as a 500. A test that fakes the outage with an httpx exception
+keeps passing.
+
+- **Only the two adapters import httpx2, and neither imports httpx**
+  (`tests/core/test_httpx2_boundary.py`). Everything else, co-core-aio and `archiver-client`
+  included, stays on httpx.
+- **Outage tests raise httpx2's exceptions**, which is what the real transport raises.
+- **respx can't see httpx2.** The autouse `httpx2_wire` fixture (`tests/conftest.py`,
+  `tests/httpx2_wire.py`) patches httpx2's two socket-opening transports, async and sync, for each test. A request
+  reaches only the routes the test planted, and any other fails the test. Plant routes on it for
+  Notifier, whose client takes no transport. Power Map's tests inject an `httpx2.MockTransport`.
+  An assert that a lifespan "calls nothing" checks `httpx2_wire.calls` as well as
+  `respx_mock.calls`.
+- **Never `httpx2.alias_httpx()`.** It moves the whole process onto httpx2, Archiver's own
+  clients included, so the suite would test a stack production doesn't run.
+- The request log line is on logger `httpx2`, one per call, as httpx's was. TLS is OpenSSL's
+  store, not certifi ([DEPLOYMENT.md](DEPLOYMENT.md) § TLS trust).
+
 ## Import placement - scope and exemptions
 
 - No inline module imports; all at file top - `src/`, `tests/`, `scripts/`, and

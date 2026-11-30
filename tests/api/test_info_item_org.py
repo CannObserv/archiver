@@ -2,13 +2,14 @@
 
 from datetime import UTC, datetime
 
+import httpx2
 import pytest
 from ulid import ULID
 
 from src.api.deps import get_power_map
 from src.api.main import app
 from src.core.models import InfoItem, InfoItemRepSpec, RepSpec
-from src.core.power_map import PowerMapUnavailableError
+from src.core.power_map import PowerMapClient, PowerMapUnavailableError
 from tests.core.power_map.fake import WSLCB_ID, WSLCB_NAME, FakePowerMap, org
 
 HEADERS = {"X-API-Key": "test-secret-key"}
@@ -180,6 +181,36 @@ async def test_power_map_unavailable_is_503_and_links_nothing(client, session, p
     assert body["kind"] == "server"
     assert body["data"] == {"reason": "rate limited (HTTP 429)", "retry_after": 7.0}
     assert response.headers.get("retry-after") == "7"
+    await session.refresh(item)
+    assert item.pm_org_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (httpx2.ConnectError("refused"), "transport error (ConnectError)"),
+        (httpx2.ReadTimeout("slow"), "request timed out"),
+    ],
+)
+async def test_a_power_map_outage_through_the_real_client_is_503(client, session, error, reason):
+    """#519: the SDK raises httpx2's exceptions, not httpx's. The adapter must catch
+    them, or an outage escapes the link route as a 500."""
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise error
+
+    pm = PowerMapClient("https://pm.test", "k3y", transport=httpx2.MockTransport(refuse))
+    app.dependency_overrides[get_power_map] = lambda: pm
+    try:
+        item = await _item(session)
+        response = await client.put(_url(item), headers=HEADERS, json={"pm_org_id": WSLCB_ID})
+    finally:
+        app.dependency_overrides.pop(get_power_map, None)
+        await pm.aclose()
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["data"]["reason"] == reason
     await session.refresh(item)
     assert item.pm_org_id is None
 

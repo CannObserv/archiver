@@ -262,7 +262,7 @@ three things at startup, before any resource is built:
 
 - **The lifespan makes no Notifier call.** An outage must not stop the registry.
 - **The adapter is narrow.** `src/core/notifier/client.py` is the only importer of
-  `notifier-client` (a git tag, `v0.3.2`; upgrade as for Power Map,
+  `notifier-client` (a git tag, `v0.4.0`, on httpx2; upgrade as for Power Map,
   [DEPLOYMENT.md](DEPLOYMENT.md) § Power Map SDK). It lists channels and makes one kind of
   dispatch, `dispatch_composed`, which passes composed text as variables (#367 D3). A guard
   test pins both, and bans `send_test`, `redeliver` and the channel writes.
