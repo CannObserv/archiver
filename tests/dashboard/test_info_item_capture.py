@@ -120,7 +120,7 @@ async def _detail(client, item):
 def _block(text: str) -> str:
     """The ``#ii-capture`` block alone, up to the next section."""
     start = text.rindex("<div", 0, text.index('id="ii-capture"'))
-    return text[start:].split("Section 3: Watcher")[0].split('aria-label="Watcher"')[0]
+    return text[start:].split('aria-label="Watcher"')[0]
 
 
 # ---------------------------------------------------------------------------
