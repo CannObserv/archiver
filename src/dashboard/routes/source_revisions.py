@@ -16,6 +16,7 @@ from src.core.models import (
     InfoSource,
     SourceRevision,
 )
+from src.core.services.fetch_discontinuity import load_source_fetch_changes
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
@@ -114,10 +115,11 @@ async def detail_source_revision(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Detail: fingerprint, source link, cache info."""
+    """Detail: fingerprint, source link, cache info; a notice when first after a fetch change."""
     rev = await _resolve_revision(rev_id, session)
 
     source = await session.get(InfoSource, rev.info_source_id)
+    fetch_changes = await load_source_fetch_changes(session, rev.info_source_id)
 
     now = datetime.now(UTC)
     return _templates.TemplateResponse(
@@ -128,6 +130,7 @@ async def detail_source_revision(
             "rev": rev,
             "source": source,
             "now": now,
+            "fetch_changes": fetch_changes.first_after.get(rev.source_revision_id, []),
         },
     )
 

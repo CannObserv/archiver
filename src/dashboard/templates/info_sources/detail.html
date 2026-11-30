@@ -127,6 +127,13 @@
   </div>
 
   {# Revision History #}
+  {% macro fetch_divider(change) -%}
+  <tr>
+    <td class="data-table__cell" colspan="3">
+      <div class="alert alert--info text-sm" style="margin:0;"><strong>Fetch changed:</strong> {{ change.summary }}, {{ change.changed_at.strftime('%Y-%m-%d %H:%M UTC') }}. Revisions above were fetched after it.</div>
+    </td>
+  </tr>
+  {%- endmacro %}
   <div style="margin-top:var(--space-3);">
     <h2>Revision History{% if revisions %} ({{ revisions | length }}){% endif %}</h2>
     {% if revisions %}
@@ -140,6 +147,10 @@
           </tr>
         </thead>
         <tbody>
+          {# A fetch change no revision follows yet (archiver#567 D7). #}
+          {% for change in fetch_unfollowed %}
+          {{ fetch_divider(change) }}
+          {% endfor %}
           {% for rev in revisions %}
           <tr>
             <td class="data-table__cell">
@@ -162,6 +173,10 @@
               {% endif %}
             </td>
           </tr>
+          {# Below its next revision by fetch issue time (archiver#567 D7). #}
+          {% for change in fetch_dividers.get(rev.source_revision_id, []) %}
+          {{ fetch_divider(change) }}
+          {% endfor %}
           {% endfor %}
         </tbody>
       </table>

@@ -4,6 +4,14 @@
 {% block content %}
 <div class="entity-section">
 
+  {# The first revision fetched after a fetch change (archiver#567 D7): "may". #}
+  {% if fetch_changes %}
+  <div class="alert alert--info" style="margin-bottom:var(--space-3);">
+    <p style="margin:0;">The first revision fetched after this source's fetch settings changed ({% for change in fetch_changes %}{{ change.summary }}, {{ change.changed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% if not loop.last %}; {% endif %}{% endfor %}). Its difference from the previous revision may come from that change, not the page.</p>
+    <p class="text-sm" style="margin:var(--space-1) 0 0;"><a href="/dashboard/info-sources/{{ rev.info_source_id }}#render-card">See the source's fetch changes</a></p>
+  </div>
+  {% endif %}
+
   {# Header card (extracted so the clear-cache HTMX action can swap it in place) #}
   {% include "source_revisions/_detail_card.html" %}
 
