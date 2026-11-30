@@ -252,7 +252,11 @@ before the WARNING, so the WARNING can name the new row. This keeps the brief's 
   - A *Fetch Changes* card lists the source's records, newest first: when, field, before →
     after, how it was made (dashboard or API, the user's email, the key's label), and the Domain
     when one moved it. Its empty state says the source's fetch settings have never been changed.
-  - Revision History interleaves a divider row at each change's `changed_at`.
+  - Revision History interleaves a divider row for each change. The divider sits directly above
+    the revision D2's rule names as first after the change, wherever that revision lands in the
+    list's `captured_at` order. A revision whose fetch was in flight across the change then
+    stays below the divider, agreeing with its own detail page. If no revision follows yet, the
+    divider sits at `changed_at`.
 - **Revision detail:** when D2's rule names a change, a notice reads: "The first revision
   fetched after this source's fetch settings changed (render http → browser, at …). Its
   difference from the previous revision may come from that change." It links the source page's
