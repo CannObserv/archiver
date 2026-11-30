@@ -22,6 +22,7 @@ import pytest
 from jinja2 import TemplateError, UndefinedError
 from jinja2.exceptions import SecurityError
 
+from src.core.notifications import default_templates
 from src.core.notifications.content import (
     MAX_RANGE,
     MAX_RENDERED_BYTES,
@@ -166,24 +167,80 @@ class TestChangeDetectedDefaultBody:
         assert "Test Item" in body
         assert "DOMAIN" not in body
 
-    def test_seed_template_matches_the_composed_body_with_default_options(self):
-        """The seed shown to the operator renders exactly what a send composes."""
-        event = make_event()
-        seed = render_template(
-            DEFAULT_BODY_TEMPLATES["change_detected"], build_template_context(event, ITEM)
-        )
-        assert seed == build_body(event, ITEM, ContentOptions())
 
-    def test_seed_matches_the_composed_body_without_a_base(self, monkeypatch):
-        monkeypatch.delenv(PUBLIC_BASE_URL_ENV, raising=False)
-        event = make_event()
-        seed = render_template(
-            DEFAULT_BODY_TEMPLATES["change_detected"], build_template_context(event, ITEM)
-        )
-        assert "/info-items/" not in seed
-        assert seed == build_body(event, ITEM, ContentOptions())
+def _fetch_note() -> str:
+    return build_fetch_change_note(
+        [_Change("render http → browser", datetime(2026, 12, 8, 10, tzinfo=UTC))]
+    )
+
+
+#: (``extraction_changed``, has a fetch change): neither, spec, fetch, both.
+_NOTE_CASES = [
+    pytest.param(None, False, id="neither"),
+    pytest.param("spec", False, id="spec"),
+    pytest.param(None, True, id="fetch"),
+    pytest.param("spec", True, id="both"),
+]
+
+
+class TestSeedMatchesTheDefaultBody:
+    """The seed a person copies renders what a send composes with default options.
+
+    Over every NOTE combination (archiver#579, option 1), with and without an origin.
+    """
+
+    @pytest.fixture(params=[True, False], ids=["with-base", "without-base"])
+    def base(self, request, monkeypatch):
+        if not request.param:
+            monkeypatch.delenv(PUBLIC_BASE_URL_ENV, raising=False)
+        return request.param
+
+    @pytest.mark.parametrize(("extraction_changed", "fetch_changed"), _NOTE_CASES)
+    def test_rendered_seed_equals_the_default_body(self, base, extraction_changed, fetch_changed):
+        event = make_event(extraction_changed=extraction_changed)
+        note = _fetch_note() if fetch_changed else ""
+        ctx = build_template_context(event, ITEM, fetch_change_note=note)
+        seed = render_template(DEFAULT_BODY_TEMPLATES["change_detected"], ctx)
+        assert seed == build_body(event, ITEM, ContentOptions(), fetch_change_note=note)
+
+    @pytest.mark.parametrize(("extraction_changed", "fetch_changed"), _NOTE_CASES)
+    def test_a_custom_body_from_the_seed_sends_the_default_body(
+        self, base, extraction_changed, fetch_changed
+    ):
+        event = make_event(extraction_changed=extraction_changed)
+        note = _fetch_note() if fetch_changed else ""
         custom = ContentOptions(body_template=compose_body_prefill("change_detected"))
-        assert "ITEM:" not in build_body(event, ITEM, custom)
+        for strict in (False, True):
+            assert build_body(event, ITEM, custom, strict=strict, fetch_change_note=note) == (
+                build_body(event, ITEM, ContentOptions(), fetch_change_note=note)
+            )
+
+    @pytest.mark.parametrize(("extraction_changed", "fetch_changed"), _NOTE_CASES)
+    def test_the_notes_follow_item_spec_first(self, base, extraction_changed, fetch_changed):
+        event = make_event(extraction_changed=extraction_changed)
+        note = _fetch_note() if fetch_changed else ""
+        ctx = build_template_context(event, ITEM, fetch_change_note=note)
+        lines = render_template(DEFAULT_BODY_TEMPLATES["change_detected"], ctx).split("\n")
+        expected = [f"- {SPEC_CHANGED_NOTE}"] if extraction_changed == "spec" else []
+        expected += [f"- {note}"] if note else []
+        split = len(lines) - len(expected)
+        assert lines[split:] == expected
+        last_header = f"- ITEM: {ITEM_PAGE}" if base else "- TIMESTAMP: 2026-04-14T12:00:00Z"
+        assert lines[split - 1] == last_header
+
+    def test_without_a_note_the_seed_renders_as_before(self, base):
+        """A NOTE-less render is byte-identical to the seed before #579: no stray newline."""
+        ctx = build_template_context(make_event(), ITEM)
+        expected = "- Test Item\n- URL: https://example.com\n- TIMESTAMP: 2026-04-14T12:00:00Z"
+        if base:
+            expected += f"\n- ITEM: {ITEM_PAGE}"
+        assert render_template(DEFAULT_BODY_TEMPLATES["change_detected"], ctx) == expected
+
+    def test_the_spec_note_has_one_source(self):
+        """The seed carries ``SPEC_CHANGED_NOTE`` itself, not a retyped copy."""
+        assert default_templates.SPEC_CHANGED_NOTE is SPEC_CHANGED_NOTE
+        assert SPEC_CHANGED_NOTE in DEFAULT_BODY_TEMPLATES["change_detected"]
+        assert "{{ fetch_change_note }}" in DEFAULT_BODY_TEMPLATES["change_detected"]
 
 
 class TestDomainSlot:

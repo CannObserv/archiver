@@ -49,8 +49,18 @@ diff block and caps, so #369's shadow comparison reads like for like.
     `ITEM:` line.
   - The API's `dashboard_url` uses the same helper.
 
-**The default text is Watcher's, word for word,** the `[Watcher]` title prefix included:
-recipients filter on it, and #369 compares titles. Renaming it is an operator decision.
+**The default title and header lines are Watcher's, word for word,** the `[Watcher]` title
+prefix included: recipients filter on it, and #369 compares titles. Renaming it is an operator
+decision. **The NOTE lines are labels on the change:** the spec NOTE is Watcher's (watcher#326
+D6), the fetch-change NOTE Archiver's (#567 D3).
+
+**The seed matches the default body** (#579; the operator chose option 1 on 2026-11-30). The
+Change seed (`DEFAULT_BODY_TEMPLATES["change_detected"]`, shown under "Default templates, to
+copy from") carries both NOTE lines, each inside an `{% if %}` on what the composer appends it
+on: `extraction_changed == "spec"`, then `fetch_change_note`. With default options it renders
+what a send composes, NOTE or not (`TestSeedMatchesTheDefaultBody`); with neither it renders as the
+pre-#579 seed did, byte for byte. A custom body copied before #579 doesn't gain the lines: nothing
+rewrites a stored template.
 
 - **Change:** a Markdown bullet list, in this order:
   - name;
