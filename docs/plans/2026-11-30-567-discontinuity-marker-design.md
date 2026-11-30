@@ -157,8 +157,10 @@ Here `lower` is the first available of:
 
 The line reads:
 
-> NOTE: first change since this source's fetch settings changed (render http → browser,
-> 2026-12-08T10:00:00Z). The difference may come from that change, not the page.
+> NOTE: the first change since this source's fetch settings changed (render http → browser,
+> 2026-12-08T10:00:00Z) — the difference may come from that change, not the page
+
+(As built: `SPEC_CHANGED_NOTE`'s em-dash form, `build_fetch_change_note`.)
 
 It names each change in the span. Custom templates get a `fetch_change_note` variable
 (`TEMPLATE_VARIABLES` and its equality test grow by one). The default body appends the line.
