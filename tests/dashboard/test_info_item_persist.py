@@ -301,7 +301,7 @@ async def test_abandoned_counts_its_attempts(client, session):
 
     block = _block(await _detail(client, item))
     assert "badge--warning" in block
-    assert f"2 of {1 + MAX_REISSUES} attempts" in block
+    assert f"no answer within 6 h · 2 of {1 + MAX_REISSUES} attempts abandoned" in block
 
 
 @pytest.mark.asyncio

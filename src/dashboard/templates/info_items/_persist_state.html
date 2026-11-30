@@ -36,7 +36,7 @@
     {%- elif persist.reading == "not_issued" %} · no persist issued for these bytes
     {%- elif persist.reading == "stalled" %} · open past the {{ persist.horizon_hours }} h horizon: the reaper abandons it on its next sweep
     {%- elif persist.reading == "failed" %} · retried on the next re-observation
-    {%- elif persist.reading == "abandoned" %} · no answer within {{ persist.horizon_hours }} h, {{ persist.attempts }} of {{ persist.max_attempts }} attempts
+    {%- elif persist.reading == "abandoned" %} · no answer within {{ persist.horizon_hours }} h · {{ persist.attempts }} of {{ persist.max_attempts }} attempts abandoned
     {%- elif persist.reading == "unstamped" %} · the ledger kept these bytes, but this revision has no persisted_at
     {%- elif persist.reading == "capped" %} · {{ persist.attempts }} attempts abandoned, at the re-issue cap: waits for the next re-observation
     {%- endif %}
