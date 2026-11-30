@@ -25,12 +25,16 @@ from sqlalchemy.exc import IntegrityError
 from ulid import ULID
 
 from src.core.models import (
+    ApiKey,
+    AppUser,
     ChangesOutboxRow,
+    FetchDiscontinuityRow,
     InfoItem,
     InfoItemSource,
     InfoSource,
     SourceRevision,
 )
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.registry_announcement import INFO_REGISTRY_TOPIC, wire_render
 from src.core.services.render_mode import (
     DEFAULT_RENDER,
@@ -41,6 +45,8 @@ from src.core.services.render_mode import (
 )
 
 _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "css", "selector": "body"}}]
+
+ACTOR = Actor.dashboard(None)
 
 
 async def _bound_source(session, *, items: int = 1, render: str | None = None) -> InfoSource:
@@ -65,6 +71,10 @@ async def _registry_payloads(session) -> list[dict]:
         select(ChangesOutboxRow.payload).where(ChangesOutboxRow.topic == INFO_REGISTRY_TOPIC)
     )
     return list(rows.scalars())
+
+
+async def _discontinuities(session) -> list[FetchDiscontinuityRow]:
+    return list((await session.execute(select(FetchDiscontinuityRow))).scalars())
 
 
 async def _generations(session, source: InfoSource) -> list[int]:
@@ -147,7 +157,7 @@ async def test_saving_the_current_mode_is_a_no_op(session):
     source = await _bound_source(session)
 
     result = await set_render(
-        session, source.info_source_id, "http", acknowledge_discontinuity=False
+        session, source.info_source_id, "http", acknowledge_discontinuity=False, actor=ACTOR
     )
 
     assert result.change is None
@@ -161,7 +171,9 @@ async def test_a_change_without_the_acknowledgement_is_refused_and_stores_nothin
     source = await _bound_source(session, items=2)
 
     with pytest.raises(RenderDiscontinuity) as caught:
-        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
 
     change = caught.value.change
     assert (change.before, change.after) == ("http", "browser")
@@ -177,7 +189,7 @@ async def test_an_acknowledged_change_stores_and_reannounces_every_item(session)
     source = await _bound_source(session, items=2)
 
     result = await set_render(
-        session, source.info_source_id, "browser", acknowledge_discontinuity=True
+        session, source.info_source_id, "browser", acknowledge_discontinuity=True, actor=ACTOR
     )
 
     assert result.source.render == "browser"
@@ -197,7 +209,9 @@ async def test_an_acknowledged_change_stores_and_reannounces_every_item(session)
 async def test_a_flip_back_to_http_announces_todays_null(session):
     source = await _bound_source(session, render="browser")
 
-    await set_render(session, source.info_source_id, "http", acknowledge_discontinuity=True)
+    await set_render(
+        session, source.info_source_id, "http", acknowledge_discontinuity=True, actor=ACTOR
+    )
 
     (payload,) = await _registry_payloads(session)
     assert payload["render"] is None
@@ -208,7 +222,7 @@ async def test_an_unbound_source_changes_with_nothing_to_announce(session):
     source = await _bound_source(session, items=0)
 
     result = await set_render(
-        session, source.info_source_id, "browser", acknowledge_discontinuity=True
+        session, source.info_source_id, "browser", acknowledge_discontinuity=True, actor=ACTOR
     )
 
     assert result.source.render == "browser"
@@ -221,7 +235,9 @@ async def test_an_acknowledged_change_logs_a_warning_naming_the_source(session, 
     source = await _bound_source(session)
     caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
 
-    await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=True)
+    await set_render(
+        session, source.info_source_id, "browser", acknowledge_discontinuity=True, actor=ACTOR
+    )
 
     (record,) = [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
     assert record.levelno == logging.WARNING
@@ -236,15 +252,100 @@ async def test_a_refused_change_logs_nothing(session, caplog):
     caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
 
     with pytest.raises(RenderDiscontinuity):
-        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
 
     assert not [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
 
 
 @pytest.mark.asyncio
+async def test_an_acknowledged_change_records_the_discontinuity_with_its_actor(session):
+    source = await _bound_source(session)
+    user = AppUser(external_id="ext-567-render", email="op@example.com")
+    session.add(user)
+    await session.flush()
+
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        acknowledge_discontinuity=True,
+        actor=Actor.dashboard(user.id),
+    )
+
+    (row,) = await _discontinuities(session)
+    assert result.discontinuity is row
+    assert row.info_source_id == source.info_source_id
+    assert (row.field, row.before_value, row.after_value) == ("render", "http", "browser")
+    assert (row.surface, row.changed_by, row.changed_by_key) == ("dashboard", user.id, None)
+    assert row.domain_name is None
+
+
+@pytest.mark.asyncio
+async def test_an_api_save_records_its_key(session):
+    source = await _bound_source(session)
+    user = AppUser(external_id="ext-567-api", email="api@example.com")
+    session.add(user)
+    await session.flush()
+    key = ApiKey(user_id=user.id, label="567", key_prefix="co_567cd", key_hash="k" * 64)
+    session.add(key)
+    await session.flush()
+
+    await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        acknowledge_discontinuity=True,
+        actor=Actor.api(user.id, key.id),
+    )
+
+    (row,) = await _discontinuities(session)
+    assert (row.surface, row.changed_by, row.changed_by_key) == ("api", user.id, key.id)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_change_and_a_no_op_record_nothing(session):
+    source = await _bound_source(session)
+
+    with pytest.raises(RenderDiscontinuity):
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
+    result = await set_render(
+        session, source.info_source_id, "http", acknowledge_discontinuity=True, actor=ACTOR
+    )
+
+    assert result.discontinuity is None
+    assert await _discontinuities(session) == []
+
+
+@pytest.mark.asyncio
+async def test_the_warning_names_the_record_and_its_actor(session, caplog):
+    source = await _bound_source(session)
+    user = AppUser(external_id="ext-567-warn", email="warn@example.com")
+    session.add(user)
+    await session.flush()
+    caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
+
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        acknowledge_discontinuity=True,
+        actor=Actor.dashboard(user.id),
+    )
+
+    (record,) = [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
+    assert record.fetch_discontinuity_id == str(result.discontinuity.fetch_discontinuity_id)
+    assert record.surface == "dashboard"
+    assert record.changed_by == str(user.id)
+
+
+@pytest.mark.asyncio
 async def test_a_missing_source_is_a_lookup_error(session):
     with pytest.raises(LookupError):
-        await set_render(session, ULID(), "browser", acknowledge_discontinuity=True)
+        await set_render(session, ULID(), "browser", acknowledge_discontinuity=True, actor=ACTOR)
 
 
 # --- 4. Only HTML renders ---------------------------------------------------
@@ -275,7 +376,9 @@ async def test_a_change_to_browser_names_a_non_html_latest_revision(session):
     await session.flush()
 
     with pytest.raises(RenderDiscontinuity) as caught:
-        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
 
     change = caught.value.change
     assert change.latest_source_media_type == "text/xml"
@@ -289,7 +392,9 @@ async def test_an_html_latest_revision_raises_no_media_type_flag(session):
     await session.flush()
 
     with pytest.raises(RenderDiscontinuity) as caught:
-        await set_render(session, source.info_source_id, "browser", acknowledge_discontinuity=False)
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
 
     assert caught.value.change.not_fetchable_media_type is None
 
@@ -301,6 +406,8 @@ async def test_a_change_back_to_http_never_flags_the_media_type(session):
     await session.flush()
 
     with pytest.raises(RenderDiscontinuity) as caught:
-        await set_render(session, source.info_source_id, "http", acknowledge_discontinuity=False)
+        await set_render(
+            session, source.info_source_id, "http", acknowledge_discontinuity=False, actor=ACTOR
+        )
 
     assert caught.value.change.not_fetchable_media_type is None

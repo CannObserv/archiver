@@ -12,9 +12,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 from ulid import ULID
 
-from src.core.models import InfoSource, SourceRevision
+from src.core.models import ApiKey, FetchDiscontinuityRow, InfoSource, SourceRevision
 
 HEADERS = {"X-API-Key": "test-secret-key"}
 
@@ -516,6 +517,28 @@ async def test_patch_render_change_with_acknowledgement_stores_it(client):
     assert resp.json()["render"] == "browser"
     got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
     assert got.json()["render"] == "browser"
+
+
+@pytest.mark.asyncio
+async def test_patch_render_records_the_change_against_the_calling_key(client, session):
+    """archiver#567 D5: an API save records ``api``, the key and its owner."""
+    src_id = await _created(client, "https://example.com/render-actor")
+
+    resp = await _render(client, src_id, "browser", acknowledge_discontinuity=True)
+
+    assert resp.status_code == 200, resp.text
+    key = (
+        await session.execute(select(ApiKey).where(ApiKey.label == "Test key (seeded by conftest)"))
+    ).scalar_one()
+    (row,) = (
+        await session.execute(
+            select(FetchDiscontinuityRow).where(
+                FetchDiscontinuityRow.info_source_id == ULID.from_str(src_id)
+            )
+        )
+    ).scalars()
+    assert (row.surface, row.changed_by_key, row.changed_by) == ("api", key.id, key.user_id)
+    assert (row.before_value, row.after_value) == ("http", "browser")
 
 
 @pytest.mark.asyncio

@@ -32,6 +32,7 @@ from src.core.services.capture import (
     request_capture,
     set_capture_policy,
 )
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.registry_announcement import announce_for_info_source
 from src.core.services.render_mode import (
     RENDER_MODES,
@@ -536,7 +537,11 @@ async def save_render(
         return await _card(422, render_error=_RENDER_UNKNOWN)
     try:
         result = await set_render(
-            session, src.info_source_id, render, acknowledge_discontinuity=acknowledge == "1"
+            session,
+            src.info_source_id,
+            render,
+            acknowledge_discontinuity=acknowledge == "1",
+            actor=Actor.dashboard(user.id),
         )
     except RenderDiscontinuity as e:
         return await _card(409, render_change=e.change)

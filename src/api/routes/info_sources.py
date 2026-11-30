@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.api.deps import get_db_session
+from src.api.deps import ApiPrincipal, get_api_principal, get_db_session
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.info_source import (
     InfoSourceCapturePolicyPatch,
@@ -22,6 +22,7 @@ from src.api.scopes import requires
 from src.api.serializers import info_source_to_out
 from src.core.models import InfoSource
 from src.core.services.capture import set_capture_policy
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.registry_announcement import announce_for_info_source
 from src.core.services.render_mode import (
     CODE_RENDER_DISCONTINUITY,
@@ -141,13 +142,16 @@ async def patch_info_source_render(
     info_source_id: ULIDStr,
     body: InfoSourceRenderPatch,
     session: AsyncSession = Depends(get_db_session),
+    principal: ApiPrincipal = Depends(get_api_principal),
 ) -> InfoSourceOut:
     """Set the InfoSource's fetch render mode, http or browser (archiver#379).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
     change. A change re-announces every item the source actively backs on
-    info.registry (each generation bumped) and is logged at WARNING.
+    info.registry (each generation bumped), is recorded against the calling key
+    (listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at
+    WARNING.
 
     - **409** ``render_discontinuity``: a change without
       ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the
@@ -167,6 +171,7 @@ async def patch_info_source_render(
             ULID.from_str(info_source_id),
             body.render,
             acknowledge_discontinuity=body.acknowledge_discontinuity,
+            actor=Actor.api(principal.user_id, principal.key_id),
         )
     except LookupError as e:
         raise_envelope(404, "lookup", "InfoSource not found", source_exc=e)
