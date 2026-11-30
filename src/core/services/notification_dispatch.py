@@ -38,7 +38,12 @@ from ulid import ULID
 
 from src.core.logging import get_logger
 from src.core.models import NotificationDispatch, NotificationSubscription
-from src.core.notifications.content import WatchEvent, compose, fetch_change_note, resolve_options
+from src.core.notifications.content import (
+    WatchEvent,
+    build_fetch_change_note,
+    compose,
+    resolve_options,
+)
 from src.core.notifications.content_config import ContentOptions
 from src.core.notifications.cutover import mode_for
 from src.core.notifications.diff import ChangeDiff, diff_requested
@@ -156,7 +161,7 @@ async def record_fact(
         # source's fetch settings changed may be ours, not the page's. Looked up
         # only for a fact some subscription records (CR 2).
         note = (
-            fetch_change_note(await changes_spanning_fact(session, event))
+            build_fetch_change_note(await changes_spanning_fact(session, event))
             if isinstance(event, ChangeDetectedEvent)
             else ""
         )

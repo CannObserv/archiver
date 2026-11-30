@@ -31,10 +31,10 @@ from src.core.notifications.content import (
     ItemFacts,
     _truncate_hunks,
     build_body,
+    build_fetch_change_note,
     build_template_context,
     build_title,
     compose,
-    fetch_change_note,
     render_template,
     render_template_strict,
     resolve_options,
@@ -278,12 +278,12 @@ class _Change:
 class TestFetchChangeLabel:
     """archiver#567 D3: a change spanning a fetch change says so, always, like the spec NOTE."""
 
-    NOTE = fetch_change_note(
+    NOTE = build_fetch_change_note(
         [_Change("render http → browser", datetime(2026, 12, 8, 10, tzinfo=UTC))]
     )
 
     def test_the_note_names_each_change_and_says_may(self):
-        note = fetch_change_note(
+        note = build_fetch_change_note(
             [
                 _Change("render http → browser", datetime(2026, 12, 8, 10, tzinfo=UTC)),
                 _Change("render browser → http", datetime(2026, 12, 8, 11, tzinfo=UTC)),
@@ -297,7 +297,7 @@ class TestFetchChangeLabel:
         )
 
     def test_no_change_is_no_note(self):
-        assert fetch_change_note([]) == ""
+        assert build_fetch_change_note([]) == ""
 
     def test_the_default_body_carries_the_note(self):
         body = build_body(make_event(), ITEM, ContentOptions(), fetch_change_note=self.NOTE)

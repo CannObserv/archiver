@@ -139,7 +139,7 @@ class FetchChange(Protocol):
     def changed_at(self) -> datetime: ...
 
 
-def fetch_change_note(changes: Sequence[FetchChange]) -> str:
+def build_fetch_change_note(changes: Sequence[FetchChange]) -> str:
     """The NOTE for a change that spans fetch changes (archiver#567 D3); ``""`` for none.
 
     Like :data:`SPEC_CHANGED_NOTE`, it qualifies the change itself, so it is not a
@@ -250,7 +250,7 @@ def build_template_context(
     ``diff_snippet`` and ``diff_full`` are empty without a ``diff``, and read
     ``(diff unavailable: <reason>)`` when one was tried and could not be made.
     ``previously_notified_at`` marks a ``watch_error`` as a reminder (#369).
-    ``fetch_change_note`` is a change's :func:`fetch_change_note` (archiver#567).
+    ``fetch_change_note`` is a change's :func:`build_fetch_change_note` (archiver#567).
     """
     base = public_base_url() or ""
     is_change = isinstance(event, ChangeDetectedEvent)
