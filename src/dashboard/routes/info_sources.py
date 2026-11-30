@@ -173,17 +173,17 @@ async def _detail_context(
     }
 
 
-async def _capture_context(src: InfoSource, session: AsyncSession) -> dict:
-    """Everything ``info_sources/_capture_card.html`` reads but ``swapped`` (#380).
+async def capture_read_context(info_source_id: ULID, session: AsyncSession) -> dict:
+    """The source's latest capture as both views show it: ``capture_enabled``, ``capture``.
 
-    The card's one builder: the detail page, its poll and the button's POST
-    all spread it, so no render site can omit ``capture`` and leave the card
-    unable to poll.
+    The read-only half of ``_capture_context``, shared with InfoItem detail's
+    block (archiver#502). One ``capture_commands`` read while the switch is on,
+    none while it is off, and never a storage read: the browser fetches the
+    image from the image route.
     """
     enabled = capture_enabled()
-    command = await latest_capture(session, src.info_source_id) if enabled else None
+    command = await latest_capture(session, info_source_id) if enabled else None
     return {
-        "src": src,
         "capture_enabled": enabled,
         "capture": capture_view(
             command,
@@ -191,6 +191,19 @@ async def _capture_context(src: InfoSource, session: AsyncSession) -> dict:
             horizon=DEFAULT_REAP_HORIZON,
             image_reader=capture_reader.bound() is not None,
         ),
+    }
+
+
+async def _capture_context(src: InfoSource, session: AsyncSession) -> dict:
+    """Everything ``info_sources/_capture_card.html`` reads but ``swapped`` (#380).
+
+    The card's one builder: the detail page, its poll and the button's POST
+    all spread it, so no render site can omit ``capture`` and leave the card
+    unable to poll.
+    """
+    return {
+        "src": src,
+        **await capture_read_context(src.info_source_id, session),
         "capture_poll_seconds": CAPTURE_POLL_SECONDS,
     }
 

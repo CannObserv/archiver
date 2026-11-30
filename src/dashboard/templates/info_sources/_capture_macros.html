@@ -1,0 +1,24 @@
+{#
+  A stored capture's image, shared by InfoSource detail's Viewport Capture card
+  and InfoItem detail's read-only block (archiver#380 slice D, #502).
+
+  `capture` is `src/dashboard/capture_view.py`'s view; `url` is the source's,
+  for the alt text. With `image_url` set: the PNG from the source's image route
+  inside `.capture-image` (STYLE.md), a bounded scroll region that is one tab
+  stop and holds no link, and an "Open full size" link beneath, since a
+  full-page capture can be tens of thousands of pixels tall. Otherwise the
+  `image_note` saying why there is none, or nothing (an expired, unkept capture:
+  its state says so). Never a broken <img>.
+#}
+{% macro capture_image(capture, url) -%}
+{% if capture.image_url %}
+<div class="capture-image" tabindex="0" role="region" aria-label="Viewport capture image">
+  <img src="{{ capture.image_url }}" loading="lazy"
+       width="{{ capture.image_width }}" height="{{ capture.image_height }}"
+       alt="Viewport capture of {{ url }}, {{ capture.image_width }}×{{ capture.image_height }} px">
+</div>
+<p class="text-sm text-muted" style="margin:var(--space-1) 0 0;"><a href="{{ capture.image_url }}" target="_blank" rel="noopener">Open full size</a></p>
+{% elif capture.image_note %}
+<p class="text-sm text-muted" style="margin:var(--space-2) 0 0;">{{ capture.image_note }}</p>
+{% endif %}
+{%- endmacro %}

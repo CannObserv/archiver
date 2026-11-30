@@ -136,6 +136,9 @@
     {# No active binding: render swap/add panel directly #}
     {% include "info_items/_swap_primary.html" %}
     {% endif %}
+
+    {# The active source's latest viewport capture, read-only (archiver#502). #}
+    {% include "info_items/_capture_summary.html" %}
   </section>
 
   {# ── Section 3: Watcher ───────────────────────────────────────────── #}

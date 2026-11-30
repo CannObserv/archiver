@@ -1,0 +1,49 @@
+{#
+  The active source's latest viewport capture, on InfoItem detail (archiver#502).
+  A read-only view of InfoSource detail's Viewport Capture card: no button, no
+  form, no poll. Capture now, the live state of a pending capture and the
+  Capture Policy card stay on the source, which this links to.
+
+  Requires `capture_source`, `capture_enabled` and `capture`, all from
+  `_item_capture_context`, the block's one builder. `capture_source` is the
+  item's active binding's source (at most one, `uq_info_item_sources_active`),
+  or None: then no block. `capture` is None for a source never captured, else
+  `src/dashboard/capture_view.py`'s view of its latest command.
+
+  Static by design (#502 open question 3): the source card is the one capture
+  card that polls, so a tab with both pages open toasts once. A pending capture
+  reads "pending" here until a reload.
+
+  Words: "rendered", never "Captured" - Revision History's Captured column on
+  this page is Watcher's observation time (`source_revisions.captured_at`).
+#}
+{% from "info_sources/_capture_macros.html" import capture_image %}
+{% if capture_source %}
+<div id="ii-capture" style="margin-top:var(--space-4);">
+  <h3 id="ii-capture-heading" style="margin-bottom:var(--space-2);font-size:1rem;">Viewport Capture</h3>
+  {% if not capture_enabled %}
+  <p class="text-muted" style="margin:0;">Viewport capture is off on this server.</p>
+  {% else %}
+  {% if capture is none %}
+  <p class="text-muted" style="margin:0;">Not captured yet.</p>
+  {% elif capture.state == "requested" %}
+  <p style="margin:0;">Capture pending <span class="text-sm text-muted">· requested {{ capture.requested_ago }}. Follow it on the source page.</span></p>
+  {% elif capture.state == "stored" %}
+  <p style="margin:0 0 var(--space-2);">Stored <span class="text-sm text-muted">· rendered {{ capture.captured_ago }} · {{ capture.image_width }} × {{ capture.image_height }} px</span>
+    {%- if capture.expired and not capture.kept %} <span class="status-pill status-pill--expired">expired</span>{% endif %}</p>
+  {{ capture_image(capture, capture_source.url) }}
+  {% elif capture.state == "failed" %}
+  <p style="margin:0;">Capture failed: <code>{{ capture.reason }}</code>{% if capture.status_code %} <span class="text-sm text-muted">· HTTP {{ capture.status_code }}</span>{% endif %}
+    <span class="text-sm text-muted">· requested {{ capture.requested_ago }}</span></p>
+  {% else %}{# abandoned #}
+  <p style="margin:0;">No answer <span class="text-sm text-muted">· requested {{ capture.requested_ago }}, abandoned after {{ capture.horizon_minutes }} min.</span></p>
+  {% endif %}
+  <p class="text-sm text-muted" style="margin:var(--space-2) 0 0;">
+    {% if capture is not none %}
+    {% if capture.revision_id %}Rendered around revision <a href="/dashboard/source-revisions/{{ capture.revision_id }}">{{ capture.revision_id }}</a>{% else %}Rendered on demand{% endif %} ·
+    {% endif %}
+    <a href="/dashboard/info-sources/{{ capture_source.info_source_id }}#capture-card">Capture now, details and policy on the source page</a>
+  </p>
+  {% endif %}
+</div>
+{% endif %}

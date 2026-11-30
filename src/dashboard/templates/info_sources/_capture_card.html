@@ -39,6 +39,7 @@
   policy itself is the Capture Policy card's (_capture_policy_card.html).
 #}
 {% from "_macros.html" import copyable, open_button %}
+{% from "info_sources/_capture_macros.html" import capture_image %}
 {% if capture_enabled %}
 <div class="entity-card" id="capture-card" style="margin-top:var(--space-3);"
      {% if capture and capture.open %}hx-get="/dashboard/info-sources/{{ src.info_source_id }}/capture?command={{ capture.command_id }}&amp;shown={{ capture.state }}"
@@ -106,20 +107,8 @@
       <span class="detail-grid__value">{{ copyable(capture.blob_uri) }}</span>
     </div>
   </div>
-  {% if capture.image_url %}
-  {#- Slice D (D4): served by this dashboard from the captures bucket. A
-      full-page capture can be tens of thousands of pixels tall, so it scrolls
-      inside a bounded, keyboard-reachable region (.capture-image); the link
-      below opens it whole. -#}
-  <div class="capture-image" tabindex="0" role="region" aria-label="Viewport capture image">
-    <img src="{{ capture.image_url }}" loading="lazy"
-         width="{{ capture.image_width }}" height="{{ capture.image_height }}"
-         alt="Viewport capture of {{ src.url }}, {{ capture.image_width }}×{{ capture.image_height }} px">
-  </div>
-  <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;"><a href="{{ capture.image_url }}" target="_blank" rel="noopener">Open full size</a></p>
-  {% elif capture.image_note %}
-  <p class="text-sm text-muted" style="margin:var(--space-2) 0 0;">{{ capture.image_note }}</p>
-  {% endif %}
+  {#- Slice D (D4): served by this dashboard from the captures bucket. -#}
+  {{ capture_image(capture, src.url) }}
   {% elif capture.state == "failed" %}
   <p style="margin:0;">Capture failed: <code>{{ capture.reason }}</code>{% if capture.status_code %} <span class="text-sm text-muted">· HTTP {{ capture.status_code }}</span>{% endif %}
     <span class="text-sm text-muted">· requested {{ capture.requested_ago }}</span></p>

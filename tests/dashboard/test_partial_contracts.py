@@ -122,6 +122,18 @@ _CONTRACTS: dict[str, _Contract] = {
         behaviour=frozenset({"capture", "capture_enabled", "capture_poll_seconds"}),
         optional={"swapped": _SWAPPED},
     ),
+    # archiver#502: InfoItem detail's read-only view of the same capture. Without
+    # `capture` an item whose source has one reads "Not captured yet"; without
+    # `capture_enabled` it says capture is off on a server where it is on; without
+    # `capture_source` the block vanishes.
+    "info_items/_capture_summary.html": _Contract(
+        builder=info_items_routes._item_capture_context,
+        empty_args=lambda: (
+            InfoSource(info_source_id=ULID(), url="https://example.com/probe", source_specs=[]),
+        ),
+        behaviour=frozenset({"capture", "capture_enabled", "capture_source"}),
+        optional={},
+    ),
     # archiver#380 slice C: without `policy_form` the editor posts empty fields
     # and every save is refused; without `policy` the card states no policy on a
     # source that has one.
