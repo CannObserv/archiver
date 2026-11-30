@@ -21,7 +21,8 @@ notification.
   issued before it used the old ones (up to clock skew between the hosts).
 - **"First after"**: a revision whose predecessor, in position order, was
   issued before a change and which was issued at or after it
-  (:func:`first_after`).
+  (:func:`first_after`). The source page draws its divider below each
+  change's next revision (:func:`place_changes`), the same rule.
 - **A ``change_detected`` fact spans a change** that sits between its lower
   bound and its ``occurred_at`` (:func:`changes_spanning_fact`). The fact
   carries no ``command_id``, and its revision may not be ingested yet.
@@ -135,23 +136,58 @@ class _Changed(Protocol):
     changed_at: datetime
 
 
+def place_changes[C: _Changed](
+    positions: Sequence[RevisionPosition], changes: Sequence[C]
+) -> tuple[dict[ULID, list[C]], list[C]]:
+    """Each change's next revision: the earliest whose position is at or after ``changed_at``.
+
+    Returns the changes keyed by that revision's id, oldest first, and the
+    changes no revision follows yet. Order is (position, id).
+    """
+    ordered = sorted(positions, key=lambda p: (p.issued_at, p.source_revision_id))
+    following: dict[ULID, list[C]] = defaultdict(list)
+    unfollowed: list[C] = []
+    for change in sorted(changes, key=lambda c: c.changed_at):
+        revision = next((p for p in ordered if p.issued_at >= change.changed_at), None)
+        if revision is None:
+            unfollowed.append(change)
+        else:
+            following[revision.source_revision_id].append(change)
+    return dict(following), unfollowed
+
+
 def first_after[C: _Changed](
     positions: Sequence[RevisionPosition], changes: Sequence[C]
 ) -> dict[ULID, list[C]]:
     """Each revision that is first after one or more changes, and those changes, oldest first.
 
     ``position(previous) < changed_at <= position(revision)``, in (position, id)
-    order. A source's first revision is compared with nothing, so it is never
-    labelled; a change no revision follows yet labels nothing.
+    order: the change's next revision, unless that is the source's first
+    revision, which is compared with nothing and so never labelled.
     """
-    ordered = sorted(positions, key=lambda p: (p.issued_at, p.source_revision_id))
-    by_time = sorted(changes, key=lambda c: c.changed_at)
-    labels: dict[ULID, list[C]] = defaultdict(list)
-    for previous, revision in zip(ordered, ordered[1:], strict=False):
-        for change in by_time:
-            if previous.issued_at < change.changed_at <= revision.issued_at:
-                labels[revision.source_revision_id].append(change)
-    return dict(labels)
+    if not positions:
+        return {}
+    earliest = min(positions, key=lambda p: (p.issued_at, p.source_revision_id))
+    following, _ = place_changes(positions, changes)
+    following.pop(earliest.source_revision_id, None)
+    return following
+
+
+@dataclass(frozen=True)
+class SourceFetchChanges:
+    """A source's changes and where they fall among its revisions (D2, D7)."""
+
+    changes: list[FetchDiscontinuityRow]
+    """Newest first."""
+    following: dict[ULID, list[FetchDiscontinuityRow]]
+    """Each change keyed by its next revision: where the source page draws its divider."""
+    unfollowed: list[FetchDiscontinuityRow]
+    """Changes no revision follows yet."""
+    first_after: dict[ULID, list[FetchDiscontinuityRow]]
+    """``following`` without the source's first revision: the revisions labelled "may"."""
+
+
+_NO_CHANGES = SourceFetchChanges(changes=[], following={}, unfollowed=[], first_after={})
 
 
 async def changes_for_source(
@@ -169,17 +205,17 @@ async def changes_for_source(
     return list(rows.scalars())
 
 
-async def first_after_for_source(
+async def load_source_fetch_changes(
     session: AsyncSession, info_source_id: ULID
-) -> tuple[list[FetchDiscontinuityRow], dict[ULID, list[FetchDiscontinuityRow]]]:
-    """The source's changes (newest first) and :func:`first_after` over its revisions.
+) -> SourceFetchChanges:
+    """The source's changes and where they fall among its revisions.
 
     Reads the revisions' positions only when the source has a change: the
     common case is one indexed read that finds none.
     """
     changes = await changes_for_source(session, info_source_id)
     if not changes:
-        return [], {}
+        return _NO_CHANGES
     rows = await session.execute(
         select(
             SourceRevision.source_revision_id,
@@ -191,7 +227,13 @@ async def first_after_for_source(
         RevisionPosition(rev_id, issued_at(command_id, captured_at=captured))
         for rev_id, command_id, captured in rows
     ]
-    return changes, first_after(positions, changes)
+    following, unfollowed = place_changes(positions, changes)
+    return SourceFetchChanges(
+        changes=changes,
+        following=following,
+        unfollowed=unfollowed,
+        first_after=first_after(positions, changes),
+    )
 
 
 # --- Spanning a change_detected fact (D3) ------------------------------------------

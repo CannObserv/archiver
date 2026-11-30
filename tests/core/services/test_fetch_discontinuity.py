@@ -23,8 +23,9 @@ from src.core.services.fetch_discontinuity import (
     RevisionPosition,
     changes_spanning_fact,
     first_after,
-    first_after_for_source,
     issued_at,
+    load_source_fetch_changes,
+    place_changes,
     record_fetch_discontinuities,
 )
 
@@ -181,6 +182,20 @@ def test_a_change_no_revision_follows_labels_nothing():
     assert first_after([before, older], [_Change(_at(0))]) == {}
 
 
+def test_a_change_is_placed_at_its_next_revision_even_the_first():
+    (only,) = _positions(30)
+    change = _Change(_at(0))
+
+    assert place_changes([only], [change]) == ({only.source_revision_id: [change]}, [])
+
+
+def test_a_change_no_revision_follows_is_unfollowed():
+    (before,) = _positions(-60)
+    change = _Change(_at(0))
+
+    assert place_changes([before], [change]) == ({}, [change])
+
+
 # --- 3. First after (stored) ------------------------------------------------------
 
 
@@ -193,11 +208,12 @@ async def test_a_fetch_in_flight_across_the_change_is_not_first_after(session):
     after = await _revision(session, source, FP_C, issued=_at(30), captured=_at(30))
     change = await _change(session, source, _at(0))
 
-    changes, labels = await first_after_for_source(session, source.info_source_id)
+    loaded = await load_source_fetch_changes(session, source.info_source_id)
 
-    assert changes == [change]
-    assert labels == {after.source_revision_id: [change]}
-    assert in_flight.source_revision_id not in labels
+    assert loaded.changes == [change]
+    assert loaded.first_after == {after.source_revision_id: [change]}
+    assert loaded.following == {after.source_revision_id: [change]}
+    assert in_flight.source_revision_id not in loaded.first_after
 
 
 @pytest.mark.asyncio
@@ -207,9 +223,9 @@ async def test_without_commands_capture_time_places_the_revisions(session):
     after = await _revision(session, source, FP_B, issued=None, captured=_at(30))
     change = await _change(session, source, _at(0))
 
-    _, labels = await first_after_for_source(session, source.info_source_id)
+    loaded = await load_source_fetch_changes(session, source.info_source_id)
 
-    assert labels == {after.source_revision_id: [change]}
+    assert loaded.first_after == {after.source_revision_id: [change]}
 
 
 @pytest.mark.asyncio
@@ -217,7 +233,14 @@ async def test_a_source_never_changed_reads_no_revisions(session):
     source = await _source(session)
     await _revision(session, source, FP_A, issued=_at(-60), captured=_at(-60))
 
-    assert await first_after_for_source(session, source.info_source_id) == ([], {})
+    loaded = await load_source_fetch_changes(session, source.info_source_id)
+
+    assert (loaded.changes, loaded.following, loaded.unfollowed, loaded.first_after) == (
+        [],
+        {},
+        [],
+        {},
+    )
 
 
 @pytest.mark.asyncio
@@ -226,9 +249,10 @@ async def test_changes_come_newest_first(session):
     older = await _change(session, source, _at(0))
     newer = await _change(session, source, _at(10), before_value="browser", after_value="http")
 
-    changes, _ = await first_after_for_source(session, source.info_source_id)
+    loaded = await load_source_fetch_changes(session, source.info_source_id)
 
-    assert changes == [newer, older]
+    assert loaded.changes == [newer, older]
+    assert loaded.unfollowed == [older, newer]
 
 
 # --- 4. Spanning a change_detected fact ------------------------------------------------

@@ -65,6 +65,16 @@ class FetchDiscontinuityRow(Base):
     )
     """The API key that saved it; ``NULL`` for a dashboard save."""
 
+    @property
+    def summary(self) -> str:
+        """What moved, in one phrase: ``render http → browser``; the UA's ``None`` reads as
+        Watcher's default. The dashboard, revision detail and the notification NOTE share it."""
+        if self.field == "user_agent":
+            before = self.before_value or "Watcher's default"
+            after = self.after_value or "Watcher's default"
+            return f"user agent {before} → {after}"
+        return f"{self.field} {self.before_value} → {self.after_value}"
+
     __mapper_args__ = {"eager_defaults": True}
 
     __table_args__ = (

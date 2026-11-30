@@ -137,3 +137,17 @@ async def test_deleting_the_source_deletes_its_rows(session):
         )
     )
     assert left.scalar_one_or_none() is None
+
+
+@pytest.mark.parametrize(
+    ("field", "before", "after", "summary"),
+    [
+        ("render", "http", "browser", "render http → browser"),
+        ("render", "browser", "http", "render browser → http"),
+        ("user_agent", None, "Bot/1", "user agent Watcher's default → Bot/1"),
+        ("user_agent", "Bot/1", None, "user agent Bot/1 → Watcher's default"),
+    ],
+)
+def test_the_summary_names_what_moved(field, before, after, summary):
+    row = FetchDiscontinuityRow(field=field, before_value=before, after_value=after)
+    assert row.summary == summary
