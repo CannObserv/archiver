@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from co_core.pure.models.changes import ChangeDetectedEvent
 from pydantic import ValidationError
 from sqlalchemy import exists, select
 from sqlalchemy.dialects.postgresql import insert
@@ -37,12 +38,13 @@ from ulid import ULID
 
 from src.core.logging import get_logger
 from src.core.models import NotificationDispatch, NotificationSubscription
-from src.core.notifications.content import WatchEvent, compose, resolve_options
+from src.core.notifications.content import WatchEvent, compose, fetch_change_note, resolve_options
 from src.core.notifications.content_config import ContentOptions
 from src.core.notifications.cutover import mode_for
 from src.core.notifications.diff import ChangeDiff, diff_requested
 from src.core.notifications.diff_loader import load_change_diff
 from src.core.notifications.item_facts import load_item_facts
+from src.core.services.fetch_discontinuity import changes_spanning_fact
 from src.core.services.notification_subscriptions import subscriptions_for
 
 if TYPE_CHECKING:
@@ -144,6 +146,13 @@ async def record_fact(
         item = await load_item_facts(session, item_id)
         if item is None:
             raise UnknownInfoItemError(event.info_item_id)
+        # Labelled, never held (archiver#567 D3): the first change since this
+        # source's fetch settings changed may be ours, not the page's.
+        note = (
+            fetch_change_note(await changes_spanning_fact(session, event))
+            if isinstance(event, ChangeDetectedEvent)
+            else ""
+        )
         matches = [
             SubscriptionMatch(sub.id, sub.remote_channel_id, options_for(sub, event.event_type))
             for sub in await subscriptions_for(session, item_id, event.event_type)
@@ -159,7 +168,7 @@ async def record_fact(
             idempotency_key=idempotency_key(
                 event.event_type, match.subscription_id, event.event_id
             ),
-            **await compose_row(event, item, match, diff=diff),
+            **await compose_row(event, item, match, diff=diff, fetch_change_note=note),
         )
         for match in matches
     ]
@@ -200,6 +209,7 @@ async def compose_row(
     *,
     diff: ChangeDiff | None,
     previously_notified_at: datetime | None = None,
+    fetch_change_note: str = "",
 ) -> dict[str, str]:
     """``compose`` off the loop (D7): a saved template renders on every fact."""
     composed = await asyncio.to_thread(
@@ -210,6 +220,7 @@ async def compose_row(
         diff=diff,
         previously_notified_at=previously_notified_at,
         subscription_id=str(match.subscription_id),
+        fetch_change_note=fetch_change_note,
     )
     return {"title": composed.title, "body": composed.body}
 

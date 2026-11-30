@@ -34,6 +34,7 @@ from src.core.notifications.content import (
     build_template_context,
     build_title,
     compose,
+    fetch_change_note,
     render_template,
     render_template_strict,
     resolve_options,
@@ -266,6 +267,60 @@ class TestExtractionChangedLabel:
 
     def test_the_note_names_the_cause(self):
         assert "source spec changed" in SPEC_CHANGED_NOTE
+
+
+class _Change:
+    def __init__(self, summary: str, changed_at: datetime) -> None:
+        self.summary = summary
+        self.changed_at = changed_at
+
+
+class TestFetchChangeLabel:
+    """archiver#567 D3: a change spanning a fetch change says so, always, like the spec NOTE."""
+
+    NOTE = fetch_change_note(
+        [_Change("render http → browser", datetime(2026, 12, 8, 10, tzinfo=UTC))]
+    )
+
+    def test_the_note_names_each_change_and_says_may(self):
+        note = fetch_change_note(
+            [
+                _Change("render http → browser", datetime(2026, 12, 8, 10, tzinfo=UTC)),
+                _Change("render browser → http", datetime(2026, 12, 8, 11, tzinfo=UTC)),
+            ]
+        )
+        assert note == (
+            "NOTE: the first change since this source's fetch settings changed "
+            "(render http → browser, 2026-12-08T10:00:00Z; "
+            "render browser → http, 2026-12-08T11:00:00Z) "
+            "— the difference may come from that change, not the page"
+        )
+
+    def test_no_change_is_no_note(self):
+        assert fetch_change_note([]) == ""
+
+    def test_the_default_body_carries_the_note(self):
+        body = build_body(make_event(), ITEM, ContentOptions(), fetch_change_note=self.NOTE)
+        assert f"- {self.NOTE}" in body.split("\n")
+
+    def test_without_a_note_the_body_is_unchanged(self):
+        assert build_body(make_event(), ITEM, ContentOptions()) == build_body(
+            make_event(), ITEM, ContentOptions(), fetch_change_note=""
+        )
+        assert "fetch settings" not in build_body(make_event(), ITEM, ContentOptions())
+
+    def test_a_custom_template_reads_it_as_a_variable(self):
+        options = ContentOptions(body_template="{{ fetch_change_note }}")
+        assert build_body(make_event(), ITEM, options, fetch_change_note=self.NOTE) == self.NOTE
+
+    def test_compose_threads_it_to_the_body(self):
+        composed = compose(make_event(), ITEM, ContentOptions(), fetch_change_note=self.NOTE)
+        assert self.NOTE in composed.body
+
+    def test_a_failing_custom_template_falls_back_with_the_note(self):
+        options = ContentOptions(body_template="{{ 1 / 0 }}")
+        composed = compose(make_event(), ITEM, options, fetch_change_note=self.NOTE)
+        assert self.NOTE in composed.body
 
 
 class TestMarkdownListContract:

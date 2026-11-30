@@ -84,6 +84,12 @@ TEMPLATE_VARIABLES: list[TemplateVariable] = [
         "change_detected",
     ),
     TemplateVariable(
+        "fetch_change_note",
+        "str",
+        "A NOTE when this change spans a change to how the source is fetched; otherwise empty",
+        "change_detected",
+    ),
+    TemplateVariable(
         "reason", "str", "Why the check failed (Watcher's health reason)", "watch_error"
     ),
     TemplateVariable(

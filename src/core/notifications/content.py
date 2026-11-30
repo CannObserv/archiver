@@ -24,10 +24,10 @@ The composed text reaches Notifier only as variables, never as its template
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from co_core.pure.models.changes import (
     ChangeDetectedEvent,
@@ -129,6 +129,32 @@ SPEC_CHANGED_NOTE = (
 )
 
 
+class FetchChange(Protocol):
+    """A recorded fetch change as the note reads it (``FetchDiscontinuityRow``, archiver#567)."""
+
+    @property
+    def summary(self) -> str: ...
+
+    @property
+    def changed_at(self) -> datetime: ...
+
+
+def fetch_change_note(changes: Sequence[FetchChange]) -> str:
+    """The NOTE for a change that spans fetch changes (archiver#567 D3); ``""`` for none.
+
+    Like :data:`SPEC_CHANGED_NOTE`, it qualifies the change itself, so it is not a
+    toggle. "may": a fetch change moves the raw bytes, the extracted text only
+    sometimes.
+    """
+    if not changes:
+        return ""
+    spans = "; ".join(f"{c.summary}, {format_utc_iso(c.changed_at)}" for c in changes)
+    return (
+        f"NOTE: the first change since this source's fetch settings changed ({spans}) "
+        "— the difference may come from that change, not the page"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ItemFacts:
     """What the composer knows about the item, beyond the event.
@@ -213,6 +239,7 @@ def build_template_context(
     diff: ChangeDiff | None = None,
     diff_snippet_cap: int = _DEFAULT_DIFF_SNIPPET_CAP,
     previously_notified_at: datetime | None = None,
+    fetch_change_note: str = "",
 ) -> dict[str, Any]:
     """Every variable a template sees, field by field (D1). ``TEMPLATE_VARIABLES`` lists them.
 
@@ -223,6 +250,7 @@ def build_template_context(
     ``diff_snippet`` and ``diff_full`` are empty without a ``diff``, and read
     ``(diff unavailable: <reason>)`` when one was tried and could not be made.
     ``previously_notified_at`` marks a ``watch_error`` as a reminder (#369).
+    ``fetch_change_note`` is a change's :func:`fetch_change_note` (archiver#567).
     """
     base = public_base_url() or ""
     is_change = isinstance(event, ChangeDetectedEvent)
@@ -254,6 +282,7 @@ def build_template_context(
             "current_fingerprint": event.current_fingerprint,
             "extraction_changed": event.extraction_changed or "",
             "previous_changed_at": _iso_or_empty(event.previous_changed_at),
+            "fetch_change_note": fetch_change_note,
         }
     elif isinstance(event, WatchErrorEvent):
         ctx |= {
@@ -288,6 +317,7 @@ def build_body(
     strict: bool = False,
     diff: ChangeDiff | None = None,
     previously_notified_at: datetime | None = None,
+    fetch_change_note: str = "",
 ) -> str:
     """The body, by one of three paths. Raises on a failing custom template.
 
@@ -308,10 +338,16 @@ def build_body(
             diff=diff,
             diff_snippet_cap=options.diff_snippet_lines,
             previously_notified_at=previously_notified_at,
+            fetch_change_note=fetch_change_note,
         )
         return render(options.body_template, ctx)
     return _default_body(
-        event, item, options, diff=diff, previously_notified_at=previously_notified_at
+        event,
+        item,
+        options,
+        diff=diff,
+        previously_notified_at=previously_notified_at,
+        fetch_change_note=fetch_change_note,
     )
 
 
@@ -323,6 +359,7 @@ def compose(
     diff: ChangeDiff | None = None,
     previously_notified_at: datetime | None = None,
     subscription_id: str | None = None,
+    fetch_change_note: str = "",
 ) -> Composed:
     """The send path (D2): a custom template that fails renders the event's default.
 
@@ -340,12 +377,22 @@ def compose(
         )
     try:
         body = build_body(
-            event, item, options, diff=diff, previously_notified_at=previously_notified_at
+            event,
+            item,
+            options,
+            diff=diff,
+            previously_notified_at=previously_notified_at,
+            fetch_change_note=fetch_change_note,
         )
     except Exception as e:
         _warn_fallback("body", e, event, subscription_id)
         body = _default_body(
-            event, item, options, diff=diff, previously_notified_at=previously_notified_at
+            event,
+            item,
+            options,
+            diff=diff,
+            previously_notified_at=previously_notified_at,
+            fetch_change_note=fetch_change_note,
         )
     return Composed(title=title, body=body)
 
@@ -373,15 +420,23 @@ def _default_body(
     *,
     diff: ChangeDiff | None,
     previously_notified_at: datetime | None,
+    fetch_change_note: str = "",
 ) -> str:
     if isinstance(event, ChangeDetectedEvent):
-        return _build_change_detected_body(event, item, options, diff=diff)
+        return _build_change_detected_body(
+            event, item, options, diff=diff, fetch_change_note=fetch_change_note
+        )
     ctx = build_template_context(event, item, previously_notified_at=previously_notified_at)
     return render_template(DEFAULT_BODY_TEMPLATES[event.event_type], ctx)
 
 
 def _build_change_detected_body(
-    event: ChangeDetectedEvent, item: ItemFacts, options: ContentOptions, *, diff: ChangeDiff | None
+    event: ChangeDetectedEvent,
+    item: ItemFacts,
+    options: ContentOptions,
+    *,
+    diff: ChangeDiff | None,
+    fetch_change_note: str = "",
 ) -> str:
     """The change body: a Markdown bullet list, then the diff as a fenced block.
 
@@ -393,7 +448,8 @@ def _build_change_detected_body(
       NOTE?, DESCRIPTION?, TAGS?, DIFF?
 
     ITEM needs a configured origin. NOTE is ``extraction_changed == "spec"``,
-    not a toggle: it qualifies the change itself. DIFF is the one-line
+    then ``fetch_change_note`` (archiver#567), neither a toggle: each qualifies
+    the change itself. DIFF is the one-line
     "unavailable (<reason>)" when a requested diff could not be made.
     """
     ctx = build_template_context(event, item)
@@ -415,6 +471,8 @@ def _build_change_detected_body(
 
     if event.extraction_changed == "spec":
         items.append(SPEC_CHANGED_NOTE)
+    if fetch_change_note:
+        items.append(fetch_change_note)
     if options.include_description and item.description:
         items.append(f"DESCRIPTION: {item.description}")
     if options.include_tags and item.tags:
