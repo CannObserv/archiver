@@ -322,7 +322,7 @@ keeps passing.
   included, stays on httpx.
 - **Outage tests raise httpx2's exceptions**, which is what the real transport raises.
 - **respx can't see httpx2.** The autouse `httpx2_wire` fixture (`tests/conftest.py`,
-  `tests/httpx2_wire.py`) patches httpx2's one socket-opening transport for each test. A request
+  `tests/httpx2_wire.py`) patches httpx2's two socket-opening transports, async and sync, for each test. A request
   reaches only the routes the test planted, and any other fails the test. Plant routes on it for
   Notifier, whose client takes no transport. Power Map's tests inject an `httpx2.MockTransport`.
   An assert that a lifespan "calls nothing" checks `httpx2_wire.calls` as well as

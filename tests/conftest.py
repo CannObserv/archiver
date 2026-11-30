@@ -246,7 +246,11 @@ def httpx2_wire(monkeypatch) -> Httpx2Wire:
     async def send(transport: httpx2.AsyncHTTPTransport, request: httpx2.Request):
         return await wire.send(request)
 
+    def send_sync(transport: httpx2.HTTPTransport, request: httpx2.Request):
+        return wire.send_sync(request)
+
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", send_sync)
     return wire
 
 

@@ -48,3 +48,17 @@ async def test_a_mock_transport_bypasses_the_wire(httpx2_wire) -> None:
     async with httpx2.AsyncClient(transport=transport) as client:
         assert (await client.get("https://pm.test/x")).status_code == 200
     assert httpx2_wire.calls == []
+
+
+def test_a_sync_request_is_refused_too(httpx2_wire) -> None:
+    """The generated Power Map SDK has sync calls too: they never leave either."""
+    with httpx2.Client() as client:
+        with pytest.raises(AssertionError, match="unrouted httpx2 request: GET https://pm.test/s"):
+            client.get("https://pm.test/s")
+    assert [str(r.url) for r in httpx2_wire.calls] == ["https://pm.test/s"]
+
+
+def test_a_sync_route_answers(httpx2_wire) -> None:
+    httpx2_wire.route("GET", "https://pm.test/s", httpx2.Response(204))
+    with httpx2.Client() as client:
+        assert client.get("https://pm.test/s").status_code == 204

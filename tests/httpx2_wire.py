@@ -7,12 +7,13 @@ calls were made. ``httpx2.alias_httpx()`` would fix respx by running the whole
 process on httpx2, but production runs co-core-aio, ``archiver-client`` and
 Archiver's own clients on httpx, so the suite would test a different stack.
 
-Instead, :func:`tests.conftest.httpx2_wire` (autouse) patches
-``httpx2.AsyncHTTPTransport.handle_async_request`` for each test: the one class
-that opens a socket. A request reaches only the routes the test planted, and any
-other fails the test with ``AssertionError``, which no adapter catches. An
-``httpx2.MockTransport`` (Power Map's tests inject one) is a different class, so
-it's unaffected. httpx, and so respx, are never touched.
+Instead, :func:`tests.conftest.httpx2_wire` (autouse) patches the two classes
+that open a socket, ``httpx2.AsyncHTTPTransport.handle_async_request`` and
+``httpx2.HTTPTransport.handle_request``, for each test. A request reaches only
+the routes the test planted, and any other fails the test with
+``AssertionError``, which no adapter catches. An ``httpx2.MockTransport`` (Power
+Map's tests inject one) is neither class, so it's unaffected. httpx, and so
+respx, are never touched.
 """
 
 from __future__ import annotations
@@ -53,7 +54,13 @@ class Httpx2Wire:
         return planted
 
     async def send(self, request: httpx2.Request) -> httpx2.Response:
+        """The async transport's stand-in."""
         await request.aread()
+        return self.send_sync(request)
+
+    def send_sync(self, request: httpx2.Request) -> httpx2.Response:
+        """The sync transport's stand-in; the async one ends here once the body is read."""
+        request.read()
         self.calls.append(request)
         for planted in self.routes:
             if planted.method == request.method and planted.url == request.url:
