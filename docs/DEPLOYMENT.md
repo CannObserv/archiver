@@ -264,8 +264,9 @@ re-sync through the wrapper, or the next `uv run` gets a 401.
 
 ## TLS trust (archiver#418)
 
-httpx and requests verify against **certifi in the release's venv**, not `/etc/ssl`, so
-an OS CA fix reaches none of the units; a deploy does. certifi is transitive: a `[tool.uv]
+httpx and requests verify against **certifi in the release's venv**, so an OS CA fix
+reaches them only by a deploy. **httpx2** (the Power Map SDK, #519) reads `/etc/ssl`, which apt
+patches. certifi is transitive: a `[tool.uv]
 constraint-dependencies` floor holds it, the co-pypi mint's locked env included.
 `tests/test_certifi_floor.py` checks the constraint, any `--no-project --with` env, every tracked `uv.lock` (the SDK's too, #420) and the installed version. For the
 next distrust: raise the floor in each place and `FLOOR`, `uv lock --upgrade-package certifi`
@@ -295,19 +296,19 @@ re-lock. By hand: any checkout, no token.
 
 ## Power Map SDK (git tag)
 
-`power-map-client` (archiver#304) is **not** a co-pypi package: it resolves as a uv git
-source, `https://github.com/CannObserv/power-map.git`, `subdirectory = "clients/python"`, pinned
-to a release tag (`[tool.uv.sources]` in `pyproject.toml`). The repo is public, so no credential;
-`uv.lock` pins the tag's commit. **The CI and deploy hosts need outbound github.com** for
-`uv sync`. Client and server share one version; live Power Map reports it as `build` on `/health`.
-Only `src/core/power_map/client.py` imports it (a guard test enforces that).
+`power-map-client` (archiver#304) is **not** a co-pypi package: a uv git source on the public
+`CannObserv/power-map` repo, `clients/python`, pinned to a release tag (`[tool.uv.sources]`);
+`uv.lock` pins its commit. **CI and the deploy host need outbound github.com.** Client and server
+share one version; live Power Map reports it as `build` on `/health`. Only
+`src/core/power_map/client.py` imports it, guarded.
 
-Upgrade: bump `tag` to the new release, read that release's diff of `clients/python/openapi.json`
-in Power Map for changed status codes or fields the adapter maps, `uv sync`, run the adapter tests
-(`tests/core/power_map/`).
+Upgrade: bump `tag`, read the `clients/python/openapi.json` diff for statuses or fields the
+adapter maps, `uv lock --upgrade-package power-map-client`, run `tests/core/power_map/`. **Never
+lead `build`:** a newly required field (v0.81, v0.84) makes an older server's every org unreadable.
 
-`notifier-client` (archiver#368) resolves the same way from `CannObserv/notifier`, tag `v0.3.2`.
-Only `src/core/notifier/client.py` imports it; upgrade the same way, against `tests/core/notifier/`.
+`notifier-client` (archiver#368): the same, from `CannObserv/notifier`, tag `v0.4.0`. Only
+`src/core/notifier/client.py` imports it; tests: `tests/core/notifier/`. Both SDKs run on
+**httpx2** (#519, #520): [CONVENTIONS.md](CONVENTIONS.md) § httpx2.
 
 ## Environment variables
 
