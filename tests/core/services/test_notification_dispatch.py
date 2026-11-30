@@ -11,7 +11,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import delete, select
 
-from src.core.models import NotificationDispatch, NotificationSubscription
+from src.core.models import (
+    FetchDiscontinuityRow,
+    InfoItemSource,
+    NotificationDispatch,
+    NotificationSubscription,
+)
 from src.core.notifications.diff_loader import TextReader
 from src.core.services.notification_dispatch import (
     InvalidFactError,
@@ -270,3 +275,93 @@ async def test_an_invalid_stored_config_falls_back_without_stalling_the_fact(
     [record] = [r for r in caplog.records if "stored content options" in r.getMessage()]
     assert record.subscription_id == str(bad.id)
     assert "include_diff_snipet" not in caplog.text
+
+
+async def _source_of(session_factory, item):
+    async with session_factory() as session:
+        return await session.scalar(
+            select(InfoItemSource.info_source_id).where(
+                InfoItemSource.info_item_id == item.info_item_id
+            )
+        )
+
+
+async def _fetch_change(session_factory, source_id, at):
+    async with session_factory() as session:
+        session.add(
+            FetchDiscontinuityRow(
+                info_source_id=source_id,
+                field="render",
+                before_value="http",
+                after_value="browser",
+                surface="backfill",
+                changed_at=at,
+            )
+        )
+        await session.commit()
+
+
+async def test_a_change_spanning_a_fetch_change_carries_the_note(session_factory):
+    """archiver#567 D3: labelled, never held."""
+    item = await seed_item(session_factory)
+    await seed_subscription(session_factory)
+    source_id = await _source_of(session_factory, item)
+    await _fetch_change(session_factory, source_id, T - timedelta(minutes=30))
+    event = _change(
+        item,
+        info_source_id=str(source_id),
+        occurred_at=T,
+        previous_changed_at=T - timedelta(days=1),
+    )
+
+    inserted = await record_fact(
+        session_factory, event, text_reader=_reader(FakeStorage(OLD, NEW)), cutover=None
+    )
+
+    assert inserted == 1
+    (row,) = await _rows(session_factory)
+    assert (
+        "- NOTE: the first change since this source's fetch settings changed "
+        "(render http → browser, 2026-04-14T11:30:00Z)"
+    ) in row.body
+
+
+async def test_a_change_after_the_first_since_carries_no_note(session_factory):
+    item = await seed_item(session_factory)
+    await seed_subscription(session_factory)
+    source_id = await _source_of(session_factory, item)
+    await _fetch_change(session_factory, source_id, T - timedelta(minutes=30))
+    event = _change(
+        item,
+        info_source_id=str(source_id),
+        occurred_at=T,
+        previous_changed_at=T - timedelta(minutes=10),
+    )
+
+    await record_fact(
+        session_factory, event, text_reader=_reader(FakeStorage(OLD, NEW)), cutover=None
+    )
+
+    (row,) = await _rows(session_factory)
+    assert "fetch settings" not in row.body
+
+
+async def test_with_no_subscription_the_fetch_change_lookup_is_skipped(
+    session_factory, monkeypatch
+):
+    """CR 2: the NOTE's lookup runs only for a fact some subscription will record."""
+    item = await seed_item(session_factory)
+    calls = []
+
+    async def _spy(session, event):
+        calls.append(event.event_id)
+        return []
+
+    monkeypatch.setattr("src.core.services.notification_dispatch.changes_spanning_fact", _spy)
+
+    inserted = await record_fact(
+        session_factory, _change(item), text_reader=_reader(FakeStorage(OLD, NEW)), cutover=None
+    )
+
+    assert inserted == 0
+    assert calls == []

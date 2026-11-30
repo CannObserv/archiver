@@ -103,3 +103,47 @@ class InfoSourceOut(BaseModel):
     )
     # A plain str on output: the wire-vocabulary rule, consumers tolerate a new mode.
     render: str = Field(default="http", description=_RENDER_DOC)
+
+
+class FetchDiscontinuityOut(BaseModel):
+    """One acknowledged change to how a source is fetched (archiver#567).
+
+    A render flip or a user-agent change moves the bytes stored for the same URL,
+    so the first revision after it may differ because of the change, not the page.
+    """
+
+    fetch_discontinuity_id: str = Field(description="ULID of this record.")
+    info_source_id: str = Field(description="ULID of the InfoSource whose fetch changed.")
+    field: str = Field(
+        description=(
+            "What moved: render (the render mode) or user_agent (the resolved user-agent, "
+            "archiver#376). An open string: a caller tolerates a value it doesn't know."
+        )
+    )
+    before_value: str | None = Field(
+        description="The value before. For user_agent, null is Watcher's default."
+    )
+    after_value: str | None = Field(
+        description="The value after. For user_agent, null is Watcher's default."
+    )
+    domain_name: str | None = Field(
+        description="The host whose Domain save moved this source; null for a source save."
+    )
+    changed_at: datetime = Field(
+        description=(
+            "When the change was saved (UTC): the save transaction's start. A fetch "
+            "issued before it used the old settings."
+        )
+    )
+    surface: str = Field(
+        description=(
+            "How it was saved: api, dashboard, or backfill (a row written by hand from the "
+            "log). An open string: a caller tolerates a value it doesn't know."
+        )
+    )
+    changed_by: str | None = Field(
+        description="ULID of the app user who saved it (a key's owner on the API); null if unknown."
+    )
+    changed_by_key: str | None = Field(
+        description="ULID of the API key that saved it; null for a dashboard save."
+    )

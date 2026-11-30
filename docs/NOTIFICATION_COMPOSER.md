@@ -60,6 +60,13 @@ recipients filter on it, and #369 compares titles. Renaming it is an operator de
   - `TIMESTAMP`;
   - `ITEM`, with an origin;
   - the `NOTE` when `extraction_changed == "spec"`;
+  - the fetch-change `NOTE` when the change spans a change to how the source is fetched
+    (archiver#567 D3): *the first change since this source's fetch settings changed
+    (render http → browser, <UTC>) — the difference may come from that change, not the page*.
+    Not a toggle, and nothing is held. `record_fact` computes it once per fact
+    (`changes_spanning_fact`: a change after `previous_changed_at`, else after the previous
+    fingerprint's revision, and at or before `occurred_at`; no lower bound, no note) and passes
+    it to the composer as `fetch_change_note`, also a template variable;
   - `DESCRIPTION` and `TAGS`, if toggled;
   - `DIFF: unavailable (<reason>)`, when a diff was asked for and couldn't be made.
 

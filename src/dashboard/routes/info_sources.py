@@ -1,6 +1,7 @@
 """Dashboard — Information Sources (list, detail, create, edit specs)."""
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,7 +17,10 @@ from src.core import capture_reader
 from src.core.capture_reader import IMAGE_MEDIA_TYPE, CaptureUnavailable, image_uri, read_capture
 from src.core.logging import get_logger
 from src.core.models import (
+    ApiKey,
+    AppUser,
     CaptureCommand,
+    FetchDiscontinuityRow,
     InfoItem,
     InfoItemSource,
     InfoSource,
@@ -31,6 +35,11 @@ from src.core.services.capture import (
     latest_capture,
     request_capture,
     set_capture_policy,
+)
+from src.core.services.fetch_discontinuity import (
+    Actor,
+    changes_for_source,
+    load_source_fetch_changes,
 )
 from src.core.services.registry_announcement import announce_for_info_source
 from src.core.services.render_mode import (
@@ -157,12 +166,20 @@ async def _detail_context(
     )
     siblings_has_more = len(sibling_rows) > _SIBLING_DISPLAY_LIMIT
     sibling_rows = sibling_rows[:_SIBLING_DISPLAY_LIMIT]
+    # Revision History's dividers (archiver#567 D7): each change sits below its
+    # next revision by fetch issue time, so a fetch in flight across it stays on
+    # the old side; one no revision follows yet sits at the top. Newest first.
+    fetch_changes = await load_source_fetch_changes(session, src.info_source_id)
     return {
         "user": user,
         "src": src,
         "bindings": binding_rows,
         "items_by_id": items_by_id,
         "revisions": revision_rows,
+        "fetch_dividers": {
+            rev_id: changes[::-1] for rev_id, changes in fetch_changes.following.items()
+        },
+        "fetch_unfollowed": fetch_changes.unfollowed[::-1],
         "siblings": sibling_rows,
         "siblings_has_more": siblings_has_more,
         "specs_json": json.dumps(src.source_specs, indent=2),
@@ -231,6 +248,64 @@ async def _capture_policy_context(
     }
 
 
+@dataclass(frozen=True)
+class FetchChangeView:
+    """One recorded fetch change as the dashboard shows it (archiver#567 D7)."""
+
+    changed_at: datetime
+    summary: str
+    who: str
+
+
+def _who(row: FetchDiscontinuityRow, emails: dict, keys: dict) -> str:
+    """How the change was saved, and by whom: the operator's email, or the key's label."""
+    if row.surface == "api":
+        key = keys.get(row.changed_by_key)
+        who = (
+            f"via API key “{key.label}” ({key.key_prefix}…)"
+            if key is not None
+            else "via an API key since deleted"
+        )
+    elif row.surface == "dashboard":
+        email = emails.get(row.changed_by)
+        who = (
+            f"by {email} in the dashboard"
+            if email is not None
+            else "in the dashboard, by a user since deleted"
+        )
+    else:
+        who = "recorded by hand"
+    if row.domain_name:
+        who += f", through the {row.domain_name} Domain"
+    return who
+
+
+async def fetch_change_views(
+    session: AsyncSession, rows: list[FetchDiscontinuityRow]
+) -> list[FetchChangeView]:
+    """``rows`` with who saved each: two reads at most, for the users and the keys named."""
+    user_ids = {r.changed_by for r in rows if r.changed_by is not None}
+    key_ids = {r.changed_by_key for r in rows if r.changed_by_key is not None}
+    emails: dict = {}
+    keys: dict = {}
+    if user_ids:
+        found = await session.execute(
+            select(AppUser.id, AppUser.email).where(AppUser.id.in_(user_ids))
+        )
+        emails = dict(found.tuples().all())
+    if key_ids:
+        keys = {
+            k.id: k
+            for k in (await session.execute(select(ApiKey).where(ApiKey.id.in_(key_ids))))
+            .scalars()
+            .all()
+        }
+    return [
+        FetchChangeView(changed_at=r.changed_at, summary=r.summary, who=_who(r, emails, keys))
+        for r in rows
+    ]
+
+
 async def _render_context(
     src: InfoSource,
     session: AsyncSession,
@@ -243,9 +318,17 @@ async def _render_context(
     The card's one builder, spread by the detail page, the specs editor's 422
     fallback, and the card's own GET and POST. ``render_change`` is a change the
     operator hasn't acknowledged: the card shows the warning and its Confirm.
-    ``session`` is unused: every registered builder takes one (test_partial_contracts).
+    ``fetch_changes`` is the source's recorded changes, newest first (archiver#567),
+    so a confirmed save's swap lists its own.
     """
-    return {"src": src, "render_change": render_change, "render_error": render_error}
+    return {
+        "src": src,
+        "render_change": render_change,
+        "render_error": render_error,
+        "fetch_changes": await fetch_change_views(
+            session, await changes_for_source(session, src.info_source_id)
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -536,7 +619,11 @@ async def save_render(
         return await _card(422, render_error=_RENDER_UNKNOWN)
     try:
         result = await set_render(
-            session, src.info_source_id, render, acknowledge_discontinuity=acknowledge == "1"
+            session,
+            src.info_source_id,
+            render,
+            acknowledge_discontinuity=acknowledge == "1",
+            actor=Actor.dashboard(user.id),
         )
     except RenderDiscontinuity as e:
         return await _card(409, render_change=e.change)

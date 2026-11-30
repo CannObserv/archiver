@@ -20,6 +20,20 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.53.0 (2026-11-30)
+
+[both] **An acknowledged change to how a source is fetched is recorded durably, and readers say when a comparison spans one** (archiver#567). One migration (`7d2e4c19a567`). **SDK 5.21.0**: `list_fetch_discontinuities`.
+
+- **New table:** `fetch_discontinuities`, one row per source a save moves: `field` (`render`, or `user_agent` once archiver#376 is built), `before_value` → `after_value`, `domain_name` (a Domain save), `changed_at` (the save transaction's start), `surface` (`api`, `dashboard`, `backfill`), and `changed_by` / `changed_by_key` as ids.
+  - Empty on creation: no render flip was ever made. Expand-only: the previous release's ORM never names it.
+  - Cascades with its source; a deleted user or key leaves the row with a null actor. The read role reads it whole (ids, no email).
+- **`PATCH /info-sources/{id}/render` records each acknowledged change** against the calling key and its owner, in the save's transaction. Its 409, its 200 and the `fetch render mode changed` WARNING are unchanged; the WARNING gains `fetch_discontinuity_id`, `surface` and `changed_by`.
+- **New route:** `GET /info-sources/{id}/fetch-discontinuities` (`read`), a standard page, newest first; 404 for an unknown source. 60 operations now, 18 `read`.
+- `[sdk]` **`list_fetch_discontinuities(info_source_id, limit=None, offset=None)`** returns `PageFetchDiscontinuityOut`. Tag `sdk-v5.21.0` after merge (archiver#409).
+- **Also in this release, outside the contract paths:**
+  - The Fetch Mode card lists the source's changes with who saved each; Revision History draws a divider below each change's next revision by fetch issue time; revision detail says when a revision is the first fetched after a change, and that its difference *may* come from it.
+  - A `change_detected` notification that spans a change carries a NOTE line, always on and never held, and templates get `fetch_change_note`.
+
 ## v4.52.0 (2026-11-29)
 
 [service] **Every API key holds a scope, `read` < `create` < `admin`, and every `/api/v1` route declares the one it needs** (archiver#381). One migration (`0c6b3f1e9a27`). SDK unchanged (5.20.0).

@@ -10,10 +10,11 @@ from src.api.schemas.info_item import (
     InfoItemRepSpecOut,
     InfoItemSourceOut,
 )
-from src.api.schemas.info_source import InfoSourceOut
+from src.api.schemas.info_source import FetchDiscontinuityOut, InfoSourceOut
 from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.source_revision import SourceRevisionOut
 from src.core.models import (
+    FetchDiscontinuityRow,
     InfoItem,
     InfoItemRepSpec,
     InfoItemSource,
@@ -57,6 +58,26 @@ def info_source_to_out(src: InfoSource) -> InfoSourceOut:
         created_at=src.created_at,
         capture_policy=src.capture_policy,
         render=src.render,
+    )
+
+
+def fetch_discontinuity_to_out(row: FetchDiscontinuityRow) -> FetchDiscontinuityOut:
+    """Serialise a fetch_discontinuities row (archiver#567): ids as strings, never an email."""
+
+    def _id(value) -> str | None:
+        return None if value is None else str(value)
+
+    return FetchDiscontinuityOut(
+        fetch_discontinuity_id=str(row.fetch_discontinuity_id),
+        info_source_id=str(row.info_source_id),
+        field=row.field,
+        before_value=row.before_value,
+        after_value=row.after_value,
+        domain_name=row.domain_name,
+        changed_at=row.changed_at,
+        surface=row.surface,
+        changed_by=_id(row.changed_by),
+        changed_by_key=_id(row.changed_by_key),
     )
 
 

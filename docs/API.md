@@ -75,6 +75,7 @@ which calls the same core functions without these routes.
 | Update InfoSource specs | `PATCH /info-sources/{id}/source-specs` | `update_info_source_specs(info_source_id, source_specs)` |
 | Set or clear an InfoSource's capture policy | `PATCH /info-sources/{id}/capture-policy` | `set_capture_policy(info_source_id, policy)` (SDK 5.18.0, archiver#380) |
 | Set an InfoSource's fetch render mode | `PATCH /info-sources/{id}/render` | `set_render(info_source_id, render, acknowledge_discontinuity=False)` (SDK 5.20.0, archiver#379) |
+| List an InfoSource's fetch discontinuities, newest first | `GET /info-sources/{id}/fetch-discontinuities?limit=&offset=` | `list_fetch_discontinuities(info_source_id, limit=None, offset=None)` (SDK 5.21.0, archiver#567) |
 | Get an InfoSource | `GET /info-sources/{id}` | `get_info_source(id)` |
 | List InfoSources (filter by URL or domain, paginated) | `GET /info-sources?url=…&domain_name=…&limit=&offset=` | `list_info_sources(url=None, domain_name=None, limit=None, offset=None)` |
 | Author a RepSpec | `POST /rep-specs` | `create_rep_spec(provider, name, document)` |

@@ -888,6 +888,80 @@ async def test_set_render_sends_the_mode_and_the_acknowledgement(client):
     assert out.render == "browser"
 
 
+_FD_URL = f"{BASE_URL}/api/v1/info-sources/01HZZ00000000000000000000F/fetch-discontinuities"
+
+
+@pytest.mark.asyncio
+async def test_list_fetch_discontinuities_returns_the_page(client):
+    """archiver#567: a source's acknowledged fetch changes, newest first."""
+    row = {
+        "fetch_discontinuity_id": "01J00000000000000000000001",
+        "info_source_id": "01HZZ00000000000000000000F",
+        "field": "render",
+        "before_value": "http",
+        "after_value": "browser",
+        "domain_name": None,
+        "changed_at": "2026-12-01T12:00:00Z",
+        "surface": "api",
+        "changed_by": "01J00000000000000000000002",
+        "changed_by_key": "01J00000000000000000000003",
+    }
+    with respx.mock:
+        route = respx.get(_FD_URL).mock(
+            return_value=httpx.Response(
+                200, json={"items": [row], "has_more": False, "limit": 10, "offset": 5}
+            )
+        )
+        out = await client.list_fetch_discontinuities(
+            "01HZZ00000000000000000000F", limit=10, offset=5
+        )
+    assert route.calls.last.request.url.params.get("limit") == "10"
+    assert route.calls.last.request.url.params.get("offset") == "5"
+    (item,) = out.items
+    assert (item.field, item.before_value, item.after_value) == ("render", "http", "browser")
+    assert item.changed_by_key == "01J00000000000000000000003"
+
+
+@pytest.mark.asyncio
+async def test_list_fetch_discontinuities_decodes_a_value_it_does_not_know(client):
+    """CR 1: ``field`` and ``surface`` are open strings, so a vocabulary the server
+    grows later (a header beyond user-agent, a new surface) still decodes here."""
+    row = {
+        "fetch_discontinuity_id": "01J00000000000000000000001",
+        "info_source_id": "01HZZ00000000000000000000F",
+        "field": "accept",
+        "before_value": None,
+        "after_value": "text/html",
+        "domain_name": "example.com",
+        "changed_at": "2026-12-01T12:00:00Z",
+        "surface": "cli",
+        "changed_by": None,
+        "changed_by_key": None,
+    }
+    with respx.mock:
+        respx.get(_FD_URL).mock(
+            return_value=httpx.Response(
+                200, json={"items": [row], "has_more": False, "limit": 100, "offset": 0}
+            )
+        )
+        out = await client.list_fetch_discontinuities("01HZZ00000000000000000000F")
+    (item,) = out.items
+    assert (item.field, item.surface) == ("accept", "cli")
+
+
+@pytest.mark.asyncio
+async def test_list_fetch_discontinuities_sends_no_paging_by_default(client):
+    with respx.mock:
+        route = respx.get(_FD_URL).mock(
+            return_value=httpx.Response(
+                200, json={"items": [], "has_more": False, "limit": 100, "offset": 0}
+            )
+        )
+        out = await client.list_fetch_discontinuities("01HZZ00000000000000000000F")
+    assert dict(route.calls.last.request.url.params) == {}
+    assert out.items == []
+
+
 @pytest.mark.asyncio
 async def test_set_render_outside_the_two_modes_raises_before_sending(client):
     with respx.mock:

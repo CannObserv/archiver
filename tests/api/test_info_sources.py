@@ -12,9 +12,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 from ulid import ULID
 
-from src.core.models import InfoSource, SourceRevision
+from src.core.models import ApiKey, FetchDiscontinuityRow, InfoSource, SourceRevision
 
 HEADERS = {"X-API-Key": "test-secret-key"}
 
@@ -519,6 +520,28 @@ async def test_patch_render_change_with_acknowledgement_stores_it(client):
 
 
 @pytest.mark.asyncio
+async def test_patch_render_records_the_change_against_the_calling_key(client, session):
+    """archiver#567 D5: an API save records ``api``, the key and its owner."""
+    src_id = await _created(client, "https://example.com/render-actor")
+
+    resp = await _render(client, src_id, "browser", acknowledge_discontinuity=True)
+
+    assert resp.status_code == 200, resp.text
+    key = (
+        await session.execute(select(ApiKey).where(ApiKey.label == "Test key (seeded by conftest)"))
+    ).scalar_one()
+    (row,) = (
+        await session.execute(
+            select(FetchDiscontinuityRow).where(
+                FetchDiscontinuityRow.info_source_id == ULID.from_str(src_id)
+            )
+        )
+    ).scalars()
+    assert (row.surface, row.changed_by_key, row.changed_by) == ("api", key.id, key.user_id)
+    assert (row.before_value, row.after_value) == ("http", "browser")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bad", ["HTTP", "", None, "chrome"])
 async def test_patch_render_outside_the_vocabulary_is_a_422(client, bad):
     src_id = await _created(client, "https://example.com/render-422")
@@ -552,3 +575,119 @@ async def test_patch_render_requires_api_key(client):
     src_id = await _created(client, "https://example.com/render-key")
     resp = await client.patch(f"/api/v1/info-sources/{src_id}/render", json={"render": "http"})
     assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/info-sources/{id}/fetch-discontinuities (archiver#567 D7)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_source_never_changed_lists_no_discontinuities(client):
+    src_id = await _created(client, "https://example.com/fd-none")
+
+    resp = await client.get(f"/api/v1/info-sources/{src_id}/fetch-discontinuities", headers=HEADERS)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"items": [], "has_more": False, "limit": 100, "offset": 0}
+
+
+@pytest.mark.asyncio
+async def test_discontinuities_list_newest_first_with_ids_only(client, session):
+    src_id = await _created(client, "https://example.com/fd-list")
+    await _render(client, src_id, "browser", acknowledge_discontinuity=True)
+    later = datetime(2030, 1, 1, tzinfo=UTC)
+    session.add(
+        FetchDiscontinuityRow(
+            info_source_id=ULID.from_str(src_id),
+            field="render",
+            before_value="browser",
+            after_value="http",
+            surface="backfill",
+            changed_at=later,
+        )
+    )
+    await session.commit()
+    key = (
+        await session.execute(select(ApiKey).where(ApiKey.label == "Test key (seeded by conftest)"))
+    ).scalar_one()
+
+    resp = await client.get(f"/api/v1/info-sources/{src_id}/fetch-discontinuities", headers=HEADERS)
+
+    assert resp.status_code == 200, resp.text
+    newest, first = resp.json()["items"]
+    assert (newest["before_value"], newest["after_value"], newest["surface"]) == (
+        "browser",
+        "http",
+        "backfill",
+    )
+    assert newest["changed_at"].startswith("2030-01-01T00:00:00")
+    assert newest["changed_by"] is None and newest["changed_by_key"] is None
+    assert first["info_source_id"] == src_id
+    assert (first["field"], first["before_value"], first["after_value"]) == (
+        "render",
+        "http",
+        "browser",
+    )
+    assert (first["surface"], first["changed_by_key"], first["changed_by"]) == (
+        "api",
+        str(key.id),
+        str(key.user_id),
+    )
+    assert first["domain_name"] is None
+    assert set(first) == {
+        "fetch_discontinuity_id",
+        "info_source_id",
+        "field",
+        "before_value",
+        "after_value",
+        "domain_name",
+        "changed_at",
+        "surface",
+        "changed_by",
+        "changed_by_key",
+    }  # ids, never an email (archiver#348)
+
+
+@pytest.mark.asyncio
+async def test_discontinuities_paginate(client, session):
+    src_id = await _created(client, "https://example.com/fd-page")
+    for i in range(3):
+        session.add(
+            FetchDiscontinuityRow(
+                info_source_id=ULID.from_str(src_id),
+                field="user_agent",
+                before_value=None if i % 2 == 0 else "Bot/1",
+                after_value="Bot/1" if i % 2 == 0 else None,
+                surface="backfill",
+                changed_at=datetime(2030, 1, 1 + i, tzinfo=UTC),
+            )
+        )
+    await session.commit()
+
+    resp = await client.get(
+        f"/api/v1/info-sources/{src_id}/fetch-discontinuities?limit=2&offset=0", headers=HEADERS
+    )
+
+    body = resp.json()
+    assert (len(body["items"]), body["has_more"], body["limit"]) == (2, True, 2)
+    assert body["items"][0]["changed_at"].startswith("2030-01-03")
+
+
+@pytest.mark.asyncio
+async def test_discontinuities_of_an_unknown_source_are_a_404(client):
+    resp = await client.get(f"/api/v1/info-sources/{ULID()}/fetch-discontinuities", headers=HEADERS)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"]["kind"] == "lookup"
+
+
+@pytest.mark.asyncio
+async def test_discontinuities_over_the_max_limit_are_a_422(client):
+    src_id = await _created(client, "https://example.com/fd-422")
+
+    resp = await client.get(
+        f"/api/v1/info-sources/{src_id}/fetch-discontinuities?limit=501", headers=HEADERS
+    )
+
+    assert resp.status_code == 422

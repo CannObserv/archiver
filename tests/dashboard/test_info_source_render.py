@@ -24,7 +24,9 @@ import pytest
 from sqlalchemy import select
 
 from src.core.models import (
+    AppUser,
     ChangesOutboxRow,
+    FetchDiscontinuityRow,
     InfoItem,
     InfoItemSource,
     InfoSource,
@@ -206,6 +208,27 @@ async def test_confirm_stores_reannounces_and_flashes(client, session):
     assert "Rendered in a browser" in card
     assert _FOCUS_HEADING in card
     assert 'role="alert"' not in card
+
+
+@pytest.mark.asyncio
+async def test_confirm_records_the_change_against_the_signed_in_operator(client, session):
+    """archiver#567 D5: a dashboard save records ``dashboard`` and the operator."""
+    source = await _source(session)
+
+    r = await _post(client, source, {"render": "browser", "acknowledge": "1"})
+
+    assert r.status_code == 200
+    user = (
+        await session.execute(select(AppUser).where(AppUser.external_id == "ext-render"))
+    ).scalar_one()
+    (row,) = (
+        await session.execute(
+            select(FetchDiscontinuityRow).where(
+                FetchDiscontinuityRow.info_source_id == source.info_source_id
+            )
+        )
+    ).scalars()
+    assert (row.surface, row.changed_by, row.changed_by_key) == ("dashboard", user.id, None)
 
 
 # --- 6. cancel ---

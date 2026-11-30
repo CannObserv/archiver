@@ -20,8 +20,9 @@ bytes for the same URL, so the first revision after a flip reads as a content
 change. ``set_render`` refuses a change without an explicit acknowledgement,
 the #376 D3 rule for a user-agent change. With one, it stores the mode,
 re-announces every item the source actively backs (each generation bumped),
-and logs a structured WARNING naming the source and its items. The durable
-marker on the revision history is a follow-up, shared with #376.
+records the change durably with its actor (``fetch_discontinuities``,
+archiver#567, shared with #376's user-agent change), and logs a structured
+WARNING naming the source, its items and the record.
 
 **Only HTML renders.** Under ``browser``, Replicator closes a download or a
 non-HTML document ``not_fetchable``. The latest revision's media type is
@@ -49,7 +50,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.logging import get_logger
-from src.core.models import InfoItemSource, InfoSource, SourceRevision
+from src.core.models import FetchDiscontinuityRow, InfoItemSource, InfoSource, SourceRevision
+from src.core.services.fetch_discontinuity import (
+    Actor,
+    FetchDiscontinuity,
+    record_fetch_discontinuities,
+)
 from src.core.services.registry_announcement import announce_for_info_source
 
 logger = get_logger(__name__)
@@ -118,11 +124,12 @@ class RenderDiscontinuity(Exception):
 
 @dataclass(frozen=True)
 class RenderResult:
-    """What ``set_render`` did: ``change`` is ``None`` when the mode was already set."""
+    """What ``set_render`` did: ``change`` and ``discontinuity`` are ``None`` on a no-op."""
 
     source: InfoSource
     change: RenderChange | None
     announced: int
+    discontinuity: FetchDiscontinuityRow | None = None
 
 
 async def _active_item_ids(session: AsyncSession, info_source_id: ULID) -> tuple[ULID, ...]:
@@ -156,6 +163,7 @@ async def set_render(
     render: str,
     *,
     acknowledge_discontinuity: bool,
+    actor: Actor,
 ) -> RenderResult:
     """Set the source's render mode; the caller commits.
 
@@ -167,6 +175,11 @@ async def set_render(
     takes through its foreign key, nor with ``bind_info_source``'s, which comes
     after the bind's item lock. ``FOR UPDATE`` would stall ingest for the source
     and invert that order (CR 1, ``test_render_mode_locking.py``).
+
+    An acknowledged change is recorded for ``actor`` (archiver#567) after the
+    announcement, in this transaction: the insert's foreign keys take only
+    ``FOR KEY SHARE``, on the source row this transaction already holds and on
+    the actor's ``app_users`` / ``api_keys`` rows, so the lock order is unchanged.
 
     Raises ``LookupError`` for a missing source and ``RenderDiscontinuity`` for
     an unacknowledged change. ``render`` is a ``RenderMode``; callers validate it.
@@ -192,5 +205,21 @@ async def set_render(
     source.render = render
     await session.flush()
     announced = await announce_for_info_source(session, source.info_source_id)
-    logger.warning("fetch render mode changed", extra={**change.as_data(), "announced": announced})
-    return RenderResult(source=source, change=change, announced=announced)
+    (discontinuity,) = await record_fetch_discontinuities(
+        session,
+        [FetchDiscontinuity(source.info_source_id, "render", change.before, change.after)],
+        actor,
+    )
+    logger.warning(
+        "fetch render mode changed",
+        extra={
+            **change.as_data(),
+            "announced": announced,
+            "fetch_discontinuity_id": str(discontinuity.fetch_discontinuity_id),
+            "surface": actor.surface,
+            "changed_by": None if actor.user_id is None else str(actor.user_id),
+        },
+    )
+    return RenderResult(
+        source=source, change=change, announced=announced, discontinuity=discontinuity
+    )

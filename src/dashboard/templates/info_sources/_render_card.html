@@ -2,8 +2,8 @@
   Fetch Mode card (archiver#379) - InfoSource detail, after the Source
   Specification card. Also the response of its own POST and GET.
 
-  Requires `src`, `render_change` and `render_error`, all from `_render_context`,
-  the card's one builder. `render_change` is a RenderChange
+  Requires `src`, `render_change`, `render_error` and `fetch_changes`, all from
+  `_render_context`, the card's one builder. `render_change` is a RenderChange
   (src/core/services/render_mode.py) the operator hasn't acknowledged yet, else
   None; `render_error` refuses a mode outside http/browser. `swapped` is the
   caller's: true only for a swap.
@@ -66,6 +66,21 @@
   {% if render_error %}
   <p class="alert alert--error" role="alert">{{ render_error }}</p>
   {% endif %}
+  {% endif %}
+
+  {# Changes (archiver#567): every acknowledged change to how this source is
+     fetched, newest first, with who saved it. Here rather than its own card so a
+     confirmed save's swap lists itself. #}
+  <h3 class="form-label" style="margin:var(--space-3) 0 var(--space-1);">Changes</h3>
+  {% if fetch_changes %}
+  <ul class="text-sm" style="margin:0;padding-left:var(--space-3);">
+    {% for change in fetch_changes %}
+    <li><span class="text-muted">{{ change.changed_at.strftime('%Y-%m-%d %H:%M UTC') }}</span> · {{ change.summary }} · {{ change.who }}</li>
+    {% endfor %}
+  </ul>
+  <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;">The first revision fetched after a change may differ because of it, not the page.</p>
+  {% else %}
+  <p class="text-sm text-muted" style="margin:0;">This source's fetch settings have never been changed.</p>
   {% endif %}
 
   {% if swapped %}
