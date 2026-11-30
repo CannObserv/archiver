@@ -202,7 +202,7 @@ InfoItem Fields block, whose `rows` an omission turns into "nothing required"
 (`capture`, `capture_enabled`, `capture_poll_seconds`, #380) and its Capture Policy
 card (`policy`, `policy_form`, `capture_enabled`, #380 slice C), and InfoItem
 detail's read-only capture block (`capture_source`, `capture`, `capture_enabled`,
-#502) - takes its
+#502) and Persistence block (`persist`, #299) - takes its
 whole context from one builder, and every render site spreads it: the swaps, the
 poll, and the full page that includes it. Jinja's default `Undefined` is falsy
 and renders empty, so a site that forgets a key does not fail - it renders a

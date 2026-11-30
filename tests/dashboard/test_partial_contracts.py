@@ -134,6 +134,14 @@ _CONTRACTS: dict[str, _Contract] = {
         behaviour=frozenset({"capture", "capture_enabled", "capture_source"}),
         optional={},
     ),
+    # archiver#299: without `persist` the Persistence block vanishes, and the
+    # item reads as if it had no revision to replicate.
+    "info_items/_persist_state.html": _Contract(
+        builder=info_items_routes._item_persist_context,
+        empty_args=lambda: (None,),
+        behaviour=frozenset({"persist"}),
+        optional={},
+    ),
     # archiver#380 slice C: without `policy_form` the editor posts empty fields
     # and every save is refused; without `policy` the card states no policy on a
     # source that has one.

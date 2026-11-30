@@ -1,0 +1,65 @@
+{#
+  The latest revision's persist state, on InfoItem detail section 5 (archiver#299).
+  Whether the bytes the next *Replicate now* reads are kept permanently, and if
+  not, what the persist ledger says. Read-only: no button, no form, no poll, and
+  no `replicationChanged` trigger, since no dashboard action changes it.
+
+  Requires `persist`, from `_item_persist_context`, the block's one builder:
+  `src/dashboard/persist_view.py`'s PersistView for the active binding's latest
+  revision, or None (no active binding, or never captured): then no block.
+
+  Static by design: persists close in about a second, so a `requested` reading
+  stays until a reload. Badges are `replication_state`'s modifiers. Revision
+  persists only: a capture's persist renders on its source's capture card.
+  Never a `gs://` path: the copy is named, not linked.
+#}
+{% set _PERSIST_BADGE = {
+     "persisted": ("success", "Persisted"),
+     "no_blob": ("muted", "Nothing to persist"),
+     "not_issued": ("muted", "Not persisted"),
+     "requested": ("info", "Requested"),
+     "retrying": ("info", "Retrying"),
+     "stalled": ("warning", "Requested"),
+     "failed": ("danger", "Failed"),
+     "abandoned": ("warning", "Abandoned"),
+     "capped": ("danger", "Abandoned"),
+     "unstamped": ("warning", "Unstamped"),
+   } %}
+{% if persist %}
+<div id="ii-persist" style="margin-top:var(--space-4);">
+  <h3 id="ii-persist-heading" style="margin-bottom:var(--space-2);font-size:1rem;">Persistence</h3>
+  <p style="margin:0;">
+    <span class="badge badge--{{ _PERSIST_BADGE.get(persist.reading, ('neutral',))[0] }}">{{ _PERSIST_BADGE.get(persist.reading, (none, persist.reading))[1] }}</span>
+    <span class="text-sm text-muted">
+    {%- if persist.reading == "persisted" %} · since {{ persist.persisted_at.strftime('%Y-%m-%d %H:%M UTC') }}
+    {%- elif persist.reading == "no_blob" %} · no raw blob recorded for this revision
+    {%- elif persist.reading == "not_issued" %} · no persist issued for these bytes
+    {%- elif persist.reading == "stalled" %} · open past the {{ persist.horizon_hours }} h horizon: the reaper abandons it on its next sweep
+    {%- elif persist.reading == "failed" %} · retried on the next re-observation
+    {%- elif persist.reading == "abandoned" %} · no answer within {{ persist.horizon_hours }} h, {{ persist.attempts }} of {{ persist.max_attempts }} attempts
+    {%- elif persist.reading == "unstamped" %} · the ledger kept these bytes, but this revision has no persisted_at
+    {%- elif persist.reading == "capped" %} · {{ persist.attempts }} attempts abandoned, at the re-issue cap: waits for the next re-observation
+    {%- endif %}
+    {%- if persist.command and persist.command.reason %} · <code{% if persist.command.detail %} title="{{ persist.command.detail }}"{% endif %}>{{ persist.command.reason }}</code>{% endif %}
+    {%- if persist.command and persist.attempts and persist.reading in ("requested", "retrying", "stalled", "failed") %} · {{ persist.attempts }} abandoned before{% endif %}
+    </span>
+  </p>
+  {% if persist.command %}
+  <div class="text-muted text-xs" style="margin-top:var(--space-1);word-break:break-all;">
+    <code>{{ persist.command.command_id }}</code>
+    · {% if persist.command.closed_at %}closed {{ persist.command.closed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}issued {{ persist.command.issued_at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}
+  </div>
+  {% endif %}
+  <p class="text-sm text-muted" style="margin:var(--space-2) 0 0;">
+    Latest revision <a href="/dashboard/source-revisions/{{ persist.revision_id }}">{{ persist.revision_id }}</a> ·
+    {% if persist.next_read == "permanent" -%}
+    Replicate now reads the permanent copy.
+    {%- elif persist.next_read == "temp" -%}
+    Replicate now reads the temp copy{% if persist.cache_expires_at %}, which expires {{ persist.cache_expires_at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}.
+    {%- else -%}
+    Replicate now would skip it: <code>{{ persist.skip_reason }}</code>.
+    {%- endif %}
+  </p>
+</div>
+<!-- /ii-persist -->
+{% endif %}

@@ -237,6 +237,9 @@
     {% include "info_items/_rep_spec_assignments.html" %}
     <!-- /ii-rep-spec-assignments -->
 
+    {# The latest revision's persist state, read-only and never swapped (archiver#299). #}
+    {% include "info_items/_persist_state.html" %}
+
     {% include "info_items/_rep_fields.html" %}
 
     {% include "info_items/_rep_spec_picker.html" %}

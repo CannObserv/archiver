@@ -37,6 +37,7 @@ from src.core.replication.providers import UNWRITABLE_PROVIDERS
 from src.core.services import info_item_lifecycle, info_item_tags, notification_subscriptions
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
+from src.core.services.persist_issuance import is_persistable, revision_store_commands
 from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
@@ -45,7 +46,9 @@ from src.core.services.registry_announcement import (
 )
 from src.core.services.replication_issuance import (
     ManualIssuanceError,
+    is_persisted,
     issue_for_assignment,
+    latest_revision_for_source,
     preview_occasion,
 )
 from src.core.services.replication_status import latest_commands_by_assignment
@@ -114,6 +117,7 @@ from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
 from src.dashboard.org_row import build_org_row, local_org_options
 from src.dashboard.pagination import Pagination, pagination
+from src.dashboard.persist_view import persist_view
 from src.dashboard.rep_fields_block import (
     FieldRow,
     FieldsFormError,
@@ -436,6 +440,27 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
     }
 
 
+async def _item_persist_context(info_source_id: ULID | None, session: AsyncSession) -> dict:
+    """Everything ``info_items/_persist_state.html`` reads (archiver#299).
+
+    The block's one builder. ``info_source_id`` is the item's active binding's
+    source, or ``None`` without one. The revision is the one *Replicate now*
+    reads (``latest_revision_for_source``); the ledger is read only when that
+    revision is unpersisted with bytes to keep, so a persisted one costs one read.
+    """
+    if info_source_id is None:
+        return {"persist": None}
+    revision = await latest_revision_for_source(session, info_source_id)
+    if revision is None:
+        return {"persist": None}
+    commands = (
+        await revision_store_commands(session, revision.blob_fingerprint)
+        if not is_persisted(revision) and is_persistable(revision)
+        else []
+    )
+    return {"persist": persist_view(revision, commands, now=datetime.now(UTC))}
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
@@ -485,6 +510,9 @@ async def detail_info_item(
     org_ctx = await _org_row_context(item, power_map, session)
     capture_ctx = await _item_capture_context(
         sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
+    )
+    persist_ctx = await _item_persist_context(
+        iis_rows[0].info_source_id if iis_rows else None, session
     )
     fields_ctx = await _rep_fields_context(item, session)
     picker_ctx = await _rep_spec_picker_context(item, session)
@@ -544,6 +572,7 @@ async def detail_info_item(
             **org_ctx,
             **capture_ctx,
             **assignments_ctx,
+            **persist_ctx,
             **fields_ctx,
             **picker_ctx,
             "revisions": revisions,

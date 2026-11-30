@@ -233,7 +233,7 @@ async def issue_for_assignment(
     if binding is None:
         raise NoActiveSourceError(assignment.id)
 
-    revision = await _latest_revision(session, binding.info_source_id)
+    revision = await latest_revision_for_source(session, binding.info_source_id)
     if revision is None:
         raise NoRevisionError(assignment.id)
 
@@ -265,7 +265,7 @@ async def latest_revision_for_item(
     binding = await _active_binding(session, info_item_id)
     if binding is None:
         return None
-    return await _latest_revision(session, binding.info_source_id)
+    return await latest_revision_for_source(session, binding.info_source_id)
 
 
 def occasion_for(revision: SourceRevision) -> RenderOccasion:
@@ -300,7 +300,14 @@ async def _active_binding(session: AsyncSession, info_item_id: ULID) -> InfoItem
     ).scalar_one_or_none()
 
 
-async def _latest_revision(session: AsyncSession, info_source_id: ULID) -> SourceRevision | None:
+async def latest_revision_for_source(
+    session: AsyncSession, info_source_id: ULID
+) -> SourceRevision | None:
+    """A source's newest capture: what a manual issue replicates for its binding.
+
+    Public for InfoItem detail's Persistence block (archiver#299), which shows the
+    persist state of exactly the revision *Replicate now* would read.
+    """
     return (
         await session.execute(
             select(SourceRevision)
@@ -333,7 +340,7 @@ def _issue_targets(
     # very ambiguity CR #31 removed one layer up, so there is none (CR #38).
     wanted = [t for t in targets if t.assignment.id in requested]
 
-    blob_skip = _blob_skip_reason(revision)
+    blob_skip = blob_skip_reason(revision)
     if blob_skip is not None:
         _record_skips(session, revision, wanted, blob_skip)
         logger.warning(
@@ -489,7 +496,8 @@ def _issue_one(
     return command
 
 
-def _is_persisted(revision: SourceRevision) -> bool:
+def is_persisted(revision: SourceRevision) -> bool:
+    """Whether replication reads this revision from the permanent store (``_source_blob_uri``)."""
     return revision.persisted_at is not None and revision.blob_fingerprint is not None
 
 
@@ -500,12 +508,12 @@ def _source_blob_uri(revision: SourceRevision) -> str | None:
     names exactly the bytes that stand for it, even if ``content_cache_uri`` has
     since moved on (archiver#276 item 4).
     """
-    if _is_persisted(revision):
+    if is_persisted(revision):
         return permanent_blob_uri(revision.blob_fingerprint)
     return revision.content_cache_uri
 
 
-def _blob_skip_reason(revision: SourceRevision) -> str | None:
+def blob_skip_reason(revision: SourceRevision, *, now: datetime | None = None) -> str | None:
     """Whether the bytes this command would copy are still there to copy.
 
     MUST-7 inverts for replication: the *issuer* schedules against the horizon,
@@ -518,13 +526,16 @@ def _blob_skip_reason(revision: SourceRevision) -> str | None:
     A persisted revision is never skipped: the permanent store has no expiry, so
     Replicator accepts its URI with MUST-7 relaxed (replicate contract, step 5),
     and refuses ``blob_expired`` itself if the object were somehow absent.
+
+    ``now`` defaults to the wall clock; the item page passes its own render
+    instant (archiver#299).
     """
-    if _is_persisted(revision):
+    if is_persisted(revision):
         return None
     if not revision.content_cache_uri:
         return SKIP_BLOB_ABSENT
     expires_at = revision.content_cache_expires_at
-    if expires_at is not None and expires_at <= datetime.now(UTC):
+    if expires_at is not None and expires_at <= (now or datetime.now(UTC)):
         return SKIP_BLOB_EXPIRED
     return None
 

@@ -44,6 +44,7 @@ from src.core.services.persist_issuance import (
     issue_persist,
     persist_missing_captures,
     reap_open_persists,
+    revision_store_commands,
 )
 from src.core.services.persist_writeback import (
     STATE_ABANDONED,
@@ -363,6 +364,35 @@ async def test_a_persisted_command_is_never_reaped(session, enabled):
     command.closed_at = datetime.now(UTC)
 
     assert await reap_open_persists(session, horizon=HORIZON) == (0, 0)
+
+
+# --- the ledger a revision's bytes have (archiver#299, the item page's read) ---
+
+
+@pytest.mark.asyncio
+async def test_revision_store_commands_are_the_digests_newest_first(session):
+    """What the reaper counts: each carrier's rows, none in the captures bucket."""
+    revision = await _revision(session)
+    carrier = await _revision(session, url="https://example.com/same-bytes")
+    other = await _revision(session, url="https://example.com/other", digest=OTHER_DIGEST)
+    oldest = await _raw_command(session, revision, state=STATE_ABANDONED, age=HORIZON * 3)
+    newest = await _raw_command(session, carrier, age=timedelta(seconds=1))
+    await _raw_command(session, other, state=STATE_FAILED, age=timedelta(seconds=2))
+    capture = await _stored_capture(session, digest=DIGEST)
+    session.add(
+        PersistCommand(
+            command_id="pcmd-capture-bucket",
+            capture_command_id=capture.command_id,
+            content_fingerprint=DIGEST,
+            blob_uri=f"gs://co-gcs-captures/temp/{DIGEST}.bin",
+            media_type="image/png",
+            state=STATE_REQUESTED,
+        )
+    )
+    await session.flush()
+
+    rows = await revision_store_commands(session, DIGEST)
+    assert [r.command_id for r in rows] == [newest.command_id, oldest.command_id]
 
 
 # --- the permanent store ---

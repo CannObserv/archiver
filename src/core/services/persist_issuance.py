@@ -125,7 +125,8 @@ def issuance_enabled(raw: str | None = None) -> bool:
     return (value or "").strip().lower() in _TRUTHY
 
 
-def _eligible(revision: SourceRevision) -> bool:
+def is_persistable(revision: SourceRevision) -> bool:
+    """Whether a persist could be issued for these bytes: a digest, a blob, not yet kept."""
     return (
         revision.blob_fingerprint is not None
         and bool(revision.content_cache_uri)
@@ -193,7 +194,7 @@ async def issue_persist(session: AsyncSession, revision: SourceRevision) -> Pers
     already kept (adopted, see ``_adopt_known_persist``), switched off, or a
     command for these bytes already open. Does not commit.
     """
-    if not _eligible(revision):
+    if not is_persistable(revision):
         return None
     if await _adopt_known_persist(session, revision):
         return None
@@ -249,6 +250,29 @@ async def issue_persist(session: AsyncSession, revision: SourceRevision) -> Pers
         },
     )
     return command
+
+
+async def revision_store_commands(session: AsyncSession, digest: str) -> list[PersistCommand]:
+    """Every persist of ``digest`` into the revisions' store, newest first (archiver#299).
+
+    The rows the reaper judges and counts for a revision's bytes: keyed on the
+    digest, because a re-issue may come from another carrier
+    (``_freshest_carrier``), and outside the captures bucket (#380 D4). Read-only.
+    """
+    return list(
+        (
+            await session.execute(
+                select(PersistCommand)
+                .where(
+                    PersistCommand.content_fingerprint == digest,
+                    _store_filter(PersistCommand.blob_uri, captures_store=False),
+                )
+                .order_by(PersistCommand.issued_at.desc(), PersistCommand.command_id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
 
 
 async def reap_open_persists(

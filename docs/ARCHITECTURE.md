@@ -36,10 +36,9 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                watch_check_view.py — check-now, #370;
                                capture_view.py — the capture + policy cards, #380, and
                                InfoItem detail's read-only capture block, #502;
-                               replication_actions.py — the manual-replication outcome→flash
-                               translation shared by both screens that offer the action, and
-                               the one place that records why a refusal is a 200 rather than
-                               a 4xx, archiver#171;
+                               persist_view.py — its Persistence block, #299;
+                               replication_actions.py — manual-replication outcome→flash for
+                               both screens offering it, and why a refusal is a 200, #171;
                                bus_triage.py — the Bus triage screen's outcome→flash per
                                core outcome, the discard confirm (names a foreign parking
                                group) and parked-twice detection, archiver#271;
