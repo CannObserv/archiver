@@ -1,6 +1,8 @@
 """The Notifier adapter (archiver#368, #367): it lists channels and makes one kind of dispatch.
 
-Notifier is respx here, for every test: never the network, never a real key.
+Notifier is ``httpx2_wire`` here, for every test: never the network, never a real
+key. The SDK runs on httpx2 since notifier v0.4.0 (#520), which respx can't see,
+and its transport failures are httpx2's exceptions: the tests raise those.
 The adapter's calls are ``GET /api/v1/channels`` and, since #367,
 ``POST /api/v1/dispatch`` through ``dispatch_composed`` alone. Everything that
 is not the answer asked for (a rejected key, a 5xx, a refused connection, a
@@ -11,7 +13,7 @@ carries the key.
 import json
 import logging
 
-import httpx
+import httpx2
 import jinja2
 import pytest
 
@@ -53,81 +55,77 @@ async def notifier():
     await client.aclose()
 
 
-async def test_lists_the_tenants_channels_by_name(respx_mock, notifier) -> None:
-    route = respx_mock.get(CHANNELS).mock(
-        return_value=httpx.Response(
+async def test_lists_the_tenants_channels_by_name(httpx2_wire, notifier) -> None:
+    route = httpx2_wire.route(
+        "GET",
+        CHANNELS,
+        httpx2.Response(
             200,
             json=[
                 _channel("01M5APS9R7A0QEDB9522MRA4CV", "dev-sink-failing", "sink://***"),
                 _channel("01M5APS9R7A0QEDB9522MRA4CT", "dev-sink", "syslog://***"),
             ],
-        )
+        ),
     )
     channels = await notifier.list_channels()
     assert channels == [
         Channel(id="01M5APS9R7A0QEDB9522MRA4CT", name="dev-sink", kind="syslog"),
         Channel(id="01M5APS9R7A0QEDB9522MRA4CV", name="dev-sink-failing", kind="sink"),
     ]
-    assert route.calls.last.request.headers["X-API-Key"] == KEY
+    assert route.last.headers["X-API-Key"] == KEY
 
 
 @pytest.mark.parametrize(
     ("masked", "kind"),
     [("slack://***", "slack"), ("mailgun://***", "mailgun"), ("***", "unknown"), ("", "unknown")],
 )
-async def test_the_kind_is_the_masked_urls_scheme(respx_mock, notifier, masked, kind) -> None:
-    respx_mock.get(CHANNELS).mock(
-        return_value=httpx.Response(200, json=[_channel("01A", "c", masked)])
-    )
+async def test_the_kind_is_the_masked_urls_scheme(httpx2_wire, notifier, masked, kind) -> None:
+    httpx2_wire.route("GET", CHANNELS, httpx2.Response(200, json=[_channel("01A", "c", masked)]))
     (channel,) = await notifier.list_channels()
     assert channel.kind == kind
 
 
-async def test_the_masked_url_itself_is_not_kept(respx_mock, notifier) -> None:
-    respx_mock.get(CHANNELS).mock(
-        return_value=httpx.Response(200, json=[_channel("01A", "c", "slack://T0***")])
+async def test_the_masked_url_itself_is_not_kept(httpx2_wire, notifier) -> None:
+    httpx2_wire.route(
+        "GET", CHANNELS, httpx2.Response(200, json=[_channel("01A", "c", "slack://T0***")])
     )
     (channel,) = await notifier.list_channels()
     assert "T0" not in repr(channel)
 
 
 @pytest.mark.parametrize("status", [401, 403])
-async def test_a_rejected_key_is_unavailable(respx_mock, notifier, status, caplog) -> None:
-    respx_mock.get(CHANNELS).mock(
-        return_value=httpx.Response(status, json={"detail": "Invalid API key"})
-    )
+async def test_a_rejected_key_is_unavailable(httpx2_wire, notifier, status, caplog) -> None:
+    httpx2_wire.route("GET", CHANNELS, httpx2.Response(status, json={"detail": "Invalid API key"}))
     with caplog.at_level(logging.DEBUG), pytest.raises(NotifierUnavailable) as excinfo:
         await notifier.list_channels()
     assert str(excinfo.value) == f"Notifier rejected archiver's key (HTTP {status})"
     assert KEY not in caplog.text
 
 
-async def test_a_server_error_is_one_attempt_then_unavailable(respx_mock, notifier) -> None:
+async def test_a_server_error_is_one_attempt_then_unavailable(httpx2_wire, notifier) -> None:
     """One attempt: an operator reloads the page. Retrying is the dispatch path's
     concern (archiver#369), not a person waiting on Settings."""
-    route = respx_mock.get(CHANNELS).mock(return_value=httpx.Response(503))
+    route = httpx2_wire.route("GET", CHANNELS, httpx2.Response(503))
     with pytest.raises(NotifierUnavailable, match="HTTP 503"):
         await notifier.list_channels()
-    assert route.call_count == 1
+    assert len(route.calls) == 1
 
 
-async def test_a_transport_error_is_unavailable_by_type(respx_mock, notifier) -> None:
-    respx_mock.get(CHANNELS).mock(side_effect=httpx.ConnectError("refused"))
+async def test_a_transport_error_is_unavailable_by_type(httpx2_wire, notifier) -> None:
+    httpx2_wire.route("GET", CHANNELS, httpx2.ConnectError("refused"))
     with pytest.raises(NotifierUnavailable, match="ConnectError"):
         await notifier.list_channels()
 
 
 @pytest.mark.parametrize("body", [{"not": "a list"}, [{"id": "only"}], "text"])
-async def test_a_body_that_is_not_channels_is_unavailable(respx_mock, notifier, body) -> None:
-    respx_mock.get(CHANNELS).mock(return_value=httpx.Response(200, json=body))
+async def test_a_body_that_is_not_channels_is_unavailable(httpx2_wire, notifier, body) -> None:
+    httpx2_wire.route("GET", CHANNELS, httpx2.Response(200, json=body))
     with pytest.raises(NotifierUnavailable, match="unreadable"):
         await notifier.list_channels()
 
 
-async def test_no_message_names_the_key(respx_mock, notifier) -> None:
-    respx_mock.get(CHANNELS).mock(
-        return_value=httpx.Response(401, json={"detail": f"bad key {KEY}"})
-    )
+async def test_no_message_names_the_key(httpx2_wire, notifier) -> None:
+    httpx2_wire.route("GET", CHANNELS, httpx2.Response(401, json={"detail": f"bad key {KEY}"}))
     with pytest.raises(NotifierUnavailable) as excinfo:
         await notifier.list_channels()
     assert KEY not in str(excinfo.value)
@@ -184,15 +182,15 @@ async def _dispatch(notifier, **overrides) -> Dispatched:
 
 
 async def test_composed_text_reaches_notifier_as_variables_never_as_the_template(
-    respx_mock, notifier
+    httpx2_wire, notifier
 ) -> None:
     """D3: Notifier renders both ``*_template`` fields as Jinja, so text holding
     ``{{`` or ``{%`` (a watched page's diff can) must travel as a variable."""
-    route = respx_mock.post(DISPATCH).mock(return_value=httpx.Response(201, json=_dispatch_out()))
+    route = httpx2_wire.route("POST", DISPATCH, httpx2.Response(201, json=_dispatch_out()))
     title = "[Test] {{ x }}"
     body = "a page said {{ x }} and {% if %} and {#"
     await _dispatch(notifier, title=title, body=body)
-    sent = json.loads(route.calls.last.request.content)
+    sent = json.loads(route.last.content)
     assert sent["title_template"] == "{{ title }}"
     assert sent["body_template"] == "{{ body }}"
     assert sent["variables"] == {"title": title, "body": body}
@@ -209,18 +207,18 @@ async def test_the_variables_render_back_to_the_text_under_notifiers_rules() -> 
     assert env.from_string("{{ body }}").render(body=text) == text
 
 
-async def test_a_dispatch_returns_its_id_and_status(respx_mock, notifier) -> None:
-    respx_mock.post(DISPATCH).mock(return_value=httpx.Response(201, json=_dispatch_out("failed")))
+async def test_a_dispatch_returns_its_id_and_status(httpx2_wire, notifier) -> None:
+    httpx2_wire.route("POST", DISPATCH, httpx2.Response(201, json=_dispatch_out("failed")))
     assert await _dispatch(notifier) == Dispatched(
         id="01M5DISPATCH0000000000000A", status="failed", reason=None
     )
 
 
-async def test_a_dispatch_is_one_attempt(respx_mock, notifier) -> None:
-    route = respx_mock.post(DISPATCH).mock(return_value=httpx.Response(503))
+async def test_a_dispatch_is_one_attempt(httpx2_wire, notifier) -> None:
+    route = httpx2_wire.route("POST", DISPATCH, httpx2.Response(503))
     with pytest.raises(NotifierUnavailable, match="HTTP 503"):
         await _dispatch(notifier)
-    assert route.call_count == 1
+    assert len(route.calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -231,17 +229,15 @@ async def test_a_dispatch_is_one_attempt(respx_mock, notifier) -> None:
         (422, "Notifier refused the dispatch (HTTP 422)"),
     ],
 )
-async def test_a_refused_dispatch_says_why(respx_mock, notifier, status, message) -> None:
-    respx_mock.post(DISPATCH).mock(
-        return_value=httpx.Response(status, json={"detail": f"no {KEY}"})
-    )
+async def test_a_refused_dispatch_says_why(httpx2_wire, notifier, status, message) -> None:
+    httpx2_wire.route("POST", DISPATCH, httpx2.Response(status, json={"detail": f"no {KEY}"}))
     with pytest.raises(NotifierUnavailable) as excinfo:
         await _dispatch(notifier)
     assert str(excinfo.value) == message
 
 
-async def test_a_dispatch_transport_error_is_unavailable_by_type(respx_mock, notifier) -> None:
-    respx_mock.post(DISPATCH).mock(side_effect=httpx.ReadTimeout("slow"))
+async def test_a_dispatch_transport_error_is_unavailable_by_type(httpx2_wire, notifier) -> None:
+    httpx2_wire.route("POST", DISPATCH, httpx2.ReadTimeout("slow"))
     with pytest.raises(NotifierUnavailable, match="ReadTimeout"):
         await _dispatch(notifier)
 
@@ -252,32 +248,32 @@ async def test_a_dispatch_transport_error_is_unavailable_by_type(respx_mock, not
 @pytest.mark.parametrize(
     ("response", "retryable"),
     [
-        (httpx.Response(503), True),
-        (httpx.Response(500), True),
-        (httpx.Response(429), True),
-        (httpx.Response(401, json={"detail": "x"}), True),
-        (httpx.Response(403, json={"detail": "x"}), True),
-        (httpx.Response(201, json={"not": "a dispatch"}), True),
-        (httpx.Response(404, json={"detail": "x"}), False),
-        (httpx.Response(422, json={"detail": "x"}), False),
-        (httpx.Response(400, json={"detail": "x"}), False),
-        (httpx.Response(409, json={"detail": "x"}), False),
+        (httpx2.Response(503), True),
+        (httpx2.Response(500), True),
+        (httpx2.Response(429), True),
+        (httpx2.Response(401, json={"detail": "x"}), True),
+        (httpx2.Response(403, json={"detail": "x"}), True),
+        (httpx2.Response(201, json={"not": "a dispatch"}), True),
+        (httpx2.Response(404, json={"detail": "x"}), False),
+        (httpx2.Response(422, json={"detail": "x"}), False),
+        (httpx2.Response(400, json={"detail": "x"}), False),
+        (httpx2.Response(409, json={"detail": "x"}), False),
     ],
 )
 async def test_a_failure_says_whether_the_same_key_may_retry(
-    respx_mock, notifier, response, retryable
+    httpx2_wire, notifier, response, retryable
 ) -> None:
     """Notifier dedupes on the key, so any answer it may not have recorded retries.
     A refusal of the request itself would refuse it again."""
-    respx_mock.post(DISPATCH).mock(return_value=response)
+    httpx2_wire.route("POST", DISPATCH, response)
     with pytest.raises(NotifierUnavailable) as excinfo:
         await _dispatch(notifier)
     assert excinfo.value.retryable is retryable
 
 
-@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("refused")])
-async def test_a_transport_failure_is_retryable(respx_mock, notifier, error) -> None:
-    respx_mock.post(DISPATCH).mock(side_effect=error)
+@pytest.mark.parametrize("error", [httpx2.ReadTimeout("slow"), httpx2.ConnectError("refused")])
+async def test_a_transport_failure_is_retryable(httpx2_wire, notifier, error) -> None:
+    httpx2_wire.route("POST", DISPATCH, error)
     with pytest.raises(NotifierUnavailable) as excinfo:
         await _dispatch(notifier)
     assert excinfo.value.retryable is True
@@ -287,7 +283,7 @@ def test_a_listing_failure_is_retryable_by_default() -> None:
     assert NotifierUnavailable("x").retryable is True
 
 
-async def test_a_failed_delivery_carries_notifiers_reason(respx_mock, notifier) -> None:
+async def test_a_failed_delivery_carries_notifiers_reason(httpx2_wire, notifier) -> None:
     attempt = {
         "attempt": 1,
         "channel_id": CHANNEL_ID,
@@ -295,29 +291,25 @@ async def test_a_failed_delivery_carries_notifiers_reason(respx_mock, notifier) 
         "started_at": "2026-10-30T00:00:00Z",
         "status": "failed",
     }
-    respx_mock.post(DISPATCH).mock(
-        return_value=httpx.Response(201, json=_dispatch_out("failed", attempts=[attempt]))
+    httpx2_wire.route(
+        "POST", DISPATCH, httpx2.Response(201, json=_dispatch_out("failed", attempts=[attempt]))
     )
     dispatched = await _dispatch(notifier)
     assert dispatched.status == "failed"
     assert dispatched.reason == "slack: HTTP 404 channel_not_found"
 
 
-async def test_a_success_has_no_reason(respx_mock, notifier) -> None:
-    respx_mock.post(DISPATCH).mock(return_value=httpx.Response(201, json=_dispatch_out()))
+async def test_a_success_has_no_reason(httpx2_wire, notifier) -> None:
+    httpx2_wire.route("POST", DISPATCH, httpx2.Response(201, json=_dispatch_out()))
     assert (await _dispatch(notifier)).reason is None
 
 
-async def test_dispatch_waits_longer_than_a_listing(respx_mock, notifier) -> None:
+async def test_dispatch_waits_longer_than_a_listing(httpx2_wire, notifier) -> None:
     """Notifier delivers inline, so a dispatch outlasts the 5 s list timeout (D4)."""
-    dispatch = respx_mock.post(DISPATCH).mock(
-        return_value=httpx.Response(201, json=_dispatch_out())
-    )
-    listing = respx_mock.get(f"{BASE}/api/v1/channels").mock(
-        return_value=httpx.Response(200, json=[])
-    )
+    dispatch = httpx2_wire.route("POST", DISPATCH, httpx2.Response(201, json=_dispatch_out()))
+    listing = httpx2_wire.route("GET", f"{BASE}/api/v1/channels", httpx2.Response(200, json=[]))
     await _dispatch(notifier)
     await notifier.list_channels()
-    assert dispatch.calls.last.request.extensions["timeout"]["read"] == DISPATCH_TIMEOUT_SECONDS
-    assert listing.calls.last.request.extensions["timeout"]["read"] == TIMEOUT_SECONDS
+    assert dispatch.last.extensions["timeout"]["read"] == DISPATCH_TIMEOUT_SECONDS
+    assert listing.last.extensions["timeout"]["read"] == TIMEOUT_SECONDS
     assert DISPATCH_TIMEOUT_SECONDS == 30.0

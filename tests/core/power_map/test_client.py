@@ -1,5 +1,9 @@
 """The Power Map adapter's status mapping, over a mocked transport (archiver#304).
 
+The transport is ``httpx2.MockTransport``: the SDK runs on httpx2 since
+power-map v0.73.0 (#519), and an httpx object inside it breaks on use. Outages
+raise httpx2's exceptions, which is what the real transport raises.
+
 The SDK returns a ``Response`` for every documented status and ``None``-parsed
 for the rest; turning that into ``Snapshot | NotModified | Merged | Gone`` or a
 typed "unavailable" is the adapter's whole job. CI never calls live Power Map.
@@ -7,7 +11,7 @@ typed "unavailable" is the adapter's whole job. CI never calls live Power Map.
 
 from datetime import UTC, datetime
 
-import httpx
+import httpx2
 import pytest
 
 from src.core.power_map import (
@@ -38,23 +42,27 @@ def _org_body(**overrides) -> dict:
         "slug": "wslcb",
         "archived_at": None,
         "succeeded_by": None,
+        # Required since power-map v0.81.0 / v0.84.0 (#519): from_dict pops them.
+        "org_kind_slug": None,
+        "org_kind_source": None,
+        "parent_ownership": "none",
     }
     body.update(overrides)
     return body
 
 
 def _client(handler) -> PowerMapClient:
-    return PowerMapClient("https://pm.test", "k3y", transport=httpx.MockTransport(handler))
+    return PowerMapClient("https://pm.test", "k3y", transport=httpx2.MockTransport(handler))
 
 
 async def test_200_is_a_snapshot_carrying_the_etag():
     seen: dict = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen["path"] = request.url.path
         seen["key"] = request.headers.get("x-api-key")
         seen["auth"] = request.headers.get("authorization")
-        return httpx.Response(200, json=_org_body(), headers={"ETag": '"v7"'})
+        return httpx2.Response(200, json=_org_body(), headers={"ETag": '"v7"'})
 
     result = await _client(handler).get_org(ORG_ID)
 
@@ -74,7 +82,7 @@ async def test_200_is_a_snapshot_carrying_the_etag():
 
 async def test_200_without_acronym_or_etag_maps_to_none():
     def handler(request):
-        return httpx.Response(200, json=_org_body(acronym=None))
+        return httpx2.Response(200, json=_org_body(acronym=None))
 
     result = await _client(handler).get_org(ORG_ID)
 
@@ -88,7 +96,7 @@ async def test_a_conditional_get_sends_if_none_match_and_304_is_not_modified():
 
     def handler(request):
         seen["inm"] = request.headers.get("if-none-match")
-        return httpx.Response(304)
+        return httpx2.Response(304)
 
     result = await _client(handler).get_org(ORG_ID, etag='"v7"')
 
@@ -104,7 +112,7 @@ async def test_410_with_merged_into_is_merged():
             "deleted_at": "2026-10-01T00:00:00Z",
             "merged_into": WINNER_ID,
         }
-        return httpx.Response(410, json=body)
+        return httpx2.Response(410, json=body)
 
     result = await _client(handler).get_org(ORG_ID)
 
@@ -119,21 +127,21 @@ async def test_410_with_null_merged_into_is_gone():
             "deleted_at": "2026-10-01T00:00:00Z",
             "merged_into": None,
         }
-        return httpx.Response(410, json=body)
+        return httpx2.Response(410, json=body)
 
     assert isinstance(await _client(handler).get_org(ORG_ID), Gone)
 
 
 async def test_404_is_gone():
     def handler(request):
-        return httpx.Response(404, json={"detail": "not found"})
+        return httpx2.Response(404, json={"detail": "not found"})
 
     assert isinstance(await _client(handler).get_org(ORG_ID), Gone)
 
 
 async def test_429_is_unavailable_and_carries_retry_after():
     def handler(request):
-        return httpx.Response(429, json={"detail": "slow down"}, headers={"Retry-After": "7"})
+        return httpx2.Response(429, json={"detail": "slow down"}, headers={"Retry-After": "7"})
 
     with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)
@@ -145,7 +153,7 @@ async def test_429_is_unavailable_and_carries_retry_after():
 @pytest.mark.parametrize("status", [500, 502, 503])
 async def test_5xx_is_unavailable(status):
     def handler(request):
-        return httpx.Response(status, text="upstream sad")
+        return httpx2.Response(status, text="upstream sad")
 
     with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)
@@ -157,7 +165,7 @@ async def test_5xx_is_unavailable(status):
 @pytest.mark.parametrize("status", [401, 403])
 async def test_a_rejected_key_is_unavailable(status):
     def handler(request):
-        return httpx.Response(status, json={"detail": "no"})
+        return httpx2.Response(status, json={"detail": "no"})
 
     with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)
@@ -167,7 +175,7 @@ async def test_a_rejected_key_is_unavailable(status):
 
 async def test_a_timeout_is_unavailable():
     def handler(request):
-        raise httpx.ReadTimeout("slow", request=request)
+        raise httpx2.ReadTimeout("slow", request=request)
 
     with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)
@@ -177,15 +185,60 @@ async def test_a_timeout_is_unavailable():
 
 async def test_a_connection_error_is_unavailable():
     def handler(request):
-        raise httpx.ConnectError("refused", request=request)
+        raise httpx2.ConnectError("refused", request=request)
 
-    with pytest.raises(PowerMapUnavailableError):
+    with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)
+
+    assert exc.value.reason == "transport error (ConnectError)"
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (httpx2.ConnectError("refused"), "transport error (ConnectError)"),
+        (httpx2.ReadTimeout("slow"), "request timed out"),
+    ],
+)
+async def test_a_search_outage_is_unavailable(error, reason):
+    def handler(request):
+        raise error
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).search_orgs("liquor")
+
+    assert exc.value.reason == reason
+
+
+async def test_a_body_missing_a_field_power_map_requires_is_unavailable():
+    """v0.84.0 made ``parent_ownership`` required: a server behind the pin is unreadable."""
+    body = _org_body()
+    del body["parent_ownership"]
+
+    def handler(request):
+        return httpx2.Response(200, json=body)
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).get_org(ORG_ID)
+
+    assert exc.value.reason == "unreadable response (KeyError)"
+
+
+async def test_the_timeout_reaches_the_request():
+    seen: dict = {}
+
+    def handler(request):
+        seen.update(request.extensions["timeout"])
+        return httpx2.Response(404, json={"detail": "not found"})
+
+    await _client(handler).get_org(ORG_ID)
+
+    assert seen == {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
 
 
 async def test_a_200_that_is_not_an_org_is_unavailable():
     def handler(request):
-        return httpx.Response(200, text="<html>proxy login</html>")
+        return httpx2.Response(200, text="<html>proxy login</html>")
 
     with pytest.raises(PowerMapUnavailableError):
         await _client(handler).get_org(ORG_ID)
@@ -203,12 +256,21 @@ async def test_search_orgs_returns_plain_hits_excluding_archived():
                     "lifespan": {"start": None, "end": None},
                     "name": "Washington State Liquor and Cannabis Board",
                     "acronym": "WSLCB",
+                    # Required since power-map v0.81.0 (#519).
+                    "org_kind_slug": "regulator",
+                    "org_kind_source": "manual",
                 },
-                {"id": WINNER_ID, "lifespan": {"start": None, "end": None}, "name": None},
+                {
+                    "id": WINNER_ID,
+                    "lifespan": {"start": None, "end": None},
+                    "name": None,
+                    "org_kind_slug": None,
+                    "org_kind_source": None,
+                },
             ],
             "meta": {"limit": 10, "offset": 0, "count": 2, "has_more": False},
         }
-        return httpx.Response(200, json=body)
+        return httpx2.Response(200, json=body)
 
     hits = await _client(handler).search_orgs("liquor", limit=10)
 
@@ -229,7 +291,7 @@ async def test_search_orgs_returns_plain_hits_excluding_archived():
 
 async def test_search_orgs_429_is_unavailable():
     def handler(request):
-        return httpx.Response(429, json={"detail": "slow down"})
+        return httpx2.Response(429, json={"detail": "slow down"})
 
     with pytest.raises(PowerMapUnavailableError):
         await _client(handler).search_orgs("liquor")
@@ -266,7 +328,7 @@ async def test_a_malformed_retry_after_is_dropped(value):
     """CR 4: the route rounds retry_after into a header; nan/inf would 500 it."""
 
     def handler(request):
-        return httpx.Response(429, json={"detail": "slow"}, headers={"Retry-After": value})
+        return httpx2.Response(429, json={"detail": "slow"}, headers={"Retry-After": value})
 
     with pytest.raises(PowerMapUnavailableError) as exc:
         await _client(handler).get_org(ORG_ID)

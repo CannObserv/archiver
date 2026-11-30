@@ -7,6 +7,7 @@ import re
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+import httpx2
 import pytest
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
@@ -18,6 +19,7 @@ from ulid import ULID
 from src.api.deps import get_db_session
 from src.api.main import app
 from src.core.db_safety import database_name
+from tests.httpx2_wire import Httpx2Wire
 
 # ---------------------------------------------------------------------------
 # Test API key — seeded once per session; all existing tests send this value.
@@ -230,6 +232,22 @@ def _run_alembic_upgrade() -> None:
     """
     cfg = AlembicConfig(str(Path(__file__).parent.parent / "alembic.ini"))
     alembic_command.upgrade(cfg, "head")
+
+
+@pytest.fixture(autouse=True)
+def httpx2_wire(monkeypatch) -> Httpx2Wire:
+    """httpx2's network for this test: planted routes only, anything else fails (#519, #520).
+
+    Power Map's and Notifier's SDKs run on httpx2, which respx can't see; see
+    ``tests/httpx2_wire.py``. Request it by name to plant routes or read ``calls``.
+    """
+    wire = Httpx2Wire()
+
+    async def send(transport: httpx2.AsyncHTTPTransport, request: httpx2.Request):
+        return await wire.send(request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
+    return wire
 
 
 @pytest.fixture(scope="session")

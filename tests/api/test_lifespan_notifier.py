@@ -3,8 +3,9 @@
 The gate is judged before any resource is built, and a refusal is logged at
 CRITICAL before it propagates, so the journal shows the actionable text rather
 than a traceback. The lifespan makes **no** Notifier call: an outage must not stop
-the registry. Notifier is respx here (``respx_mock`` refuses every unmocked
-request), so a startup call would fail the test.
+the registry. The Notifier SDK sends through httpx2 (#520), which respx can't see:
+``httpx2_wire`` refuses every request no test planted and records it, so a
+startup call fails the test. ``respx_mock`` still refuses Archiver's own httpx.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ async def test_dormant_starts_with_no_client(test_engine, respx_mock) -> None:
 
 
 async def test_the_unit_shape_builds_one_client_and_calls_nothing(
-    monkeypatch, tmp_path: Path, test_engine, respx_mock, caplog
+    monkeypatch, tmp_path: Path, test_engine, respx_mock, httpx2_wire, caplog
 ) -> None:
     (tmp_path / CREDENTIAL_NAME).write_text(f"{KEY}\n")
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
@@ -52,6 +53,7 @@ async def test_the_unit_shape_builds_one_client_and_calls_nothing(
             assert isinstance(client, Notifier)
             assert client.key_source == "credential"
     assert not respx_mock.calls
+    assert not httpx2_wire.calls
     assert client._client._http.is_closed
     assert "Notifier configured at http://notifier.test:9000 (key: credential)" in caplog.text
     assert KEY not in caplog.text

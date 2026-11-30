@@ -94,13 +94,14 @@ async def test_the_timer_runs_without_a_bus(clean_env, test_engine):
         assert app.state.notification_reminder_task is not None
 
 
-async def test_the_drain_runs_only_with_a_notifier(clean_env, test_engine, respx_mock):
+async def test_the_drain_runs_only_with_a_notifier(clean_env, test_engine, respx_mock, httpx2_wire):
     _dev_notifier(clean_env)
     async with lifespan(app):
         drain = app.state.notification_drain_task
         assert drain is not None and not drain.done()
     assert drain.done()
     assert not respx_mock.calls
+    assert not httpx2_wire.calls  # the Notifier SDK's own transport (#520)
 
 
 async def test_t_is_bound_with_the_text_reader(clean_env, test_engine, respx_mock, caplog):

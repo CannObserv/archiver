@@ -16,6 +16,8 @@ dependencies = [
     "lxml>=5.0,<7",
     "jsonschema>=4.21.0,<5",
     "httpx>=0.28.0,<1",
+    # Power Map's and Notifier's SDKs run on it (#519, #520); only their two adapters import it.
+    "httpx2>=2.16.2,<3",
     "redis[hiredis]>=5,<8",  # co-core-aio[bus] already holds <8 (#192)
     "jinja2>=3.1.0,<4",
     "aiofiles>=24.1.0,<25",
@@ -153,7 +155,7 @@ co-core-aio = { index = "co-pypi" }
 archiver-client = { path = "clients/python", editable = true }
 # Power Map's SDK (archiver#304): a git tag on a public repo, not the co-pypi index.
 # Client and server share one version; upgrade path in docs/DEPLOYMENT.md.
-power-map-client = { git = "https://github.com/CannObserv/power-map.git", subdirectory = "clients/python", tag = "v0.59.0" }
+power-map-client = { git = "https://github.com/CannObserv/power-map.git", subdirectory = "clients/python", tag = "v0.88.0" }
 # Notifier's SDK (archiver#368): the same pattern. Async, lockstep with the server.
 # Only src/core/notifier/ imports it, and it lists channels and nothing else.
-notifier-client = { git = "https://github.com/CannObserv/notifier.git", subdirectory = "clients/python", tag = "v0.3.2" }
+notifier-client = { git = "https://github.com/CannObserv/notifier.git", subdirectory = "clients/python", tag = "v0.4.0" }
