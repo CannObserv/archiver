@@ -1,8 +1,8 @@
 ---
 title: Durable marker for a fingerprint discontinuity (render flip, UA change)
 date: 2026-11-30
-status: approved (operator, 2026-11-30)
-issue: archiver#567 (design approved; the build is a later slice)
+status: built (approved 2026-11-30; PR #577, live dc3b56b94993 on 2026-11-30)
+issue: archiver#567 (closed)
 ---
 
 # Fetch discontinuity marker (#567) - design
