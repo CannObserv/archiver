@@ -30,6 +30,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **`PATCH /info-sources/{id}/render` records each acknowledged change** against the calling key and its owner, in the save's transaction. Its 409, its 200 and the `fetch render mode changed` WARNING are unchanged; the WARNING gains `fetch_discontinuity_id`, `surface` and `changed_by`.
 - **New route:** `GET /info-sources/{id}/fetch-discontinuities` (`read`), a standard page, newest first; 404 for an unknown source. 60 operations now, 18 `read`.
 - `[sdk]` **`list_fetch_discontinuities(info_source_id, limit=None, offset=None)`** returns `PageFetchDiscontinuityOut`. Tag `sdk-v5.21.0` after merge (archiver#409).
+- **`field` and `surface` are open strings on the API and in the SDK**, not enums. Today's values are the ones above, held only by the table's CHECK; a later release may add one (a header beyond `user-agent`, a new surface), so callers should tolerate a value they don't know.
 - **Also in this release, outside the contract paths:**
   - The Fetch Mode card lists the source's changes with who saved each; Revision History draws a divider below each change's next revision by fetch issue time; revision detail says when a revision is the first fetched after a change, and that its difference *may* come from it.
   - A `change_detected` notification that spans a change carries a NOTE line, always on and never held, and templates get `fetch_change_note`.
