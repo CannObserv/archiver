@@ -36,6 +36,7 @@ from src.core.rep_fields_schema.validator import validate_rep_fields
 from src.core.replication.providers import UNWRITABLE_PROVIDERS
 from src.core.services import info_item_lifecycle, info_item_tags, notification_subscriptions
 from src.core.services import temporal_profiles as profiles
+from src.core.services.capture import capture_enabled
 from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
@@ -126,6 +127,7 @@ from src.dashboard.replication_actions import (
     live_poll,
     outcome_flash_header,
 )
+from src.dashboard.routes.info_sources import capture_read_context
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
 from src.dashboard.watch_check_view import REQUESTED_FLASH, check_view, poll_answer
@@ -419,6 +421,21 @@ async def _load_active_rep_spec_assignments(
     return irs_rows, rep_specs_by_id, latest_commands
 
 
+async def _item_capture_context(source: InfoSource | None, session: AsyncSession) -> dict:
+    """Everything ``info_items/_capture_summary.html`` reads (archiver#502).
+
+    The block's one builder. ``source`` is the item's active binding's source,
+    or ``None`` without one - then no block, and no read. Previous primaries'
+    captures stay on their own source pages.
+    """
+    if source is None:
+        return {"capture_source": None, "capture_enabled": capture_enabled(), "capture": None}
+    return {
+        "capture_source": source,
+        **await capture_read_context(source.info_source_id, session),
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
@@ -466,6 +483,9 @@ async def detail_info_item(
     # should keep re-reading itself (CR 12).
     assignments_ctx = await _rep_spec_assignments_context(item.info_item_id, session)
     org_ctx = await _org_row_context(item, power_map, session)
+    capture_ctx = await _item_capture_context(
+        sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
+    )
     fields_ctx = await _rep_fields_context(item, session)
     picker_ctx = await _rep_spec_picker_context(item, session)
 
@@ -522,6 +542,7 @@ async def detail_info_item(
             "sources_by_id": sources_by_id,
             "spec_summary_by_source_id": spec_summary_by_source_id,
             **org_ctx,
+            **capture_ctx,
             **assignments_ctx,
             **fields_ctx,
             **picker_ctx,
