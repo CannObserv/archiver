@@ -34,7 +34,8 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                state: states, health rule, next-due, drift, archiver#151;
                                temporal_profile_form.py — the profile row, #365;
                                watch_check_view.py — check-now, #370;
-                               capture_view.py — the capture + policy cards, #380;
+                               capture_view.py — the capture + policy cards, #380, and
+                               InfoItem detail's read-only capture block, #502;
                                replication_actions.py — the manual-replication outcome→flash
                                translation shared by both screens that offer the action, and
                                the one place that records why a refusal is a 200 rather than
