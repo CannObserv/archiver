@@ -65,6 +65,9 @@ time, whether a comparison it shows spans a change (D2).
 | `changed_by` | ULID, FK `app_users` `SET NULL`, nullable | D5. |
 | `changed_by_key` | ULID, FK `api_keys` `SET NULL`, nullable | D5. API saves only. |
 
+A CHECK holds `before_value IS DISTINCT FROM after_value`. Both producers already skip a
+no-change save, and the CHECK makes that structural for #376's second writer.
+
 Index `(info_source_id, changed_at)`. Rows are immutable and kept forever, so there's no
 reaper. Unlike #380's ledger there's nothing in flight to close, and the volume is a handful of
 rows a year.
