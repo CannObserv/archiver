@@ -115,7 +115,7 @@ Its limits are written down, not engineered around:
 - **Watcher's lag.** A fetch issued after `changed_at` but before Watcher applied the new
   generation still used the old settings, and it takes the label instead of the revision after
   it. The gap is the outbox publish plus Watcher's `info.registry` consume, seconds against a
-  check interval of hours [not measured]. `watch_statuses.applied_generation` holds only the
+  check interval of hours [not measured]. `watch_status.applied_generation` holds only the
   latest value per item, so it can't date the apply after the fact. Stamping the apply time
   onto the record from the watch-status consumer would close this gap. It's left out (YAGNI)
   until a flip shows it matters.
