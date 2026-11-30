@@ -293,7 +293,7 @@ def _refresh_cache_reference(row: SourceRevision, facts: RevisionFacts) -> bool:
     the blob's **last reference** (the fetch issuer contract's MUST-7), so every
     full re-fetch of unchanged bytes re-announces a later ``blob_expires_at`` —
     and a row that keeps the first horizon reports the blob expired while it is
-    still there. ``_blob_skip_reason`` then refuses a replication the consumer
+    still there. ``blob_skip_reason`` then refuses a replication the consumer
     would have served, and for a *stable* item nothing corrects it: no later
     revision ever arrives to carry the fresher horizon. The 2026-08-20 backend
     flip is the same defect from the other side — a row keeps a dead ``file://``
