@@ -158,8 +158,9 @@ document; the dashboard's Registry badge reports the count
   `is_active`. Result: `resolved_interval` for the UTC day `evaluated_on`, the cadence's top tier,
   computed only by a profile write and the daily boundary; `fired_at` makes the post-action
   one-shot. Contract: `src/core/services/temporal_profiles.py`.
-- **`InfoSource`**, **`SourceRevision`**, **`InfoItemSource`** — the physical layer: sources,
-  their revisions and the item↔source bindings: [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md).
+- **`InfoSource`**, **`FetchDiscontinuityRow`**, **`SourceRevision`**, **`InfoItemSource`** — the
+  physical layer: sources, their fetch changes, their revisions and the item↔source bindings:
+  [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md).
 
 - **`RepSpec`** (`rep_specs`) — replication specification. JSONB `document` carries provider config, `credentials_alias`, `path_template`, `required_fields`. Per-provider sub-schemas under `src/core/rep_spec_schema/providers/`.
   **The version is the row's** (archiver#373 D2): `rep_specs.schema_version`, on `RepSpecOut`; the

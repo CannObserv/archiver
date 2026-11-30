@@ -61,10 +61,28 @@ and here.
   each, beside viewport capture, inside its 120 s per-command deadline, so flipping many sources
   drains slowly. **Previews fetch over HTTP only:** `preview-extraction` and `fetch-and-render`
   take a URL, not a source, and Archiver has no browser, so on a `browser` source they show the
-  HTTP response, and a selector authored on it may not match the rendered DOM. Not recorded on the revision history (a follow-up shared with #376 D3). `browser`
+  HTTP response, and a selector authored on it may not match the rendered DOM. An acknowledged change is recorded in `fetch_discontinuities` (below). `browser`
   is for HTML only: Replicator closes a download or a non-HTML document `not_fetchable`. Once
   #376 stores fetch headers, its D5 refusal (a change to `browser` while the source carries any
   header but `user-agent`, or a credential) belongs in `set_render`.
+- **`FetchDiscontinuityRow`** (`fetch_discontinuities`, archiver#567) — one acknowledged change
+  to how a source is fetched, written by `record_fetch_discontinuities` in the save's own
+  transaction: `set_render` now, #376's resolved `user-agent` when built. One row per source a
+  save moves (a Domain save sets `domain_name`); immutable, kept forever, cascades with its
+  source. `field` is `render` or `user_agent`; `before_value`/`after_value` (a `render` row holds
+  both modes; a `user_agent` `NULL` is Watcher's pin); `ck_fetch_discontinuities_moved` refuses
+  a row whose before equals its after. `changed_at` defaults to `now()`, the transaction's
+  start, before Watcher can issue a fetch under the new settings. `surface` is `api`,
+  `dashboard` or `backfill` (by hand, from the WARNING); `changed_by` (`app_users`) and
+  `changed_by_key` (`api_keys`) are ids, `SET NULL`, so the read role reads the table whole.
+  **Readers label at read time; nothing is stored on a revision** (`src/core/services/
+  fetch_discontinuity.py`): a revision's position is its fetch's issue time (`command_id`'s ULID
+  time, else `captured_at`), and it is *first after* a change when its predecessor's position
+  is before `changed_at` and its own at or after; a `change_detected` fact carries a NOTE when a
+  change falls after its lower bound and at or before `occurred_at` (NOTIFICATION_COMPOSER.md).
+  Every label says "may". Listed by `GET /info-sources/{id}/fetch-discontinuities` (`read`);
+  shown on the source page and revision detail (SOURCE_PAGES.md). Design:
+  `docs/plans/2026-11-30-567-discontinuity-marker-design.md`.
 - **`SourceRevision`** (`source_revisions`) — content-addressed snapshot. Identity is
   `(info_source_id, content_fingerprint)`; fingerprint is always `sha256:<hex>`, enforced on both
   write paths (`src/core/fingerprints.py`) because a differently-spelled fingerprint for identical
