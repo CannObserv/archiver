@@ -20,6 +20,7 @@ Covers the ``#ii-persist`` block on GET /dashboard/info-items/{id}:
 
 from __future__ import annotations
 
+import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -62,7 +63,7 @@ async def _item_with_source(session, *, url="https://example.com/item-persist", 
 async def _revision(session, source, *, ago=timedelta(hours=1), **fields) -> SourceRevision:
     values = dict(
         info_source_id=source.info_source_id,
-        content_fingerprint="sha256:" + str(ULID()).lower().ljust(64, "0")[:64],
+        content_fingerprint="sha256:" + secrets.token_hex(32),
         captured_at=datetime.now(UTC) - ago,
         blob_fingerprint=DIGEST,
         content_cache_uri=TEMP,
