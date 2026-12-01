@@ -16,7 +16,8 @@ these routes. This is the behaviour behind them.
 `PUT …/{id}/name` (form `name`) through `rename_info_item`
 (`src/core/services/info_item_name.py`): stripped, then non-blank, at most the
 column's 200 characters (`InfoItemCreate`'s limit, pinned by a test), and free of
-control characters. It locks the
+control characters - stricter than the API's create, which strips nothing and
+takes a newline (and 500s on a NUL). It locks the
 row `FOR NO KEY UPDATE`, so two tabs serialize: last write wins, and each logs the
 name it replaced. **200** answers `_name_row.html` (`#ii-name`, `outerHTML`) with a
 top-level `<title>`, which htmx lifts into `document.title`, and focuses
