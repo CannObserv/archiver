@@ -3,11 +3,9 @@
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -80,12 +78,13 @@ from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.stored_documents import finding_views
+from src.dashboard.templating import dashboard_templates
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/dashboard/info-sources")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 
 async def _resolve_source(source_id: str, session: AsyncSession) -> InfoSource:

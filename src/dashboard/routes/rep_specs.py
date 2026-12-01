@@ -2,11 +2,9 @@
 
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -40,10 +38,11 @@ from src.dashboard.replication_actions import (
     outcome_flash_header,
 )
 from src.dashboard.stored_documents import finding_views
+from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/rep-specs")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 _PROVIDERS = ("gcs", "gdrive", "ia")
 

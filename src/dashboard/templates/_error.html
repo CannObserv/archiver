@@ -6,15 +6,15 @@
 
    Deliberately not `{% extends "base.html" %}`: that template needs `user`,
    which came from a database session that may be the very thing that just
-   failed. Stylesheet by literal path for the same reason - `url_for` needs the
-   route table. #}
+   failed. Stylesheet through `static_url` (#584), which needs no request and
+   no route table, so it renders whatever failed. #}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ heading }} - Archiver Dashboard</title>
   {% include "_theme_boot.html" %}
-  <link rel="stylesheet" href="/dashboard/static/dashboard.css">
+  <link rel="stylesheet" href="{{ static_url('dashboard.css') }}">
 </head>
 <body>
   {% include "_error_body.html" %}

@@ -9,11 +9,8 @@ row's own live region: the type-ahead degrades, and nothing else on the page
 notices.
 """
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -22,10 +19,11 @@ from src.core.models import InfoItem
 from src.core.power_map import PowerMapClient, PowerMapUnavailableError
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.org_row import OrgOption, local_org_options, option_from_hit
+from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/power-map")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 MIN_QUERY = 2
 SEARCH_LIMIT = 10

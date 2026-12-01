@@ -23,68 +23,13 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi import FastAPI, Form
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import PlainTextResponse
-from httpx import ASGITransport, AsyncClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api.errors import raise_envelope, register_error_handlers
 from src.api.main import app as real_app
 from src.dashboard import errors as dashboard_errors
 from src.dashboard.exceptions import DashboardNotFound
-from src.dashboard.main import register_dashboard
-
-# The text an operator must never see on an error page: the exception's own
-# message. Diagnostics live in the log, keyed by the incident id.
-_LEAK = "connection to fintel.example refused (password=hunter2)"
-
-
-@pytest.fixture
-def boom_app() -> FastAPI:
-    """An app wired like the real one, with routes that fail on demand."""
-    app = FastAPI()
-    register_error_handlers(app)
-    register_dashboard(app)
-
-    @app.get("/dashboard/boom")
-    async def _dashboard_boom() -> PlainTextResponse:
-        raise RuntimeError(_LEAK)
-
-    @app.get("/dashboard/conflict")
-    async def _dashboard_conflict() -> PlainTextResponse:
-        raise_envelope(409, "conflict", "An active binding already exists")
-
-    @app.get("/dashboard/missing")
-    async def _dashboard_missing() -> PlainTextResponse:
-        raise DashboardNotFound("Information Item not found")
-
-    @app.post("/dashboard/needs-form")
-    async def _dashboard_needs_form(label: str = Form(...)) -> PlainTextResponse:
-        return PlainTextResponse(label)
-
-    @app.get("/dashboard/server-error")
-    async def _dashboard_server_error() -> PlainTextResponse:
-        raise_envelope(503, "server", "The registry is briefly unavailable")
-
-    @app.get("/api/v1/boom")
-    async def _api_boom() -> PlainTextResponse:
-        raise RuntimeError(_LEAK)
-
-    return app
-
-
-@pytest.fixture
-async def boom_client(boom_app):
-    """Client that lets the handler answer instead of re-raising into the test.
-
-    ``raise_app_exceptions`` defaults to True, which surfaces the exception in
-    the test and never runs `ServerErrorMiddleware`'s handler - the thing under
-    test.
-    """
-    transport = ASGITransport(app=boom_app, raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
+from tests.dashboard.conftest import BOOM_LEAK as _LEAK
 
 
 def _incident_id(body: str) -> str:
