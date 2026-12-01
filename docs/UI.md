@@ -229,8 +229,8 @@ in a release, the bare path outside one (8001, tests, a worktree: `build_id()` i
 A deploy therefore moves every asset URL and no browser needs a hard refresh.
 Every module builds its `Jinja2Templates` with `dashboard_templates()`
 (`src/dashboard/templating.py`), which registers `static_url`; census tests in
-`tests/dashboard/test_static_assets.py` and `test_templating.py` refuse another
-route to either. A CSS `url(` would need the same treatment; `dashboard.css` has none.
+`tests/dashboard/test_static_assets.py` and `test_templating.py` refuse any
+other way to build a static URL or a template environment. A CSS `url(` would need the same treatment; `dashboard.css` has none.
 
 ## Error pages
 
