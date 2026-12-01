@@ -177,6 +177,8 @@ that screen. The entries below stay the inventory line for each route.
 
 **POST `…/{id}/tags`**, **`…/{id}/tags/remove`** - Tags row add (comma-separated) and remove: [TAGS_ROW.md](TAGS_ROW.md) (archiver#362).
 
+**PUT `…/{id}/name`** - rename in place on the Overview header; answers the name row and the page's `<title>` (suffix from `_title_suffix.html`, as `base.html`'s): [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md) (archiver#474).
+
 ## Notifications (`/dashboard/notifications/`)
 
 The list grouped by scope, `GET`/`POST /new`, `GET`/`POST /{id}/edit` and `POST /{id}/delete` (archiver#363): full-page POST→303, a refusal re-renders with 422 and keeps what was typed. Templates `notifications/list.html`, `notifications/form.html`. Each content block has Jinja title and body fields (archiver#367).

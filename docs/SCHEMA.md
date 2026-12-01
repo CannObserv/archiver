@@ -38,6 +38,8 @@ document; the dashboard's Registry badge reports the count
   `pm_org_id TEXT NULL` (archiver#304) — FK → `pm_organizations` (`RESTRICT`, indexed). **While
   set, the stored bag holds no `org.title`/`org.acronym`**: link drops them, writers refuse them,
   unlink writes the org's values back. Written by `link_org` under the InfoItem row lock.
+  `name` — **one writer after create: `rename_info_item`** (#474, the dashboard only), under the
+  row lock; it never touches the bag's `info_item.name`, and nothing announces it.
   `watcher_item_id` — **dropped** (archiver#142). It held *Watcher's* primary key on an *Archiver*
   row, which is the coupling artifact the decoupling epic set out to remove. Announcements key on
   Archiver's own `info_item_id` and Watcher reconciles against that, so nothing allocates a

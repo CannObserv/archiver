@@ -1,0 +1,45 @@
+{#- The Overview's name, editable in place (archiver#474) - included by
+   info_items/detail.html in the .entity-card__header, and returned by a
+   successful PUT .../name.
+
+   Requires `item`. `swapped` is the caller's: a save sets it, adding the
+   top-level <title> htmx lifts into document.title and the script returning
+   focus to the heading - the Save that was clicked is gone. Never on the include.
+
+   The <h1> beside a row-level Edit; Edit opens the input + Cancel + Save below
+   it, by `editableField` (COMPONENTS.md). The heading stays shown while editing:
+   it is the page's landmark. Cancel restores the server-rendered value (x-ref
+   "field") and returns focus to Edit. A refusal is a 422 into #ii-name-error,
+   leaving the typed value on screen. Contract: docs/INFO_ITEM_ACTIONS.md. -#}
+{% if swapped %}<title>{{ item.name }}{% include "_title_suffix.html" %}</title>
+{% endif %}<div id="ii-name" x-data="editableField">
+  <div class="name-row">
+    <h1 class="entity-card__title" id="info-item-heading" tabindex="-1">{{ item.name }}</h1>
+    <button type="button" id="ii-name-edit" class="btn btn--sm btn--secondary" x-ref="edit" x-show="!editing"
+            @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
+            aria-label="Edit name">Edit</button>
+  </div>
+  <form class="field-row name-row__form" x-show="editing" style="display:none;"
+        hx-put="/dashboard/info-items/{{ item.info_item_id }}/name"
+        hx-target="#ii-name" hx-swap="outerHTML"
+        hx-target-422="#ii-name-error"
+        @keydown.escape.prevent="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">
+    <input id="ii-name-input" type="text" name="name" class="form-input form-input--sm"
+           x-ref="field" value="{{ item.name }}" maxlength="{{ max_item_name_length }}"
+           aria-label="Name" autocomplete="off">
+    <div class="field-row__actions">
+      <button type="button" class="btn btn--sm btn--secondary"
+              @click="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
+      <button type="submit" class="btn btn--sm btn--primary">Save</button>
+    </div>
+  </form>
+  <div id="ii-name-error" role="alert" aria-live="polite" aria-atomic="true"></div>
+  {% if swapped %}
+  <script>
+    (function () {
+      var h = document.getElementById("info-item-heading");
+      if (h) { h.focus(); }
+    }());
+  </script>
+  {% endif %}
+</div>
