@@ -4,10 +4,16 @@ import json
 from html.parser import HTMLParser
 
 import pytest
+from fastapi import FastAPI, Form
+from fastapi.responses import PlainTextResponse
+from httpx import ASGITransport, AsyncClient
 
 from src.api.deps import get_redis_client
+from src.api.errors import raise_envelope, register_error_handlers
 from src.api.main import app
 from src.core.models import InfoItem, InfoItemSource, InfoSource
+from src.dashboard.exceptions import DashboardNotFound
+from src.dashboard.main import register_dashboard
 
 _ANNOUNCEABLE_SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}}]
 
@@ -175,3 +181,58 @@ def bind_source():
         return src
 
     return _bind
+
+
+# The text an operator must never see on an error page: the exception's own
+# message. Diagnostics live in the log, keyed by the incident id.
+BOOM_LEAK = "connection to fintel.example refused (password=hunter2)"
+
+
+@pytest.fixture
+def boom_app() -> FastAPI:
+    """An app wired like the real one, with routes that fail on demand.
+
+    Shared by the error-page tests (#178) and the static-asset tests (#584).
+    """
+    app = FastAPI()
+    register_error_handlers(app)
+    register_dashboard(app)
+
+    @app.get("/dashboard/boom")
+    async def _dashboard_boom() -> PlainTextResponse:
+        raise RuntimeError(BOOM_LEAK)
+
+    @app.get("/dashboard/conflict")
+    async def _dashboard_conflict() -> PlainTextResponse:
+        raise_envelope(409, "conflict", "An active binding already exists")
+
+    @app.get("/dashboard/missing")
+    async def _dashboard_missing() -> PlainTextResponse:
+        raise DashboardNotFound("Information Item not found")
+
+    @app.post("/dashboard/needs-form")
+    async def _dashboard_needs_form(label: str = Form(...)) -> PlainTextResponse:
+        return PlainTextResponse(label)
+
+    @app.get("/dashboard/server-error")
+    async def _dashboard_server_error() -> PlainTextResponse:
+        raise_envelope(503, "server", "The registry is briefly unavailable")
+
+    @app.get("/api/v1/boom")
+    async def _api_boom() -> PlainTextResponse:
+        raise RuntimeError(BOOM_LEAK)
+
+    return app
+
+
+@pytest.fixture
+async def boom_client(boom_app):
+    """Client that lets the handler answer instead of re-raising into the test.
+
+    ``raise_app_exceptions`` defaults to True, which surfaces the exception in
+    the test and never runs `ServerErrorMiddleware`'s handler - the thing under
+    test.
+    """
+    transport = ASGITransport(app=boom_app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c

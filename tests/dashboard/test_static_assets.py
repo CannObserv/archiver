@@ -21,13 +21,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
-from fastapi.responses import PlainTextResponse
-from httpx import ASGITransport, AsyncClient
 
-from src.api.errors import register_error_handlers
 from src.dashboard import static_assets
-from src.dashboard.main import register_dashboard
 from src.dashboard.static_assets import IMMUTABLE, REVALIDATE, static_url
 
 _HEADERS = {"X-ExeDev-UserID": "ext-static", "X-ExeDev-Email": "static@example.com"}
@@ -118,22 +113,6 @@ async def test_a_new_build_moves_every_asset_url(client, live_build):
     assert len(before) == len(after) == _BASE_ASSETS
     assert not set(before) & set(after)
     assert [u.replace(_BUILD, _OTHER) for u in before] == after
-
-
-@pytest.fixture
-async def boom_client():
-    """An app wired like the real one, with a route that crashes on cue."""
-    app = FastAPI()
-    register_error_handlers(app)
-    register_dashboard(app)
-
-    @app.get("/dashboard/boom")
-    async def _boom() -> PlainTextResponse:
-        raise RuntimeError("boom")
-
-    transport = ASGITransport(app=app, raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
 
 
 @pytest.mark.parametrize("path", ["/dashboard/boom", "/dashboard/no-such-page"])
