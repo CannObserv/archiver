@@ -1,38 +1,49 @@
-{#- The Overview's name, editable in place (archiver#474) - included by
-   info_items/detail.html in the .entity-card__header, and returned by a
-   successful PUT .../name.
+{#- The Overview's Name row (archiver#474, #583) - included first in
+   info_items/detail.html's .detail-grid, and returned by a successful
+   PUT .../name.
 
-   Requires `item`. `swapped` is the caller's: a save sets it, adding the
-   top-level <title> htmx lifts into document.title and the script returning
-   focus to the heading - the Save that was clicked is gone. Never on the include.
+   Requires `item`. `swapped` is the caller's: a save sets it, adding three
+   things the include never carries - the top-level <title> htmx lifts into
+   document.title, the <h1> out of band (it sits in the header, outside this
+   row), and the script returning focus to that heading, since the Save that
+   was clicked is gone.
 
-   The <h1> beside a row-level Edit; Edit opens the input + Cancel + Save below
-   it, by `editableField` (COMPONENTS.md). The heading stays shown while editing:
-   it is the page's landmark. Cancel restores the server-rendered value (x-ref
-   "field") and returns focus to Edit. A refusal is a 422 into #ii-name-error,
-   leaving the typed value on screen. Contract: docs/INFO_ITEM_ACTIONS.md. -#}
+   A view/edit row on the `editableField` pattern (COMPONENTS.md), shaped as
+   the Organization and Announced cadence rows: the name in a readout spanning
+   the row beside Edit at its right, flipping to the input beside Cancel + Save.
+   Cancel and Escape restore the server-rendered value (x-ref "field") and
+   return focus to Edit. A refusal is a 422 into #ii-name-error, leaving the
+   typed value on screen. Contract: docs/INFO_ITEM_ACTIONS.md. -#}
 {% if swapped %}<title>{{ item.name }}{% include "_title_suffix.html" %}</title>
-{% endif %}<div id="ii-name" x-data="editableField">
-  <div class="name-row">
-    <h1 class="entity-card__title" id="info-item-heading" tabindex="-1">{{ item.name }}</h1>
-    <button type="button" id="ii-name-edit" class="btn btn--sm btn--secondary" x-ref="edit" x-show="!editing"
-            @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
-            aria-label="Edit name">Edit</button>
-  </div>
-  <form class="field-row name-row__form" x-show="editing" style="display:none;"
-        hx-put="/dashboard/info-items/{{ item.info_item_id }}/name"
-        hx-target="#ii-name" hx-swap="outerHTML"
-        hx-target-422="#ii-name-error"
-        @keydown.escape.prevent="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">
-    <input id="ii-name-input" type="text" name="name" class="form-input form-input--sm"
-           x-ref="field" value="{{ item.name }}" maxlength="{{ max_item_name_length }}"
-           aria-label="Name" autocomplete="off">
-    <div class="field-row__actions">
-      <button type="button" class="btn btn--sm btn--secondary"
-              @click="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
-      <button type="submit" class="btn btn--sm btn--primary">Save</button>
+{% with oob = true %}{% include "info_items/_name_heading.html" %}{% endwith %}
+{% endif %}<div id="ii-name" class="detail-grid__item detail-grid__item--full">
+  <div class="field-row-group" x-data="editableField">
+    <label class="field-row__label" id="ii-name-label" for="ii-name-input">Name</label>
+
+    <div class="field-row" x-show="!editing">
+      <div class="field-row__readout">{{ item.name }}</div>
+      <div class="field-row__actions">
+        <button type="button" id="ii-name-edit" class="btn btn--sm btn--secondary" x-ref="edit"
+                @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
+                aria-label="Edit name">Edit</button>
+      </div>
     </div>
-  </form>
+
+    <form class="field-row" x-show="editing" style="display:none;"
+          hx-put="/dashboard/info-items/{{ item.info_item_id }}/name"
+          hx-target="#ii-name" hx-swap="outerHTML"
+          hx-target-422="#ii-name-error"
+          @keydown.escape.prevent="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">
+      <input id="ii-name-input" type="text" name="name" class="form-input form-input--sm"
+             x-ref="field" value="{{ item.name }}" maxlength="{{ max_item_name_length }}"
+             autocomplete="off">
+      <div class="field-row__actions">
+        <button type="button" class="btn btn--sm btn--secondary"
+                @click="cancelEdit(); document.getElementById('ii-name-error').innerHTML = ''; $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
+        <button type="submit" class="btn btn--sm btn--primary">Save</button>
+      </div>
+    </form>
+  </div>
   <div id="ii-name-error" role="alert" aria-live="polite" aria-atomic="true"></div>
   {% if swapped %}
   <script>
