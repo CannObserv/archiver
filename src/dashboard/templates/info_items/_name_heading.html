@@ -1,0 +1,5 @@
+{#- The InfoItem page's <h1> (archiver#474, #583): included by detail.html's
+   header, and by a rename's answer with `oob` set, so the heading follows the
+   Name row's save out of band. Never carries a control: the name is edited in
+   its own Overview row (_name_row.html). -#}
+<h1 class="entity-card__title" id="info-item-heading" tabindex="-1"{% if oob %} hx-swap-oob="true"{% endif %}>{{ item.name }}</h1>

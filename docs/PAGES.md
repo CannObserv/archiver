@@ -177,7 +177,7 @@ that screen. The entries below stay the inventory line for each route.
 
 **POST `…/{id}/tags`**, **`…/{id}/tags/remove`** - Tags row add (comma-separated) and remove: [TAGS_ROW.md](TAGS_ROW.md) (archiver#362).
 
-**PUT `…/{id}/name`** - rename in place on the Overview header; answers the name row and the page's `<title>` (suffix from `_title_suffix.html`, as `base.html`'s): [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md) (archiver#474).
+**PUT `…/{id}/name`** - rename in place in the Overview's Name row; answers the row, the `<h1>` out of band and the page's `<title>` (suffix from `_title_suffix.html`, as `base.html`'s): [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md) (archiver#474).
 
 ## Notifications (`/dashboard/notifications/`)
 

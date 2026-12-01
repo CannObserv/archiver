@@ -20,13 +20,15 @@ control characters - stricter than the API's create, which strips nothing and
 takes a newline (and 500s on a NUL). It locks the
 row `FOR NO KEY UPDATE`, so two tabs serialize: last write wins, and each logs the
 name it replaced. **200** answers `_name_row.html` (`#ii-name`, `outerHTML`) with a
-top-level `<title>`, which htmx lifts into `document.title`, and focuses
+top-level `<title>`, which htmx lifts into `document.title`, and the `<h1>`
+out of band (`_name_heading.html`, outside the row), and focuses
 `#info-item-heading`. **422** (blank, too long, a control character) lands in `#ii-name-error`, the typed
 value kept; an unknown item is a 404. The stored name again writes nothing (no
 `updated_at` bump) and logs nothing. A rename logs one INFO `info item renamed`:
 `info_item_id`, `old_name`, `new_name`, `surface`, `changed_by` (`app_users.id`,
-never an email - #567's rule). The heading stays shown while editing; Cancel and
-Escape restore the stored value and refocus Edit. Allowed on an archived item.
+never an email - #567's rule). The row is the Organization row's shape (#583): a
+readout spanning the row, Edit at its right; Cancel and Escape restore the stored
+value and refocus Edit. Allowed on an archived item.
 **It touches nothing else:** the rep bag's `info_item.name` is its own value and
 `info.registry` carries no name, so nothing announces and no path moves.
 Notifications take the new name at their next compose. **Known limit:** the

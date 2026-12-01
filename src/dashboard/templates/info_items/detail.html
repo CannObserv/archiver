@@ -13,7 +13,7 @@
       <div class="entity-card__header">
         <div>
           <p class="eyebrow">Information Item</p>
-          {% include "info_items/_name_row.html" %}
+          {% include "info_items/_name_heading.html" %}
           <p class="entity-card__id text-sm text-muted" style="margin:var(--space-1) 0 var(--space-2);">
             {{ copyable(item.info_item_id) }}
           </p>
@@ -33,6 +33,7 @@
       </div>
 
       <div class="detail-grid">
+        {% include "info_items/_name_row.html" %}
         {% if item.description %}
         <div class="detail-grid__item">
           <span class="detail-grid__label">Description</span>

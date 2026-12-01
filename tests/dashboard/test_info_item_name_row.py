@@ -59,19 +59,46 @@ def _renamed(caplog) -> list[logging.LogRecord]:
 # --- The row on the page ---
 
 
+_HEADING = '<h1 class="entity-card__title" id="info-item-heading" tabindex="-1">'
+
+
+def _between(html: str, start: str, end: str) -> str:
+    return html[html.index(start) : html.index(end)]
+
+
 @pytest.mark.asyncio
-async def test_the_heading_sits_in_the_name_row_with_an_edit_control(client, session):
+async def test_the_heading_is_plain_and_carries_no_control(client, session):
+    """#583: no Edit beside the <h1>; the name is edited in its own row."""
     item = await _item(session)
 
     r = await client.get(_detail(item), headers=_HEADERS)
 
     assert r.status_code == 200
-    assert 'id="ii-name"' in r.text
-    assert 'id="info-item-heading" tabindex="-1">WSLCB - Rules</h1>' in r.text
-    assert 'aria-label="Edit name"' in r.text
-    assert r.text.index('id="ii-name"') < r.text.index('id="info-item-heading"')
-    # Still the Overview header, before the ULID.
-    assert r.text.index('id="info-item-heading"') < r.text.index(str(item.info_item_id))
+    assert _HEADING + "WSLCB - Rules</h1>" in r.text
+    header = _between(r.text, 'class="entity-card__header"', 'class="detail-grid"')
+    assert "Edit" not in header
+    assert "hx-swap-oob" not in header
+
+
+@pytest.mark.asyncio
+async def test_the_name_is_a_field_row_first_in_the_overview_grid(client, session):
+    """#583: the Organization row's shape - a label, a readout spanning the row,
+    Edit at its right in .field-row__actions - first in the .detail-grid."""
+    item = await _item(session)
+
+    r = await client.get(_detail(item), headers=_HEADERS)
+
+    grid = r.text[r.text.index('class="detail-grid"') :]
+    assert grid.index('id="ii-name"') < grid.index('id="ii-org"')
+    row = _between(grid, 'id="ii-name"', 'id="ii-org"')
+    assert "detail-grid__item--full" in r.text[r.text.index('id="ii-name"') - 80 :][:200]
+    assert 'class="field-row-group" x-data="editableField"' in row
+    assert (
+        '<label class="field-row__label" id="ii-name-label" for="ii-name-input">Name</label>' in row
+    )
+    assert '<div class="field-row__readout">WSLCB - Rules</div>' in row
+    actions = row[row.index('class="field-row__actions"') :]
+    assert 'aria-label="Edit name"' in actions[: actions.index("</div>")]
 
 
 @pytest.mark.asyncio
@@ -110,7 +137,12 @@ async def test_a_rename_stores_the_trimmed_name_and_answers_the_row(client, sess
 
     assert r.status_code == 200
     assert 'id="ii-name"' in r.text
-    assert ">WSLCB - Board Rules</h1>" in r.text
+    assert '<div class="field-row__readout">WSLCB - Board Rules</div>' in r.text
+    # The <h1> follows out of band (#583): it sits outside the row.
+    assert (
+        '<h1 class="entity-card__title" id="info-item-heading" tabindex="-1"'
+        ' hx-swap-oob="true">WSLCB - Board Rules</h1>'
+    ) in r.text
     # Focus back on the heading: the Save that was clicked is gone.
     assert 'getElementById("info-item-heading")' in r.text
     await session.refresh(item)
@@ -157,7 +189,7 @@ async def test_the_same_name_is_a_quiet_no_op(client, session, caplog):
         r = await client.put(_put(item), headers=_HEADERS, data={"name": " WSLCB - Rules "})
 
     assert r.status_code == 200
-    assert ">WSLCB - Rules</h1>" in r.text
+    assert ">WSLCB - Rules</h1>" in r.text  # the out-of-band heading, unchanged
     assert _renamed(caplog) == []
     await session.refresh(item)
     assert item.updated_at == stamp

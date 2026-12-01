@@ -9,7 +9,8 @@ What the HTML tests can't see:
   ``document.title``: the tab names the new name with no reload.
 - **The inline refusal.** A blank save leaves the typed value on screen beside
   the error, stores nothing, and keeps the title.
-- **The phone width.** At #400's 390 px a long name wraps beside Edit, and the
+- **The row's shape** (#583). The Organization row's: the readout spans the
+  row with Edit at its right edge, at 1280 px and at #400's 390 px, and the
   page doesn't scroll sideways.
 """
 
@@ -21,7 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.core.models import InfoItem
-from tests.browser.conftest import PHONE, OpenPage
+from tests.browser.conftest import DESKTOP, PHONE, OpenPage
 
 _NAME = "WSLCB - Rules"
 _SUFFIX = " - Cannabis Observer"
@@ -133,9 +134,12 @@ async def test_a_blank_save_is_refused_inline(
     assert await page.locator("#ii-name-error").inner_text() == ""
 
 
-async def test_a_long_name_wraps_beside_edit_at_phone_width(
-    open_page: OpenPage, test_engine, item_id: str
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+async def test_the_readout_spans_the_row_with_edit_at_its_right_edge(
+    open_page: OpenPage, test_engine, item_id: str, width: int
 ) -> None:
+    """#583: the Organization row's shape - the readout takes the row, Edit sits
+    at its right edge, level with it - and the heading carries no control."""
     long_name = "Washington State Liquor and Cannabis Board - " + "Rulemaking " * 12
     factory = async_sessionmaker(test_engine)
     async with factory() as s:
@@ -143,14 +147,20 @@ async def test_a_long_name_wraps_beside_edit_at_phone_width(
         item.name = long_name.strip()
         await s.commit()
 
-    page = await open_page(f"/dashboard/info-items/{item_id}", width=PHONE)
+    page = await open_page(f"/dashboard/info-items/{item_id}", width=width)
 
-    heading = await page.locator("#info-item-heading").bounding_box()
-    edit = await page.get_by_role("button", name="Edit name").bounding_box()
-    assert heading is not None and edit is not None
-    # Beside, not below: Edit starts level with the heading's first line.
-    assert edit["x"] > heading["x"] + heading["width"] - 1
-    assert abs(edit["y"] - heading["y"]) < 16
+    row = await page.locator("#ii-name").bounding_box()
+    readout = await page.locator("#ii-name .field-row__readout").bounding_box()
+    edit = await page.locator("#ii-name-edit").bounding_box()
+    assert row is not None and readout is not None and edit is not None
+    # Edit at the far right of the row, beside the readout rather than below it.
+    assert abs((edit["x"] + edit["width"]) - (row["x"] + row["width"])) < 2
+    assert edit["x"] >= readout["x"] + readout["width"]
+    assert edit["y"] < readout["y"] + readout["height"]
+    # The readout takes the rest of the row.
+    assert readout["width"] > row["width"] - edit["width"] - 40
+    header = page.locator(".entity-card__header")
+    assert await header.get_by_role("button", name="Edit name").count() == 0
     overflow = await page.evaluate(
         "document.documentElement.scrollWidth - document.documentElement.clientWidth"
     )

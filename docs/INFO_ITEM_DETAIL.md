@@ -19,7 +19,7 @@ item's `watch_spec` or `rep_fields` fails its current schema - a linked item's b
 judged for the `org.title`/`org.acronym` it may not carry. Rendered from the page load, not
 from any section's partial, so a fix in the Watcher or Fields section clears it on reload.
 
-1. **Overview** - `.entity-card` header (canonical detail-screen pattern, #81): `.eyebrow` "Information Item" kicker → the name row (`_name_row.html`, `#ii-name`, archiver#474): `<h1 class="entity-card__title" id="info-item-heading" tabindex="-1">` beside Edit, renamed in place ([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)) → copyable ULID (shared `copyable` macro) → domain badge linking to `/dashboard/domains/{name}`, or a muted "No primary source" when unbound, then an `archived` (`badge--warning`) badge while the item's watch is archived (archiver#361 - watch-only, so nothing else on the page locks; Restore is in section 3); `.detail-grid` with description, owner (if set), created_at. Watcher status is deliberately absent here - the status and its controls live in section 3 (#62).
+1. **Overview** - `.entity-card` header (canonical detail-screen pattern, #81): `.eyebrow` "Information Item" kicker → `<h1 class="entity-card__title" id="info-item-heading" tabindex="-1">` name (`_name_heading.html`, no control) → copyable ULID (shared `copyable` macro) → domain badge linking to `/dashboard/domains/{name}`, or a muted "No primary source" when unbound, then an `archived` (`badge--warning`) badge while the item's watch is archived (archiver#361 - watch-only, so nothing else on the page locks; Restore is in section 3); `.detail-grid` with **Name** first (`_name_row.html`, `#ii-name`, #474/#583: the Organization row's view/edit shape, renamed in place - [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)), then description, owner (if set), created_at. Watcher status is deliberately absent here - the status and its controls live in section 3 (#62).
 
    **Organization** (archiver#306) - `info_items/_org_row.html` (`#ii-org`), a full-width `.detail-grid` cell: the linked Power Map org with worded notices, an `orgCombobox` type-ahead, Link / Unlink through `link_org`. Contract: [ORG_ROW.md](ORG_ROW.md). **Tags** (`#ii-tags`, archiver#362) - chips with ×, a comma-separated add: [TAGS_ROW.md](TAGS_ROW.md). **Notified by** (`#ii-notified-by`, archiver#363) - read-only: [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
@@ -89,7 +89,7 @@ Partial templates under `info_items/`:
 | `_watch_check.html` | `#watch-check` (its poll; in the header) | never checked / polling (pending, no answer) / inert |
 | `_cadence_editor.html` | - (included, `hx-swap="none"`) | view / edit (`editableField`) |
 | `_temporal_profile.html` | - (included, `hx-swap="none"`) | none / profile; view / edit (inline `x-data`) |
-| `_name_row.html` | `#ii-name` (Save's 200; a 422 into `#ii-name-error`) | view / edit (`editableField`) |
+| `_name_row.html` | `#ii-name` (Save's 200, with `_name_heading.html` out of band; a 422 into `#ii-name-error`) | view / edit (`editableField`) |
 | `_org_row.html` | `#ii-org` (Link / Unlink's 200 via `HX-Retarget`) | not linked / linked; view / edit ([ORG_ROW.md](ORG_ROW.md)) |
 | `_rep_fields.html` | `#ii-rep-fields` (the re-fetch; a save's 200 via `HX-Retarget`) | rows / no rows; per row via `_rep_fields_status.html` |
 | `_rep_fields_status.html` | `#rf-status-<ns>-<key>` (included; out of band from the readout) | `stored`, `override`, `from_power_map`, `slugs_to_nothing`, `missing` |
