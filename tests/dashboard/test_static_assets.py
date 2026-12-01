@@ -29,7 +29,7 @@ _HEADERS = {"X-ExeDev-UserID": "ext-static", "X-ExeDev-Email": "static@example.c
 _BUILD = "abc123def456"
 _OTHER = "0123456789ab"
 #: base.html's assets. Adding one? Raise this and _REFERENCES (_error.html adds 1).
-_BASE_ASSETS = 9
+_BASE_ASSETS = 10
 _REFERENCES = _BASE_ASSETS + 1
 _TEMPLATES = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates"
 
@@ -64,6 +64,25 @@ def _asset_urls(html: str) -> list[str]:
     parser = _AssetRefs()
     parser.feed(html)
     return parser.urls
+
+
+class _BuildMeta(HTMLParser):
+    """Every ``<meta name="archiver-build">`` content in a document (#586)."""
+
+    def __init__(self):
+        super().__init__()
+        self.builds: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and a.get("name") == "archiver-build":
+            self.builds.append(a.get("content") or "")
+
+
+def _build_metas(html: str) -> list[str]:
+    parser = _BuildMeta()
+    parser.feed(html)
+    return parser.builds
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +141,54 @@ async def test_the_error_page_stylesheet_carries_the_build(boom_client, live_bui
 
     assert r.status_code in (404, 500)
     assert _asset_urls(r.text) == [f"/dashboard/static/dashboard.css?v={_BUILD}"]
+
+
+# ---------------------------------------------------------------------------
+# The build <meta>: what stale-build.js compares across a boosted swap (#586)
+# ---------------------------------------------------------------------------
+
+
+async def test_base_html_names_its_build(client, live_build):
+    r = await client.get("/dashboard/", headers=_HEADERS)
+
+    assert _build_metas(r.text) == [_BUILD]
+
+
+async def test_a_boosted_page_names_its_build(client, live_build):
+    """What the listener reads: the response to the boosted GET itself."""
+    boosted = {**_HEADERS, "HX-Request": "true", "HX-Boosted": "true"}
+    r = await client.get("/dashboard/", headers=boosted)
+
+    assert _build_metas(r.text) == [_BUILD]
+
+
+async def test_the_build_meta_is_empty_outside_a_release(client, live_build):
+    """Empty is never a mismatch, so 8001 and the suite never reload a click."""
+    live_build(None)
+    r = await client.get("/dashboard/", headers=_HEADERS)
+
+    assert _build_metas(r.text) == [""]
+
+
+@pytest.mark.parametrize("path", ["/dashboard/boom", "/dashboard/no-such-page"])
+async def test_a_boosted_failure_names_its_build(boom_client, live_build, path):
+    """A new release's 404 or 500 must reload too, not swap into the old ``<head>``."""
+    r = await boom_client.get(path, headers={"HX-Request": "true", "HX-Boosted": "true"})
+
+    assert r.status_code in (404, 500)
+    assert _build_metas(r.text) == [_BUILD]
+
+
+async def test_a_partial_failure_names_no_build(boom_client, live_build):
+    """A partial is never boosted; no ``<meta>`` is the listener's "don't act"."""
+    r = await boom_client.get("/dashboard/boom", headers={"HX-Request": "true"})
+
+    assert _build_metas(r.text) == []
+
+
+def test_base_html_loads_stale_build_js():
+    """The listener has to be in the *old* tab's ``<head>`` to act at all."""
+    assert "{{ static_url('stale-build.js') }}" in (_TEMPLATES / "base.html").read_text()
 
 
 # ---------------------------------------------------------------------------

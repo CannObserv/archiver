@@ -18,6 +18,11 @@ the next plain reload through an ``ETag`` 304.
 
 ``static_url`` needs neither a request nor the route table, so the error pages
 can call it while the thing that failed is the request itself (``_error.html``).
+
+URLs reach only a *full* load. A boosted navigation keeps the page's ``<head>``,
+so every full page also names its build in ``<meta name="archiver-build">``
+(``page_build``), and ``static/stale-build.js`` turns a boosted GET whose
+response names another build into a full load (#586).
 """
 
 from urllib.parse import parse_qs
@@ -42,6 +47,11 @@ def static_url(path: str) -> str:
     build = build_id()
     url = f"{STATIC_MOUNT}/{path}"
     return f"{url}?v={build}" if build else url
+
+
+def page_build() -> str:
+    """The live build for ``<meta name="archiver-build">``; empty outside a release."""
+    return build_id() or ""
 
 
 def cache_control(scope: Scope) -> str:

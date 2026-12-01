@@ -227,11 +227,13 @@ in a release, the bare path outside one (8001, tests, a worktree: `build_id()` i
   plain reload, through an `ETag` 304.
 
 A deploy therefore moves every asset URL, and the next full page load fetches
-the new files without a hard refresh. **Not a boosted navigation:** htmx swaps
-`<body>` and `<title>` only, so a tab open across a deploy keeps the old
-`<head>` until a full load (#586).
+the new files without a hard refresh. A boosted navigation swaps `<body>` and
+`<title>` only and keeps the old `<head>`, so every full page also names its
+build in `<meta name="archiver-build">` (`page_build()`, empty outside a
+release), and `stale-build.js` turns a boosted GET that crosses a deploy into a
+full load (#586, § Document-level scripts).
 Every module builds its `Jinja2Templates` with `dashboard_templates()`
-(`src/dashboard/templating.py`), which registers `static_url`; census tests in
+(`src/dashboard/templating.py`), which registers `static_url` and `page_build`; census tests in
 `tests/dashboard/test_static_assets.py` and `test_templating.py` refuse any
 other way to build a static URL or a template environment. A CSS `url(` would need the same treatment; `dashboard.css` has none.
 
@@ -240,11 +242,12 @@ other way to build a static URL or a template environment. A CSS `url(` would ne
 Rendered by the exception handlers in `src/dashboard/errors.py` on any
 `/dashboard` path; [PAGES.md](PAGES.md) keeps the pointer entry.
 
-- `_error.html` - standalone document (`<!doctype html>`, its own stylesheet
-  link), returned when the request carries no `HX-Request` header: a hard load,
-  a reload, a typed URL.
+- `_error.html` - standalone document (`<!doctype html>`, its stylesheet link,
+  the build `<meta>`), returned to a hard load, a reload, a typed URL, and a
+  **boosted** navigation: htmx takes its `<body>` and `<title>` as it does any
+  page's, and its `<meta>` lets `stale-build.js` see a new release (#586).
 - `_error_body.html` - the `<main class="error-page">` block alone, returned to
-  an htmx request because the swap lands inside the existing `<body>`.
+  a **partial** htmx request, whose body is discarded or retargeted.
   `_error.html` includes it, so the two cannot drift.
 
 Both render from `heading`, `message`, and an optional `incident_id` only -
@@ -331,5 +334,42 @@ not yet decided whether an `hx-target-422` claims this failure. The deferred
 check reads `detail.shouldSwap`: set means the error is already going somewhere
 visible, and toasting would report it twice.
 
+A boosted error from **another build** never reaches this: `stale-build.js`
+cancels that swap with `preventDefault`, which htmx honours over `shouldSwap`
+in either listener order.
+
 The server half - which paths render HTML, and why `_error.html` does not extend
 `base.html` - is in [HTMX.md](HTMX.md) § Failures are surfaced, not swallowed.
+
+### `stale-build.js`
+
+A boosted navigation across a deploy loads a whole document (archiver#586).
+htmx 2.0.8 core (no head-support extension) swaps `<body>` and `<title>` and
+drops the response's `<head>`, so without this a tab left open across a deploy
+runs the old release's CSS and JS under every new page: #583's symptom, or a
+template calling an Alpine component the old `main.js` never defined.
+
+**Listens for:** `htmx:beforeSwap`. On a **boosted GET** (`detail.boosted`,
+`detail.requestConfig.verb`) whose response's `<meta name="archiver-build">`
+names a different build from the page's own, it calls `preventDefault` (htmx
+then skips the swap and the extension hooks) and `location.assign`s the
+response URL: `pathInfo.responsePath` (where a redirect landed) plus the link's
+`#anchor`. Error pages included: a boosted failure gets the full `_error.html`.
+
+**Leaves alone, so they swap as before:**
+- **POSTs.** The write has happened and the next GET reloads; a 303 the XHR
+  followed still reports `verb: "post"`.
+- **Partials** (polls, row saves, `hx-get` fragments): not boosted, and no
+  `<meta>`. **Known limit:** a stale tab's partials render new-release markup
+  into the old `<head>` until the next boosted click or reload.
+- **An empty or missing build on either side** (8001, the suite, a page from
+  before #586). Empty is never a mismatch, so a full load cannot bounce.
+
+Back and forward need nothing: `main.js` sets `historyCacheSize = 0` and
+`refreshOnHistoryMiss`, so they are full loads already. **Costs** what any full
+load does: Alpine state and unsaved input on the page being left are dropped,
+acceptable for a link the operator chose to follow. Tested on simulated details
+(`stale-build.test.js`) and against the real htmx with `htmx-errors.js` loaded
+(`stale-build-htmx.test.js`); the browser tier cannot vary the build. It acts
+from the *old* tab's JS, so production first proves it on the deploy after the
+one that shipped it.

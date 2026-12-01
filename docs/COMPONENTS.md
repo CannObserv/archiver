@@ -9,8 +9,8 @@ the index into them; `docs/STYLE.md` carries the CSS classes they toggle.
 
 > **AGENTS.md enforcement:** update this file in the same commit as any change
 > to a JS module under `src/dashboard/static/`.
-> The three document-level scripts (`flash.js`, `dark-mode.js`, `htmx-errors.js`)
-> are catalogued in [UI.md](UI.md) instead, so a change to one updates that file.
+> The document-level scripts listed below are catalogued in [UI.md](UI.md)
+> instead, so a change to one updates that file.
 
 ---
 
@@ -18,9 +18,9 @@ All components registered as `Alpine.data('name', factory)` in `main.js` before 
 
 `configureHtmx` empties `attributesToSettle`, or settle undoes `x-show` on id'd swapped elements (#358; why: SCREENS.md, HTMX mutations).
 
-Three JS modules under `src/dashboard/static/` register **no** Alpine component
+Five JS modules under `src/dashboard/static/` register **no** Alpine component
 and are catalogued in [UI.md](UI.md) § Document-level scripts instead: `flash.js`,
-`dark-mode.js`, and `htmx-errors.js`. They attach document-level listeners at
+`dark-mode.js`, `sidebar-drawer.js`, `htmx-errors.js`, and `stale-build.js`. They attach document-level listeners at
 load and are wired only by their `<script>` tag in `base.html`.
 
 ## Catalogue index
