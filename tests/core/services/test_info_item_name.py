@@ -46,6 +46,18 @@ def test_a_blank_name_is_refused(raw):
         normalize_name(raw)
 
 
+@pytest.mark.parametrize("raw", ["a\x00b", "line one\nline two", "tab\there", "bell\x07"])
+def test_a_control_character_is_refused(raw):
+    """CR 1: Postgres refuses NUL (a 500, not a 422), and a newline or tab breaks
+    the heading, title and notice subject. The tag rule's precedent."""
+    with pytest.raises(InfoItemNameError, match="control character"):
+        normalize_name(raw)
+
+
+def test_surrounding_whitespace_is_stripped_not_refused():
+    assert normalize_name("\n\t Name \r\n") == "Name"
+
+
 def test_a_name_at_the_limit_is_kept_and_one_over_is_refused():
     assert normalize_name("x" * MAX_NAME_LENGTH) == "x" * MAX_NAME_LENGTH
     # Counted after the strip: surrounding spaces never push a name over.

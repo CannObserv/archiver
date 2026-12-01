@@ -164,7 +164,7 @@ async def test_the_same_name_is_a_quiet_no_op(client, session, caplog):
 
 @pytest.mark.parametrize(
     ("posted", "said"),
-    [("", "blank"), ("   ", "blank"), ("x" * 201, "200")],
+    [("", "blank"), ("   ", "blank"), ("x" * 201, "200"), ("a\x00b", "control character")],
 )
 @pytest.mark.asyncio
 async def test_a_blank_or_over_long_name_is_an_inline_error(client, session, caplog, posted, said):

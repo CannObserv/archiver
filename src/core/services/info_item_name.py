@@ -2,8 +2,11 @@
 
 **The rule** is the API's create limit, read off the ``info_items.name`` column
 (``String(200)``) so nothing restates it: the name is stripped, then must be
-non-blank and at most 200 characters. ``InfoItemCreate`` declares the same
-limit; a test pins the two together.
+non-blank, at most 200 characters, and free of control characters.
+``InfoItemCreate`` declares the same length limit; a test pins the two
+together. The control-character refusal is stricter than the API's create: a
+NUL is refused by Postgres (a 500), and a newline or tab breaks the heading,
+the page title and a notice's subject (the tag rule's precedent, #362).
 
 **The write** (the caller commits) locks the row ``FOR NO KEY UPDATE`` - the tag
 service's lock - so the old name it reports is the one it actually replaced:
@@ -17,6 +20,7 @@ carries no name, and nothing announces. Notifications read the name when they
 are composed. Allowed on an archived item: archive is watch-only (#361).
 """
 
+import unicodedata
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -46,12 +50,15 @@ class Rename:
 
 
 def normalize_name(raw: str) -> str:
-    """The stored form of ``raw``: stripped; raises ``InfoItemNameError`` if blank or too long."""
+    """The stored form of ``raw``: stripped; ``InfoItemNameError`` if blank, too long or
+    holding a control character."""
     name = raw.strip()
     if not name:
         raise InfoItemNameError("the name is blank")
     if len(name) > MAX_NAME_LENGTH:
         raise InfoItemNameError(f"the name is over {MAX_NAME_LENGTH} characters")
+    if any(unicodedata.category(c) == "Cc" for c in name):
+        raise InfoItemNameError("the name holds a control character")
     return name
 
 

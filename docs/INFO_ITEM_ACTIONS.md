@@ -14,12 +14,13 @@ these routes. This is the behaviour behind them.
 
 **`name`** (archiver#474; dashboard only, no API route - operator, 2026-12-01).
 `PUT …/{id}/name` (form `name`) through `rename_info_item`
-(`src/core/services/info_item_name.py`): stripped, then non-blank and at most the
-column's 200 characters (`InfoItemCreate`'s limit, pinned by a test). It locks the
+(`src/core/services/info_item_name.py`): stripped, then non-blank, at most the
+column's 200 characters (`InfoItemCreate`'s limit, pinned by a test), and free of
+control characters. It locks the
 row `FOR NO KEY UPDATE`, so two tabs serialize: last write wins, and each logs the
 name it replaced. **200** answers `_name_row.html` (`#ii-name`, `outerHTML`) with a
 top-level `<title>`, which htmx lifts into `document.title`, and focuses
-`#info-item-heading`. **422** (blank, too long) lands in `#ii-name-error`, the typed
+`#info-item-heading`. **422** (blank, too long, a control character) lands in `#ii-name-error`, the typed
 value kept; an unknown item is a 404. The stored name again writes nothing (no
 `updated_at` bump) and logs nothing. A rename logs one INFO `info item renamed`:
 `info_item_id`, `old_name`, `new_name`, `surface`, `changed_by` (`app_users.id`,
