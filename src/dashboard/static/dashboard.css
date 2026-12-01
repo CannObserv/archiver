@@ -788,6 +788,14 @@ a.badge:hover { text-decoration: underline; }
    Source Specification editor, #185). The header owns the gap below itself, so
    the heading's own margins must not add to it. */
 .entity-card__header > h2 { margin: 0; }
+/* The InfoItem name row (archiver#474): the <h1> with its Edit beside it. The
+   heading shrinks and wraps (the title rule's `anywhere`) rather than pushing
+   Edit onto a line of its own, so a long name under 640 px stays one block
+   with the button at its top right. The edit form opens below the heading. */
+.name-row { display: flex; align-items: flex-start; gap: var(--space-2); }
+.name-row > .btn { flex: 0 0 auto; }
+.name-row__form { margin-top: var(--space-2); }
+.name-row__form > .form-input { flex: 1 1 14rem; min-width: 0; }
 /* Eyebrow: a small uppercase kicker label above an entity-card title (e.g. the
    entity kind). Non-interactive - distinct from a breadcrumb. */
 .eyebrow {

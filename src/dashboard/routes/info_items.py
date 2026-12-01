@@ -37,6 +37,14 @@ from src.core.replication.providers import UNWRITABLE_PROVIDERS
 from src.core.services import info_item_lifecycle, info_item_tags, notification_subscriptions
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
+from src.core.services.info_item_name import (
+    MAX_NAME_LENGTH,
+    InfoItemNameError,
+    rename_info_item,
+)
+from src.core.services.info_item_name import (
+    InfoItemNotFoundError as RenameItemNotFoundError,
+)
 from src.core.services.persist_issuance import is_persistable, revision_store_commands
 from src.core.services.registry_announcement import (
     announce_info_item,
@@ -140,6 +148,8 @@ from src.dashboard.watch_panel import build_watch_context
 router = APIRouter(prefix="/dashboard/info-items")
 
 _templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+# The name input's maxlength (archiver#474): the column's, read in one place.
+_templates.env.globals["max_item_name_length"] = MAX_NAME_LENGTH
 
 logger = get_logger(__name__)
 
@@ -838,6 +848,61 @@ async def remove_tag(
     item = await info_item_tags.remove_tag(session, item.info_item_id, tag)
     await session.commit()
     return _tags_row(request, item, "remove")
+
+
+# ---------------------------------------------------------------------------
+# The Overview's name  (archiver#474)
+# ---------------------------------------------------------------------------
+#
+# Dashboard only (operator, 2026-12-01): no API route. Its own swap target,
+# `#ii-name`; a refusal is a 422 into `#ii-name-error`. Nothing announces.
+
+
+@router.put("/{item_id}/name", response_class=HTMLResponse)
+async def put_name(
+    item_id: str,
+    request: Request,
+    name: str = Form(default=""),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """HTMX: rename the item through ``rename_info_item`` (archiver#474).
+
+    Stores the trimmed name and answers with the row plus a top-level
+    ``<title>`` (htmx sets ``document.title`` from it), focus on the heading. A
+    blank name or one over the column's 200 characters is a 422 into the row's
+    inline error, storing nothing. Saving the stored name writes and logs
+    nothing. A rename logs one INFO line - old and new name, and the actor by
+    ``app_users.id``, never an email (#567's rule). Two tabs: last write wins.
+    """
+    item = await _resolve_item(item_id, session)
+    try:
+        rename = await rename_info_item(session, item.info_item_id, name)
+    except InfoItemNameError as e:
+        return _templates.TemplateResponse(
+            request,
+            "info_items/_name_error.html",
+            {"message": f"Not renamed: {e}."},
+            status_code=422,
+        )
+    except RenameItemNotFoundError as e:
+        raise DashboardNotFound("Information Item not found") from e
+    await session.commit()
+    if rename is not None:
+        item = rename.item
+        logger.info(
+            "info item renamed",
+            extra={
+                "info_item_id": str(item.info_item_id),
+                "old_name": rename.old_name,
+                "new_name": rename.new_name,
+                "surface": "dashboard",
+                "changed_by": str(user.id),
+            },
+        )
+    return _templates.TemplateResponse(
+        request, "info_items/_name_row.html", {"item": item, "swapped": True}
+    )
 
 
 # ---------------------------------------------------------------------------

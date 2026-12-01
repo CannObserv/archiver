@@ -13,7 +13,7 @@
       <div class="entity-card__header">
         <div>
           <p class="eyebrow">Information Item</p>
-          <h1 class="entity-card__title" id="info-item-heading" tabindex="-1">{{ item.name }}</h1>
+          {% include "info_items/_name_row.html" %}
           <p class="entity-card__id text-sm text-muted" style="margin:var(--space-1) 0 var(--space-2);">
             {{ copyable(item.info_item_id) }}
           </p>

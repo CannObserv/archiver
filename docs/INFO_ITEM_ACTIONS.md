@@ -1,8 +1,8 @@
 # Dashboard - the Information Item detail screen's action routes
 
-**The InfoItem hub's action-route contracts: the shared Watcher-POST contract,
-the routes retired with the SDK, and the always-200 always-flash replication
-outcome rule.** Split out of [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md), which
+**The InfoItem hub's action-route contracts: the Overview's rename, the shared
+Watcher-POST contract, the routes retired with the SDK, and the always-200
+always-flash replication outcome rule.** Split out of [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md), which
 keeps the screen's sections, partials and swap targets, when that file passed
 its context budget. [PAGES.md](PAGES.md) keeps the inventory line for each
 route; a behaviour change updates both, in the same commit.
@@ -11,6 +11,26 @@ route; a behaviour change updates both, in the same commit.
 
 Moved here from [PAGES.md](PAGES.md), which keeps the inventory line for each of
 these routes. This is the behaviour behind them.
+
+**`name`** (archiver#474; dashboard only, no API route - operator, 2026-12-01).
+`PUT …/{id}/name` (form `name`) through `rename_info_item`
+(`src/core/services/info_item_name.py`): stripped, then non-blank and at most the
+column's 200 characters (`InfoItemCreate`'s limit, pinned by a test). It locks the
+row `FOR NO KEY UPDATE`, so two tabs serialize: last write wins, and each logs the
+name it replaced. **200** answers `_name_row.html` (`#ii-name`, `outerHTML`) with a
+top-level `<title>`, which htmx lifts into `document.title`, and focuses
+`#info-item-heading`. **422** (blank, too long) lands in `#ii-name-error`, the typed
+value kept; an unknown item is a 404. The stored name again writes nothing (no
+`updated_at` bump) and logs nothing. A rename logs one INFO `info item renamed`:
+`info_item_id`, `old_name`, `new_name`, `surface`, `changed_by` (`app_users.id`,
+never an email - #567's rule). The heading stays shown while editing; Cancel and
+Escape restore the stored value and refocus Edit. Allowed on an archived item.
+**It touches nothing else:** the rep bag's `info_item.name` is its own value and
+`info.registry` carries no name, so nothing announces and no path moves.
+Notifications take the new name at their next compose. **Known limit:** the
+Fields block's `info_item.name` suggestion shows the old name until that block
+re-fetches or the page reloads - a `replicationChanged` would discard unsaved
+Fields input (#307).
 
 **The Watcher action POSTs share a contract.** `toggle-watch-active`,
 `watch-cadence`, the two `temporal-profile` routes and `check-now` answer an
