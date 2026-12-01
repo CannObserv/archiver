@@ -25,6 +25,7 @@ from src.core.models import (
     InfoItemRepSpec,
     RepSpec,
 )
+from src.dashboard.routes import info_items as info_items_routes
 
 _HEADERS = {"X-ExeDev-UserID": "ext-name", "X-ExeDev-Email": "name@example.com"}
 _LOGGER = "src.dashboard.routes.info_items"
@@ -262,3 +263,26 @@ async def test_a_rename_leaves_the_bag_the_assignments_and_the_bus_alone(
     assert (
         await session.scalar(select(func.count()).select_from(ChangesOutboxRow))
     ) == outbox_before
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_renders_with_no_transaction_left_open(client, session, monkeypatch):
+    """CR 3 (#405): the refusal ends ``_resolve_item``'s read before it renders,
+    as the tags row's does, so no transaction is held across render and send."""
+    item = await _item(session)
+    await session.commit()
+    session.expunge_all()  # else _resolve_item answers from memory, opening nothing
+    seen: list[bool] = []
+    real = info_items_routes._templates.TemplateResponse
+
+    def _spy(request, name, *args, **kwargs):
+        if name == "info_items/_name_error.html":
+            seen.append(session.in_transaction())
+        return real(request, name, *args, **kwargs)
+
+    monkeypatch.setattr(info_items_routes._templates, "TemplateResponse", _spy)
+
+    r = await client.put(_put(item), headers=_HEADERS, data={"name": "   "})
+
+    assert r.status_code == 422
+    assert seen == [False]

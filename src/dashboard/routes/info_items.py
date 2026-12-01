@@ -879,6 +879,7 @@ async def put_name(
     try:
         rename = await rename_info_item(session, item.info_item_id, name)
     except InfoItemNameError as e:
+        await session.rollback()  # end _resolve_item's read before the render (#405)
         return _templates.TemplateResponse(
             request,
             "info_items/_name_error.html",
