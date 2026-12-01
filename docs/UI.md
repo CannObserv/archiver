@@ -226,7 +226,10 @@ in a release, the bare path outside one (8001, tests, a worktree: `build_id()` i
   stored as immutable. Outside a release this makes a CSS edit show on the next
   plain reload, through an `ETag` 304.
 
-A deploy therefore moves every asset URL and no browser needs a hard refresh.
+A deploy therefore moves every asset URL, and the next full page load fetches
+the new files without a hard refresh. **Not a boosted navigation:** htmx swaps
+`<body>` and `<title>` only, so a tab open across a deploy keeps the old
+`<head>` until a full load (#586).
 Every module builds its `Jinja2Templates` with `dashboard_templates()`
 (`src/dashboard/templating.py`), which registers `static_url`; census tests in
 `tests/dashboard/test_static_assets.py` and `test_templating.py` refuse any
