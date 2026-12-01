@@ -33,6 +33,9 @@ from src.dashboard.static_assets import IMMUTABLE, REVALIDATE, static_url
 _HEADERS = {"X-ExeDev-UserID": "ext-static", "X-ExeDev-Email": "static@example.com"}
 _BUILD = "abc123def456"
 _OTHER = "0123456789ab"
+#: base.html's assets. Adding one? Raise this and _REFERENCES (_error.html adds 1).
+_BASE_ASSETS = 9
+_REFERENCES = _BASE_ASSETS + 1
 _TEMPLATES = Path(__file__).resolve().parents[2] / "src" / "dashboard" / "templates"
 
 
@@ -92,7 +95,7 @@ async def test_every_base_asset_carries_the_build(client, live_build):
 
     assert r.status_code == 200
     urls = _asset_urls(r.text)
-    assert len(urls) == 9, urls
+    assert len(urls) == _BASE_ASSETS, urls
     assert all(u.startswith("/dashboard/static/") for u in urls), urls
     assert all(u.endswith(f"?v={_BUILD}") for u in urls), urls
 
@@ -102,7 +105,7 @@ async def test_base_assets_are_unversioned_outside_a_release(client, live_build)
     r = await client.get("/dashboard/", headers=_HEADERS)
 
     urls = _asset_urls(r.text)
-    assert len(urls) == 9, urls
+    assert len(urls) == _BASE_ASSETS, urls
     assert not any("?" in u for u in urls), urls
 
 
@@ -112,7 +115,7 @@ async def test_a_new_build_moves_every_asset_url(client, live_build):
     live_build(_OTHER)
     after = _asset_urls((await client.get("/dashboard/", headers=_HEADERS)).text)
 
-    assert len(before) == len(after) == 9
+    assert len(before) == len(after) == _BASE_ASSETS
     assert not set(before) & set(after)
     assert [u.replace(_BUILD, _OTHER) for u in before] == after
 
@@ -217,4 +220,7 @@ def test_templates_build_static_urls_only_through_static_url(template):
 def test_the_census_sees_the_known_references():
     """Guard the guard: a regex that matched nothing would pass every template."""
     tags = [t for p in _templates() for t in _ASSET_TAG.findall(p.read_text())]
-    assert len(tags) == 10
+    assert len(tags) == _REFERENCES, (
+        f"{len(tags)} asset references, {_REFERENCES} expected: update the count if you"
+        " added or removed one, else the census regex has stopped matching"
+    )
