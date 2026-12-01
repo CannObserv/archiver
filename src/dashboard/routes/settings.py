@@ -7,11 +7,9 @@ whole: no key created, no row renamed, nothing said (archiver#178).
 """
 
 import json
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -22,6 +20,7 @@ from src.core.models import ApiKey, AppUser
 from src.core.notifier.client import Notifier, NotifierUnavailable
 from src.dashboard.deps import generate_api_key, get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
+from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/settings")
 
@@ -42,7 +41,7 @@ _UNKNOWN_SCOPE_FLASH = json.dumps(
     }
 )
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 
 async def _get_user_keys(session: AsyncSession, user: AppUser) -> list[ApiKey]:

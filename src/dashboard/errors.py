@@ -41,12 +41,10 @@ from __future__ import annotations
 import http
 import json
 import secrets
-from pathlib import Path
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
-from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.errors import (
@@ -56,12 +54,13 @@ from src.api.errors import (
 )
 from src.core.logging import get_logger
 from src.dashboard.exceptions import DashboardNotFound
+from src.dashboard.templating import dashboard_templates
 
 logger = get_logger(__name__)
 
 DASHBOARD_PREFIX = "/dashboard"
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+_templates = dashboard_templates()
 
 _CRASH_HEADING = "Something went wrong"
 _CRASH_MESSAGE = (

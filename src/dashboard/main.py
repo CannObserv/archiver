@@ -5,7 +5,6 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
@@ -28,6 +27,7 @@ from src.dashboard.routes.register import router as register_router
 from src.dashboard.routes.rep_specs import router as rep_specs_router
 from src.dashboard.routes.settings import router as settings_router
 from src.dashboard.routes.source_revisions import router as source_revisions_router
+from src.dashboard.static_assets import STATIC_MOUNT, VersionedStaticFiles
 
 
 async def _dashboard_auth_redirect(
@@ -46,9 +46,10 @@ def register_dashboard(app: FastAPI) -> None:
     back to reading JSON (#178).
     """
     static_dir = Path(__file__).parent / "static"
+    # Cache-Control per request: immutable only for the live build's URL (#584).
     app.mount(
-        "/dashboard/static",
-        StaticFiles(directory=str(static_dir)),
+        STATIC_MOUNT,
+        VersionedStaticFiles(directory=str(static_dir)),
         name="dashboard-static",
     )
     app.add_exception_handler(DashboardAuthRequired, _dashboard_auth_redirect)

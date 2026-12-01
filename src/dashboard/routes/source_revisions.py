@@ -2,11 +2,9 @@
 
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -20,10 +18,11 @@ from src.core.services.fetch_discontinuity import load_source_fetch_changes
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
+from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/source-revisions")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 
 async def _resolve_revision(rev_id: str, session: AsyncSession) -> SourceRevision:

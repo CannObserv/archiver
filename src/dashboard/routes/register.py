@@ -24,12 +24,10 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -59,10 +57,11 @@ from src.core.url_canonicalization import canonicalize_url, source_hostname
 from src.core.watch_spec_schema.validator import DEFAULT_WATCH_SPEC
 from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS, DEFAULT_CADENCE
 from src.dashboard.deps import get_dashboard_user
+from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/register")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 # Expose the cadence vocabulary (#50) to every register template render so the
 # dropdown options and default are rendered from a single source.

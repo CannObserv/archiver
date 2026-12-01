@@ -4,12 +4,10 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html import escape as html_escape
-from pathlib import Path
 from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -141,13 +139,14 @@ from src.dashboard.replication_actions import (
 )
 from src.dashboard.routes.info_sources import capture_read_context
 from src.dashboard.stored_documents import finding_views
+from src.dashboard.templating import dashboard_templates
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
 from src.dashboard.watch_check_view import REQUESTED_FLASH, check_view, poll_answer
 from src.dashboard.watch_panel import build_watch_context
 
 router = APIRouter(prefix="/dashboard/info-items")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 # The name input's maxlength (archiver#474): the column's, read in one place.
 _templates.env.globals["max_item_name_length"] = MAX_NAME_LENGTH
 

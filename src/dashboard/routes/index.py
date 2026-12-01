@@ -7,7 +7,6 @@ from datetime import datetime
 from enum import StrEnum
 from functools import partial
 from html import escape as html_escape
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from co_core.pure.adapters.bus.streams import (
@@ -17,7 +16,6 @@ from co_core.pure.adapters.bus.streams import (
 )
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from redis.exceptions import NoPermissionError, RedisError
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,6 +38,7 @@ from src.core.models.domain import Domain
 from src.core.tools.audit_stored_documents import audit_stored_documents
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.stored_documents import finding_views
+from src.dashboard.templating import dashboard_templates
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis as RedisAsync
@@ -48,7 +47,7 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/dashboard")
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 # Well under any sane HTMX badge wait. A tick that cannot answer inside it
 # has nothing useful to report, and the operator gets "lag unknown" plus a

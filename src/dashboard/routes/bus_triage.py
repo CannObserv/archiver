@@ -32,12 +32,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ulid import ULID
@@ -78,6 +76,7 @@ from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.routes.index import BUS_TRIAGE_HREF, INIT_FAILED_DETAIL, bus_init_failed
+from src.dashboard.templating import dashboard_templates
 
 if TYPE_CHECKING:
     from redis.asyncio import Redis as RedisAsync
@@ -86,7 +85,7 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix=BUS_TRIAGE_HREF)
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 PAGE_PATH = BUS_TRIAGE_HREF
 """The screen's path, defined once in ``index.py``, where the badges link to it."""

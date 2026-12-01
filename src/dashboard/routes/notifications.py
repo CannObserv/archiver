@@ -26,12 +26,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -63,6 +61,7 @@ from src.dashboard.notification_form import (
     render_preview,
 )
 from src.dashboard.pagination import Pagination, pagination
+from src.dashboard.templating import dashboard_templates
 
 logger = get_logger(__name__)
 
@@ -71,7 +70,7 @@ router = APIRouter(prefix="/dashboard/notifications")
 #: The event a test-send renders, whatever the row hears (D6).
 TEST_SEND_EVENT = "change_detected"
 
-_templates = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templates"))
+_templates = dashboard_templates()
 
 _LIST = "/dashboard/notifications/"
 _SCOPE_ORDER = case({s: i for i, s in enumerate(SCOPES)}, value=NotificationSubscription.scope)

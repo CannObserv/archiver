@@ -1,7 +1,7 @@
 # Archiver Dashboard - UI Reference
 
-**The dashboard's shared mechanics: URL map, proxy-header auth, error pages,
-and the document-level scripts.** The HTMX swap patterns are [HTMX.md](HTMX.md).
+**The dashboard's shared mechanics: URL map, proxy-header auth, static asset
+versions, error pages, and the document-level scripts.** The HTMX swap patterns are [HTMX.md](HTMX.md).
 
 The other parts of this reference, under the same living-doc rule:
 
@@ -210,6 +210,27 @@ Moved to [HTMX.md](HTMX.md): boosted navigation, inline validation errors
 swallowed, the async partial and action-swaps-card patterns, a section that
 polls and takes actions, blocks that share a section, and the JSON data island
 pattern.
+
+## Static assets: versioned by build (#584)
+
+Every `<link rel="stylesheet">` and `<script src>` in a template renders through
+`static_url(path)` (`src/dashboard/static_assets.py`): `/dashboard/static/<path>?v=<build_id>`
+in a release, the bare path outside one (8001, tests, a worktree: `build_id()` is
+`None`). No `url_for`, no literal path; `_error.html` included, since
+`static_url` needs no request or route table. The mount
+(`VersionedStaticFiles`) sets `Cache-Control` per request:
+
+- `v` equals the live build: `public, max-age=31536000, immutable`.
+- Anything else (no `v`, an old build's, no build): `no-cache`. A tab rendered
+  before a deploy asks for `?v=<old>` and gets the new bytes, which must not be
+  stored as immutable. Outside a release this makes a CSS edit show on the next
+  plain reload, through an `ETag` 304.
+
+A deploy therefore moves every asset URL and no browser needs a hard refresh.
+Every module builds its `Jinja2Templates` with `dashboard_templates()`
+(`src/dashboard/templating.py`), which registers `static_url`; census tests in
+`tests/dashboard/test_static_assets.py` and `test_templating.py` refuse another
+route to either. A CSS `url(` would need the same treatment; `dashboard.css` has none.
 
 ## Error pages
 
