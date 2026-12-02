@@ -13,28 +13,45 @@
  * different build than this page's own `<head>`, the swap is cancelled and the
  * response URL loaded as a document, which fetches the new `<head>`.
  *
- * Left alone, so they swap as before:
+ * Left alone by that listener, so they swap as before:
  *
- *   - **POSTs.** The write has happened; the next GET reloads. htmx reports the
- *     verb it sent (`requestConfig.verb`), so a 303 the XHR followed to a GET
- *     still reads "post".
+ *   - **POSTs.** The write has happened. htmx reports the verb it sent
+ *     (`requestConfig.verb`), so a 303 the XHR followed to a GET still reads
+ *     "post".
  *   - **Partials** (polls, row saves, `hx-get` fragments): not boosted, and
- *     their responses carry no `<meta>`. A stale tab's partials keep rendering
- *     into the old `<head>` until the next boosted click (docs/UI.md).
+ *     their responses carry no `<meta>`.
  *   - **No build on either side** - 8001, the test suite, a page from before
  *     this file existed. An empty build is never a mismatch, so a full load can
  *     never bounce into another.
+ *
+ * A stale tab's POSTs and partials get a toast instead (below).
  *
  * Cancelled through preventDefault, not `shouldSwap`: htmx aborts the swap when
  * the event comes back prevented and skips the extension hooks, so this wins
  * over htmx-errors.js (which swaps a boosted error in) in either listener order.
  * Back and forward need nothing: main.js turns the history cache off and
  * `refreshOnHistoryMiss` on, so they are full loads already.
+ *
+ * **Partials across a deploy (archiver#589).** Every `/dashboard` response names
+ * its build in `X-Archiver-Build` (src/dashboard/build_header.py). On
+ * `htmx:afterRequest` - every outcome, 204s included; an aborted or failed
+ * request has no headers - a response naming another build than the page's
+ * `<meta>` shows one persistent warning toast with a Reload button
+ * (flash.js's "reload" action). The swap has already happened: a write is
+ * done, and a reload behind the operator would drop unsaved input. Once per
+ * page load: the flag is an attribute on `<html>`, which a boosted swap keeps
+ * and a full load drops; dismissing the toast leaves it set. Not for a boosted
+ * GET, which the listener above turns into a full load, nor an `HX-Redirect`,
+ * which htmx has already sent the page to.
  */
 (function () {
     "use strict";
 
     var SELECTOR = "meta[name=\"archiver-build\"]";
+    var HEADER = "X-Archiver-Build";
+    var SHOWN = "data-build-toast";
+    var TOAST = "Archiver was updated since this page loaded. "
+        + "Reload to use the new version.";
 
     function buildOf(doc) {
         var meta = doc.querySelector(SELECTOR);
@@ -78,5 +95,28 @@
         if (!url) { return; }
         ev.preventDefault();
         window.location.assign(url);
+    });
+
+    // A response header, or "" when there is no response to read it from.
+    function header(xhr, name) {
+        if (!xhr || typeof xhr.getResponseHeader !== "function") { return ""; }
+        return xhr.getResponseHeader(name) || "";
+    }
+
+    document.addEventListener("htmx:afterRequest", function (ev) {
+        var detail = ev.detail;
+        var root = document.documentElement;
+        if (!detail || isBoostedGet(detail) || root.hasAttribute(SHOWN)) { return; }
+
+        var page = buildOf(document);
+        if (!page) { return; }
+        var served = header(detail.xhr, HEADER);
+        if (!served || served === page) { return; }
+        if (header(detail.xhr, "HX-Redirect")) { return; }
+
+        root.setAttribute(SHOWN, "");
+        document.dispatchEvent(new CustomEvent("showFlash", {
+            detail: { level: "warning", body: TOAST, action: "reload" }
+        }));
     });
 }());

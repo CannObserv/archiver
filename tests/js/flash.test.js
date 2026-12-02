@@ -360,3 +360,83 @@ describe("flash.js", function () {
         });
     });
 });
+
+describe("an action button (archiver#589)", function () {
+    // One named action, mapped inside flash.js: a showFlash detail never
+    // supplies a label or code, since server HX-Trigger JSON reaches the same
+    // listener.
+    let reload;
+
+    function emitAction(level, body, action) {
+        document.dispatchEvent(new CustomEvent("showFlash", {
+            detail: { level: level, body: body, action: action }
+        }));
+    }
+
+    beforeEach(function () {
+        document.body.innerHTML = '<div id="flash-region"></div>';
+        reload = vi.spyOn(window.location, "reload").mockImplementation(function () {
+            return undefined;
+        });
+    });
+
+    afterEach(function () {
+        reload.mockRestore();
+    });
+
+    it("\"reload\" adds a Reload <button> before the close button", function () {
+        emitAction("warning", "Archiver was updated.", "reload");
+
+        var buttons = allToasts()[0].querySelectorAll("button");
+        expect(buttons).toHaveLength(2);
+        expect(buttons[0].className).toBe("flash__action");
+        expect(buttons[0].type).toBe("button");
+        expect(buttons[0].textContent).toBe("Reload");
+        expect(buttons[1].className).toBe("flash__close");
+    });
+
+    it("pressing it reloads the page", function () {
+        emitAction("warning", "Archiver was updated.", "reload");
+
+        region().querySelector(".flash__action").click();
+
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the toast's level: a warning still persists", function () {
+        vi.useFakeTimers();
+        emitAction("warning", "Archiver was updated.", "reload");
+        vi.advanceTimersByTime(60000);
+        vi.useRealTimers();
+
+        expect(allToasts()).toHaveLength(1);
+        expect(allToasts()[0].dataset.persistent).toBe("true");
+    });
+
+    it("an unknown action adds no button", function () {
+        emitAction("warning", "x", "<img src=x onerror=alert(1)>");
+
+        expect(allToasts()[0].querySelector(".flash__action")).toBeNull();
+    });
+
+    it("no action, no button (every existing toast)", function () {
+        emitFlash("warning", "x");
+
+        expect(allToasts()[0].querySelector(".flash__action")).toBeNull();
+    });
+
+    it("stays reachable behind the +N more counter", function () {
+        emitAction("warning", "Archiver was updated.", "reload");
+        ["e1", "e2", "e3", "e4"].forEach(function (msg) {
+            emitFlash("error", msg);
+        });
+        var action = region().querySelector(".flash__action");
+        expect(action.closest(".flash").hidden).toBe(true);
+
+        counter().click();
+
+        expect(action.closest(".flash").hidden).toBe(false);
+        action.click();
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+});
