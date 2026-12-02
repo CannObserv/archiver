@@ -3,8 +3,9 @@
 Every case here is a browser reaching a failure path. The API answers those with
 the JSON envelope (`src/api/errors.py`); a browser must get HTML instead, and -
 because `<body hx-boost="true">` makes nearly every dashboard request an htmx
-one - the *shape* of that HTML depends on the `HX-Request` header: a full
-standalone document for a hard load, a bare fragment for an htmx swap.
+one - the *shape* of that HTML depends on the request: a full standalone
+document for a hard load or a boosted navigation (#586), a bare fragment for a
+partial.
 
 Two apps are exercised:
 
@@ -166,15 +167,30 @@ def _flash(response) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_htmx_request_gets_a_fragment_not_a_document(boom_client):
-    """A boosted swap puts the response inside `<body>`; a whole document there
-    is at best redundant and at worst nested `<html>`. Send the inner block."""
+async def test_partial_request_gets_a_fragment_not_a_document(boom_client):
+    """A partial's body is discarded or retargeted into part of the page; a whole
+    document there is at best redundant and at worst nested `<html>`."""
     r = await boom_client.get("/dashboard/boom", headers={"HX-Request": "true"})
 
     assert r.status_code == 500
     assert r.headers["content-type"].startswith("text/html")
     assert "<!doctype" not in r.text.lower()
     assert "<html" not in r.text.lower()
+    assert "Something went wrong" in r.text
+
+
+@pytest.mark.asyncio
+async def test_boosted_request_gets_the_whole_document(boom_client):
+    """A boosted failure gets the standalone page, as every boosted success does
+    (#586): htmx takes its `<body>` and `<title>` the same way, and its `<head>`
+    carries the build `<meta>` that `stale-build.js` compares across a deploy."""
+    r = await boom_client.get(
+        "/dashboard/boom", headers={"HX-Request": "true", "HX-Boosted": "true"}
+    )
+
+    assert r.status_code == 500
+    assert r.text.lower().startswith("<!doctype html>")
+    assert "<title>Something went wrong - Archiver Dashboard</title>" in r.text
     assert "Something went wrong" in r.text
 
 

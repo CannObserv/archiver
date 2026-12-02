@@ -17,11 +17,14 @@ Three classes are wrapped, because all three answer a browser today:
 * ``RequestValidationError`` - the one arm `src/dashboard/pagination.py` could
   not close by clamping: a `Form(...)` field that never arrives.
 
-**Shape depends on `HX-Request`.** `<body hx-boost="true">` makes nearly every
-dashboard request an htmx one, and htmx swaps a response *into* the existing
-document - a full `<!doctype html>` page nested in a `<body>` is at best
-redundant. htmx requests therefore get `_error_body.html` alone; hard loads get
-the standalone `_error.html`.
+**Shape depends on the request.** A *partial* htmx request (a poll, a row save)
+gets `_error_body.html` alone: its body is discarded or retargeted into part of
+the page, where a whole `<!doctype html>` document would be nested markup. A
+hard load and a *boosted* navigation get the standalone `_error.html`. htmx takes
+a boosted response's `<body>` and `<title>` the same way for every page, and the
+document's `<head>` carries the build `<meta>` that `static/stale-build.js`
+compares, so a new release's error page reloads rather than swapping into an
+old tab's `<head>` (#586).
 
 **And htmx will not swap a non-2xx at all** unless told to, which is why the
 page alone is not the fix: see the `htmx:beforeSwap` listener in
@@ -110,15 +113,16 @@ def _render(
     toast: str | None = None,
     extra_headers: dict[str, str] | None = None,
 ) -> Response:
-    """Render the error page: full document, or bare block for an htmx swap."""
+    """Render the error page: the bare block for a partial, else the full document."""
     is_htmx = "HX-Request" in request.headers
-    template = "_error_body.html" if is_htmx else "_error.html"
+    is_partial = is_htmx and request.headers.get("HX-Boosted") != "true"
+    template = "_error_body.html" if is_partial else "_error.html"
     # `Allow` on a 405 is required by RFC 9110 and rides on the exception, so
     # those go on first; the flash is ours and wins any collision.
     headers = dict(extra_headers or {})
     # Only a *partial* gets the toast. A hard load has no htmx to read it, and a
     # boosted request swaps the page in, which has already said this once.
-    if is_htmx and request.headers.get("HX-Boosted") != "true":
+    if is_partial:
         headers["HX-Trigger"] = _flash_header(toast or message)
     return _templates.TemplateResponse(
         request,

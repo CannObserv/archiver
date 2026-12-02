@@ -15,7 +15,7 @@ transaction rule (UI.md § No transaction across an outbound wait).
 Every page shares `base.html`'s topbar. Its Sign out posts to `/__exe.dev/logout`
 with `hx-boost="false"`, because the proxy answers that path itself
 ([HTMX.md](HTMX.md) § Boosted navigation). Under 640 px the sidebar is a drawer
-([UI.md](UI.md) § `sidebar-drawer.js`). Its assets carry the build (UI.md § Static assets).
+([UI.md](UI.md) § `sidebar-drawer.js`). Its assets carry the build, and its `<meta name="archiver-build">` names it, so a boosted click across a deploy loads whole (UI.md § Static assets, § `stale-build.js`).
 
 > **AGENTS.md enforcement:** update this file in the same commit as any Jinja2
 > template change or new/changed dashboard route.
@@ -211,4 +211,4 @@ rename, delete, and what each scope reaches: [API_KEYS.md](API_KEYS.md).
 
 Rendered by the exception handlers in `src/dashboard/errors.py`, not by a route,
 so they appear under no URL above - any `/dashboard` path can produce them.
-Templates and the rendering contract: [UI.md](UI.md) § **Error pages**.
+Templates and the rendering contract: [UI.md](UI.md) § **Error pages** A boosted failure gets the standalone page, a partial the block (#586).

@@ -7,7 +7,7 @@ the first page that module serves.
 
 from pathlib import Path
 
-from src.dashboard.static_assets import static_url
+from src.dashboard.static_assets import page_build, static_url
 from src.dashboard.templating import dashboard_templates
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "dashboard"
@@ -15,6 +15,11 @@ _SRC = Path(__file__).resolve().parents[2] / "src" / "dashboard"
 
 def test_the_factory_registers_static_url():
     assert dashboard_templates().env.globals["static_url"] is static_url
+
+
+def test_the_factory_registers_page_build():
+    """``base.html`` and ``_error.html`` render the build ``<meta>`` through it (#586)."""
+    assert dashboard_templates().env.globals["page_build"] is page_build
 
 
 def test_every_template_env_comes_from_the_factory():

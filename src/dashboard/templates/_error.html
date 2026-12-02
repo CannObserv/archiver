@@ -1,18 +1,22 @@
 <!doctype html>
-{# Standalone error page (#178) - every dashboard failure a *browser* reaches
-   directly: a hard load, a reload, a typed URL. htmx requests get
-   `_error_body.html` alone instead, because a boosted swap puts the response
-   inside an existing `<body>`.
+{# Standalone error page (#178) - every dashboard failure a browser reaches
+   directly (a hard load, a reload, a typed URL) or by a boosted navigation.
+   Partial htmx requests get `_error_body.html` alone instead.
 
    Deliberately not `{% extends "base.html" %}`: that template needs `user`,
    which came from a database session that may be the very thing that just
    failed. Stylesheet through `static_url` (#584), which needs no request and
-   no route table, so it renders whatever failed. #}
+   no route table, so it renders whatever failed.
+
+   A boosted failure gets this page too, not the bare block: its build <meta>
+   lets stale-build.js reload rather than swap a new release's error page into
+   the old <head> (#586). #}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ heading }} - Archiver Dashboard</title>
+  <meta name="archiver-build" content="{{ page_build() }}">
   {% include "_theme_boot.html" %}
   <link rel="stylesheet" href="{{ static_url('dashboard.css') }}">
 </head>

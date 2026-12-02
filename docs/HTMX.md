@@ -9,7 +9,7 @@ these patterns updates this file in the same commit.
 
 ## Boosted navigation
 
-`<body hx-boost="true">` - all in-dashboard `<a>` links and form submissions use HTMX fetch automatically (no full page reload). HTMX swaps the `<body>` and updates `<title>`.
+`<body hx-boost="true">` - all in-dashboard `<a>` links and form submissions use HTMX fetch automatically (no full page reload). HTMX swaps the `<body>` and updates `<title>`; the `<head>` stays the first load's, so a boosted GET whose response names another build loads the whole page instead (`stale-build.js`, [UI.md](UI.md) § Document-level scripts, #586).
 
 **A form the exe.dev proxy answers opts out with `hx-boost="false"`.** The topbar's Sign out posts to `/__exe.dev/logout`, which never reaches the app. Boosted, that XHR failed with "Could not reach the server" and left the operator signed in (#404, measured on 8001). Any other `/__exe.dev/` link or form needs the same opt-out.
 
@@ -102,9 +102,12 @@ exception class app-wide, so adding rather than wrapping would have answered the
 SDK with HTML. `register_dashboard(app)` must
 therefore run **after** `register_error_handlers(app)`.
 
-The response shape follows the `HX-Request` header - `_error.html` (standalone
-document) for a hard load, `_error_body.html` (the block alone) for an htmx
-request, which lands inside an existing `<body>`. Neither extends `base.html`:
+The response shape follows the request - `_error_body.html` (the block alone)
+for a *partial* htmx request, `_error.html` (standalone document) for a hard
+load and for a **boosted** one: htmx takes its `<body>` and `<title>` as it does
+any page's, and its build `<meta>` lets `stale-build.js` reload a new release's
+error page rather than swap it into an old `<head>` (#586,
+[UI.md](UI.md) § Document-level scripts). Neither extends `base.html`:
 that template needs `user`, and the session that would supply it may be what
 failed; both include `_theme_boot.html`, so the operator's colour scheme
 survives the failure. A 5xx page carries an **incident id**, printed once and
@@ -127,7 +130,8 @@ incident a1b2c3d4`.
 - **boosted (full-page) request** → `shouldSwap = true`, `isError = false`, so
   the server's error page is shown. This is also what finally makes a 404
   visible: `DashboardNotFound` has rendered a page since long before #178, and
-  every in-dashboard link to a stale ID discarded it.
+  every in-dashboard link to a stale ID discarded it. One from another build
+  is cancelled before the swap by `stale-build.js` and loaded whole instead.
 - **partial request** → the swap is left refused (a fragment must not replace
   the screen) and the server's `showFlash` has already toasted. The listener
   speaks only when the response carries no flash - a failure from outside

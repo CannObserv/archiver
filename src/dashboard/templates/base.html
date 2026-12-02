@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Archiver{% endblock %}{% include "_title_suffix.html" %}</title>
+  {# The build that rendered this page; a boosted swap keeps it, so stale-build.js
+     can tell when a response comes from another release (#586, docs/UI.md). #}
+  <meta name="archiver-build" content="{{ page_build() }}">
   {# FOUC prevention: apply saved theme before stylesheet paint #}
   {% include "_theme_boot.html" %}
   <link rel="stylesheet" href="{{ static_url('dashboard.css') }}">
@@ -16,6 +19,8 @@
   {# htmx refuses to swap a non-2xx response; without this listener every failed
      request - partial or boosted - is silence. See docs/UI.md, archiver#178. #}
   <script src="{{ static_url('htmx-errors.js') }}" defer></script>
+  {# A boosted GET across a deploy becomes a full load, so the new <head> arrives (#586). #}
+  <script src="{{ static_url('stale-build.js') }}" defer></script>
   <script src="{{ static_url('vendor/alpine.min.js') }}" defer></script>
 </head>
 <body hx-boost="true" hx-ext="response-targets">
