@@ -344,10 +344,9 @@ The server half - which paths render HTML, and why `_error.html` does not extend
 ### `stale-build.js`
 
 A boosted navigation across a deploy loads a whole document (archiver#586).
-htmx 2.0.8 core (no head-support extension) swaps `<body>` and `<title>` and
-drops the response's `<head>`, so without this a tab left open across a deploy
-runs the old release's CSS and JS under every new page: #583's symptom, or a
-template calling an Alpine component the old `main.js` never defined.
+htmx core drops a boosted response's `<head>`, so otherwise an open tab runs
+the old release's CSS and JS under new markup (#583's symptom, or a missing
+Alpine component).
 
 **Listens for:** `htmx:beforeSwap`. On a **boosted GET** (`detail.boosted`,
 `detail.requestConfig.verb`) whose response's `<meta name="archiver-build">`
@@ -368,8 +367,7 @@ response URL: `pathInfo.responsePath` (where a redirect landed) plus the link's
 Back and forward need nothing: `main.js` sets `historyCacheSize = 0` and
 `refreshOnHistoryMiss`, so they are full loads already. **Costs** what any full
 load does: Alpine state and unsaved input on the page being left are dropped,
-acceptable for a link the operator chose to follow. Tested on simulated details
-(`stale-build.test.js`) and against the real htmx with `htmx-errors.js` loaded
-(`stale-build-htmx.test.js`); the browser tier cannot vary the build. It acts
+acceptable for a link the operator chose to follow. Tests:
+`tests/js/stale-build*.test.js`, `tests/browser/test_stale_build.py`. It acts
 from the *old* tab's JS, so production first proves it on the deploy after the
 one that shipped it.
