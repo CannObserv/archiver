@@ -65,9 +65,11 @@ async def test_a_new_build_loads_the_page_whole(open_page: OpenPage) -> None:
     page = await open_page("/dashboard/")
     seen = await _stage_deploy(page, full=OLD, boosted=NEW)
 
-    await _click_sidebar(page, "/dashboard/domains/")
-    await page.wait_for_function("window.__sameDocument === undefined")
-    await page.wait_for_load_state()
+    # A boosted swap never fires `load`; a full navigation always does.
+    async with page.expect_event("load"):
+        await _click_sidebar(page, "/dashboard/domains/")
+
+    assert not await _same_document(page)
 
     assert page.url.endswith("/dashboard/domains/")
     # The boosted GET, cancelled; then the same URL as a document.
@@ -89,9 +91,10 @@ async def test_a_new_builds_error_page_loads_whole_too(open_page: OpenPage) -> N
         }"""
     )
 
-    await page.locator("#gone").click()
-    await page.wait_for_function("window.__sameDocument === undefined")
-    await page.wait_for_load_state()
+    async with page.expect_event("load"):
+        await page.locator("#gone").click()
+
+    assert not await _same_document(page)
 
     assert page.url.endswith("/dashboard/no-such-page")
     assert seen == [("/dashboard/no-such-page", True), ("/dashboard/no-such-page", False)]
