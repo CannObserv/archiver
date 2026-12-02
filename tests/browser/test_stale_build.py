@@ -111,3 +111,94 @@ async def test_the_same_build_still_swaps(open_page: OpenPage) -> None:
 
     assert await _same_document(page)
     assert seen == [("/dashboard/domains/", True)]
+
+
+# --- #589: a partial from another build --------------------------------------
+#
+# The tier serves no build, so its responses carry no ``X-Archiver-Build``. The
+# deploy is staged in flight again: full loads get one build in their ``<meta>``
+# and header, the home page's five ``hx-trigger="load"`` health partials get
+# another in their header. An init script counts ``htmx:afterRequest`` so a test
+# can wait out all five before counting toasts. With the listener out of
+# ``stale-build.js`` the mismatch test is red (no toast); the same-build test is
+# the control.
+
+HEALTH_PARTIALS = 5
+COUNT_AFTER_REQUESTS = """
+    window.__afterRequests = 0;
+    document.addEventListener("htmx:afterRequest", () => { window.__afterRequests += 1; });
+"""
+
+
+async def _stage_partials(page: Page, *, full: str, partial: str) -> dict[str, str]:
+    """Stamp ``full`` on full loads and ``partial`` on partials; returns the mutable builds."""
+    builds = {"full": full, "partial": partial}
+
+    async def rewrite(route: Route, request: Request) -> None:
+        response = await route.fetch()
+        headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+        if "hx-request" in request.headers and request.headers.get("hx-boosted") != "true":
+            headers["x-archiver-build"] = builds["partial"]
+            await route.fulfill(response=response, headers=headers)
+            return
+        if "text/html" not in response.headers.get("content-type", ""):
+            await route.fulfill(response=response)
+            return
+        headers["x-archiver-build"] = builds["full"]
+        body = (await response.text()).replace(EMPTY_META, _meta(builds["full"]))
+        await route.fulfill(response=response, body=body, headers=headers)
+
+    await page.context.add_init_script(COUNT_AFTER_REQUESTS)
+    await page.context.route("**/dashboard/**", rewrite)
+    await page.reload()
+    await page.evaluate("window.__sameDocument = true")
+    return builds
+
+
+async def _health_partials_done(page: Page) -> None:
+    await page.wait_for_function(f"window.__afterRequests >= {HEALTH_PARTIALS}")
+
+
+def _reload_buttons(page: Page):
+    return page.locator("#flash-region .flash__action")
+
+
+async def test_a_partial_from_a_new_build_shows_one_reload_toast(open_page: OpenPage) -> None:
+    page = await open_page("/dashboard/")
+    await _stage_partials(page, full=OLD, partial=NEW)
+    await _health_partials_done(page)
+
+    assert await _same_document(page)  # swapped; nothing navigated
+    assert await _reload_buttons(page).count() == 1  # five partials, one toast
+    assert await _reload_buttons(page).inner_text() == "Reload"
+    assert await page.locator("#flash-region .flash--warning").count() == 1
+    assert NEW not in await page.locator("#flash-region").inner_text()
+    # The health badges swapped in as before.
+    assert await page.locator("#health-archiver .badge").inner_text() != "checking…"
+
+
+async def test_reload_from_the_keyboard_loads_the_new_build_without_a_toast(
+    open_page: OpenPage,
+) -> None:
+    page = await open_page("/dashboard/")
+    builds = await _stage_partials(page, full=OLD, partial=NEW)
+    await _health_partials_done(page)
+    builds["full"] = NEW  # what a reload now gets: the new release's page
+
+    await _reload_buttons(page).focus()
+    async with page.expect_event("load"):
+        await page.keyboard.press("Enter")
+    await _health_partials_done(page)
+
+    assert not await _same_document(page)
+    head = await page.locator('meta[name="archiver-build"]').get_attribute("content")
+    assert head == NEW
+    assert await _reload_buttons(page).count() == 0
+
+
+async def test_a_partial_from_the_same_build_shows_nothing(open_page: OpenPage) -> None:
+    page = await open_page("/dashboard/")
+    await _stage_partials(page, full=OLD, partial=OLD)
+    await _health_partials_done(page)
+
+    assert await page.locator("#flash-region .flash").count() == 0

@@ -13,6 +13,9 @@
  *     both are loaded here, with response-targets, as base.html loads them.
  *   - the fields the listener reads (`boosted`, `requestConfig.verb`,
  *     `serverResponse`, `pathInfo`) are where 2.0.8 puts them.
+ *   - archiver#589: `htmx:afterRequest` fires for a partial's 200 and 204,
+ *     after the swap, with the `xhr` whose `X-Archiver-Build` names the build;
+ *     and for a boosted GET #586 cancelled, which must not toast.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { installHtmx, respond, resetSent, restoreGlobals, sent, settle } from "./support/htmx-harness.js";
@@ -43,6 +46,7 @@ beforeAll(async function () {
     await import("../../src/dashboard/static/main.js");
     await import("../../src/dashboard/static/vendor/htmx-ext-response-targets.min.js");
     await import("../../src/dashboard/static/htmx-errors.js");
+    await import("../../src/dashboard/static/flash.js");
     await import("../../src/dashboard/static/stale-build.js");
 });
 
@@ -56,7 +60,11 @@ beforeEach(function () {
     document.body.innerHTML = "<main id=\"content\">old page</main>"
         + "<a id=\"go\" href=\"/dashboard/domains\">Domains</a>"
         + "<form id=\"save\" method=\"post\" action=\"/dashboard/domains/x/notes\">"
-        + "<button id=\"submit\" type=\"submit\">Save</button></form>";
+        + "<button id=\"submit\" type=\"submit\">Save</button></form>"
+        + "<div id=\"card\" hx-get=\"/dashboard/x/card\" hx-trigger=\"poke\""
+        + " hx-swap=\"outerHTML\">old card</div>"
+        + "<div id=\"flash-region\"></div>";
+    document.documentElement.removeAttribute("data-build-toast");
     window.htmx.process(document.body);
     assign = vi.spyOn(window.location, "assign").mockImplementation(function () {
         return undefined;
@@ -116,5 +124,78 @@ describe("a boosted form POST, real htmx", function () {
 
         expect(content()).toBe("saved");
         expect(assign).not.toHaveBeenCalled();
+    });
+});
+
+function toasts() {
+    return Array.from(document.querySelectorAll("#flash-region .flash"));
+}
+
+// Fire the card's own trigger: one non-boosted hx-get, as a poll sends it.
+function poll() {
+    window.htmx.trigger(document.getElementById("card"), "poke");
+    expect(sent.length).toBe(1);
+    var xhr = sent[0];
+    resetSent();
+    return xhr;
+}
+
+function answer204(xhr, headers) {
+    xhr.status = 204;
+    xhr._headers = headers;
+    xhr.response = "";
+    xhr.responseText = "";
+    xhr.readyState = 4;
+    xhr.onload();
+}
+
+describe("a partial from another build, real htmx (archiver#589)", function () {
+    var CARD = "<div id=\"card\">new card</div>";
+
+    it("swaps, then shows one warning toast with a Reload button", function () {
+        respond(poll(), CARD, { "X-Archiver-Build": NEW });
+
+        expect(document.getElementById("card").textContent).toBe("new card");
+        expect(assign).not.toHaveBeenCalled();
+        expect(toasts()).toHaveLength(1);
+        expect(toasts()[0].classList.contains("flash--warning")).toBe(true);
+        expect(toasts()[0].querySelector("button.flash__action").textContent).toBe("Reload");
+    });
+
+    it("a 204 poll toasts too", function () {
+        answer204(poll(), { "X-Archiver-Build": NEW });
+
+        expect(document.getElementById("card").textContent).toBe("old card");
+        expect(toasts()).toHaveLength(1);
+    });
+
+    it("once per page load", function () {
+        answer204(poll(), { "X-Archiver-Build": NEW });
+        answer204(poll(), { "X-Archiver-Build": NEW });
+
+        expect(toasts()).toHaveLength(1);
+    });
+
+    it("the same build: no toast", function () {
+        respond(poll(), CARD, { "X-Archiver-Build": OLD });
+
+        expect(document.getElementById("card").textContent).toBe("new card");
+        expect(toasts()).toHaveLength(0);
+    });
+
+    it("a boosted GET #586 cancels: the page loads whole, no toast before it", function () {
+        respond(follow(), page(NEW, "new page"), { "X-Archiver-Build": NEW });
+
+        expect(assign).toHaveBeenCalledWith("/dashboard/domains");
+        expect(toasts()).toHaveLength(0);
+    });
+
+    it("a boosted POST swaps and toasts", function () {
+        document.getElementById("submit").click();
+        expect(sent.length).toBe(1);
+        respond(sent[0], page(NEW, "saved"), { "X-Archiver-Build": NEW });
+
+        expect(content()).toBe("saved");
+        expect(toasts()).toHaveLength(1);
     });
 });
