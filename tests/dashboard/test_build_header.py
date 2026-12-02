@@ -67,6 +67,10 @@ def build_app(boom_app):
     async def _lookalike() -> PlainTextResponse:
         return PlainTextResponse("not the dashboard")
 
+    @boom_app.get("/dashboard-lookalike/boom")
+    async def _lookalike_boom() -> PlainTextResponse:
+        raise RuntimeError("not the dashboard either")
+
     return boom_app
 
 
@@ -91,6 +95,8 @@ _ELSEWHERE = [
     pytest.param("GET", "/api/v1/boom", {}, 500, id="api-500"),
     pytest.param("GET", "/api/v1/no-such-route", {}, 404, id="api-404"),
     pytest.param("GET", "/dashboard-lookalike", {}, 200, id="prefix-not-a-path-segment"),
+    # The 500 renderer and the middleware share one rule (CR 2).
+    pytest.param("GET", "/dashboard-lookalike/boom", {}, 500, id="prefix-500-is-the-apis"),
 ]
 
 

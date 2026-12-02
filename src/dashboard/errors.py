@@ -56,13 +56,11 @@ from src.api.errors import (
     unhandled_exception_handler,
 )
 from src.core.logging import get_logger
-from src.dashboard.build_header import build_headers
+from src.dashboard.build_header import build_headers, is_dashboard_path
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.templating import dashboard_templates
 
 logger = get_logger(__name__)
-
-DASHBOARD_PREFIX = "/dashboard"
 
 _templates = dashboard_templates()
 
@@ -81,7 +79,7 @@ _STOCK_DETAIL = {
 
 def _is_dashboard(request: Request) -> bool:
     """Whether this request wants HTML rather than the JSON envelope."""
-    return request.url.path.startswith(DASHBOARD_PREFIX)
+    return is_dashboard_path(request.url.path)
 
 
 def _heading_for(status_code: int) -> str:
