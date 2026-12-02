@@ -9,7 +9,7 @@ these patterns updates this file in the same commit.
 
 ## Boosted navigation
 
-`<body hx-boost="true">` - all in-dashboard `<a>` links and form submissions use HTMX fetch automatically (no full page reload). HTMX swaps the `<body>` and updates `<title>`.
+`<body hx-boost="true">` - all in-dashboard `<a>` links and form submissions use HTMX fetch automatically (no full page reload). HTMX swaps the `<body>` and updates `<title>`; the `<head>` stays the first load's, so a boosted GET whose response names another build loads the whole page instead (`stale-build.js`, [UI.md](UI.md) § Document-level scripts, #586).
 
 **A form the exe.dev proxy answers opts out with `hx-boost="false"`.** The topbar's Sign out posts to `/__exe.dev/logout`, which never reaches the app. Boosted, that XHR failed with "Could not reach the server" and left the operator signed in (#404, measured on 8001). Any other `/__exe.dev/` link or form needs the same opt-out.
 
