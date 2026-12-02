@@ -370,8 +370,9 @@ response URL: `pathInfo.responsePath` (where a redirect landed) plus the link's
 which `ServerErrorMiddleware` sends outside it; none outside a release). On
 `htmx:afterRequest` (every outcome, 204s included; an abort has no headers) a
 response naming another build than the page's `<meta>` raises one `warning`
-toast with a **Reload** button. The swap goes ahead: no reload behind an
-operator who may have unsaved input. Once per page load: `data-build-toast` on
+toast with a **Reload** button; a failed partial also shows its own error
+toast. The swap goes ahead: no reload behind an operator who may have unsaved
+input. Once per page load: `data-build-toast` on
 `<html>` survives a boosted swap, not a full load, and dismissing leaves it.
 Skipped for a boosted GET (loaded whole, above) and an `HX-Redirect`. A
 settled page polls nothing, so it shows on the operator's next partial.
