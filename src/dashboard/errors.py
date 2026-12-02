@@ -56,6 +56,7 @@ from src.api.errors import (
     unhandled_exception_handler,
 )
 from src.core.logging import get_logger
+from src.dashboard.build_header import build_headers
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.templating import dashboard_templates
 
@@ -124,6 +125,9 @@ def _render(
     # boosted request swaps the page in, which has already said this once.
     if is_partial:
         headers["HX-Trigger"] = _flash_header(toast or message)
+    # The 500 is sent from ServerErrorMiddleware, outside BuildHeaderMiddleware,
+    # so every error shape names its build here (#589).
+    headers.update(build_headers())
     return _templates.TemplateResponse(
         request,
         template,

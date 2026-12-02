@@ -283,7 +283,8 @@ injects `.flash--*` toasts into the `#flash-region` overlay, announcing every
 message through the two visually-hidden live regions. All three regions are
 **recreated on demand** when absent: a boosted swap replaces everything inside
 `<body>`, and the dashboard error page does exactly that, so without it the
-first toast after such a swap was dropped in silence (archiver#178). Levels, dismissal rules,
+first toast after such a swap was dropped in silence (archiver#178). An optional
+`action` adds one named button (`reload`, archiver#589). Levels, dismissal rules,
 the visible cap and its two overflow affordances: [HTMX.md](HTMX.md) § Flash
 messages.
 
@@ -355,19 +356,31 @@ then skips the swap and the extension hooks) and `location.assign`s the
 response URL: `pathInfo.responsePath` (where a redirect landed) plus the link's
 `#anchor`. Error pages included: a boosted failure gets the full `_error.html`.
 
-**Leaves alone, so they swap as before:**
-- **POSTs.** The write has happened and the next GET reloads; a 303 the XHR
-  followed still reports `verb: "post"`.
+**Leaves alone, so they swap:**
+- **POSTs.** The write has happened; a 303 the XHR followed still reports
+  `verb: "post"`.
 - **Partials** (polls, row saves, `hx-get` fragments): not boosted, and no
-  `<meta>`. **Known limit:** a stale tab's partials render new-release markup
-  into the old `<head>` until the next boosted click or reload.
+  `<meta>`.
 - **An empty or missing build on either side** (8001, the suite, a page from
   before #586). Empty is never a mismatch, so a full load cannot bounce.
+
+**A stale tab's POSTs and partials offer a reload (archiver#589).** Every
+`/dashboard` response names its build in `X-Archiver-Build`
+(`build_header.py`: pure ASGI middleware, plus `errors._render` for the 500,
+which `ServerErrorMiddleware` sends outside it; none outside a release). On
+`htmx:afterRequest` (every outcome, 204s included; an abort has no headers) a
+response naming another build than the page's `<meta>` raises one `warning`
+toast with a **Reload** button. The swap goes ahead: no reload behind an
+operator who may have unsaved input. Once per page load: `data-build-toast` on
+`<html>` survives a boosted swap, not a full load, and dismissing leaves it.
+Skipped for a boosted GET (loaded whole, above) and an `HX-Redirect`. A
+settled page polls nothing, so it shows on the operator's next partial.
 
 Back and forward need nothing: `main.js` sets `historyCacheSize = 0` and
 `refreshOnHistoryMiss`, so they are full loads already. **Costs** what any full
 load does: Alpine state and unsaved input on the page being left are dropped,
 acceptable for a link the operator chose to follow. Tests:
-`tests/js/stale-build*.test.js`, `tests/browser/test_stale_build.py`. It acts
+`tests/js/stale-build*.test.js`, `tests/browser/test_stale_build.py`,
+`tests/dashboard/test_build_header.py`. It acts
 from the *old* tab's JS, so production first proves it on the deploy after the
 one that shipped it.

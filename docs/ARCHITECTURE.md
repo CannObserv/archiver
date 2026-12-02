@@ -29,7 +29,8 @@ Phase 4 (the current model — Archiver v2) shipped 2026-05-09 on branch `phase-
 src/api/                       FastAPI routes, deps, schemas, serializers
 src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, static/, deps.py,
                                pagination.py — clamped limit/offset (why: docs/SCREENS.md);
-                               static_assets.py, templating.py — build-versioned assets, #584;
+                               static_assets.py, templating.py, build_header.py — the build
+                               on assets (#584) and responses (#589);
                                watch_panel.py — pure watched-item panel context from local
                                state: states, health rule, next-due, drift, archiver#151;
                                temporal_profile_form.py — the profile row, #365;

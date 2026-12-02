@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
+from src.dashboard.build_header import BuildHeaderMiddleware
 from src.dashboard.deps import DashboardAuthRequired, require_same_origin
 from src.dashboard.errors import (
     dashboard_http_exception,
@@ -52,6 +53,8 @@ def register_dashboard(app: FastAPI) -> None:
         VersionedStaticFiles(directory=str(static_dir)),
         name="dashboard-static",
     )
+    # X-Archiver-Build on every /dashboard response, for stale-build.js (#589).
+    app.add_middleware(BuildHeaderMiddleware)
     app.add_exception_handler(DashboardAuthRequired, _dashboard_auth_redirect)
     app.add_exception_handler(DashboardNotFound, dashboard_not_found)
     app.add_exception_handler(Exception, dashboard_unhandled_exception)

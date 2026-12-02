@@ -8,6 +8,12 @@
  * Server sends: HX-Trigger: {"showFlash": {"level": "success", "body": "Saved."}}
  * Levels: "success" | "warning" | "error" | "info"
  *
+ * An optional `action` names one of ACTIONS (archiver#589): a button before the
+ * close button, its label and behaviour fixed here. A name, never a label or
+ * code, because server HX-Trigger JSON reaches this same listener; an unknown
+ * name adds nothing. The announcement stays the body alone, so a body that
+ * offers an action names it ("... Reload to ...").
+ *
  * Toasts render in a viewport-anchored overlay (#flash-region, position:fixed in
  * dashboard.css) so they stay visible regardless of scroll position (archiver#65).
  *
@@ -35,6 +41,16 @@
     var MAX_VISIBLE = 4;
     // How long an announced node lingers in its live region before pruning.
     var ANNOUNCE_PRUNE_MS = 1000;
+
+    // Named toast actions (archiver#589): label and what pressing it does.
+    var ACTIONS = {
+        reload: {
+            label: "Reload",
+            run: function () {
+                window.location.reload();
+            }
+        }
+    };
 
     // Persistent-overflow expand state. Sticky once engaged: stays expanded
     // through later arrivals until every toast is cleared (no re-collapse).
@@ -237,8 +253,9 @@
      * Inject a flash message: announce it, then render it into #flash-region.
      * @param {string} level - "success" | "warning" | "error" | "info"
      * @param {string} body  - Human-readable message text.
+     * @param {string} [action] - A key of ACTIONS; anything else adds no button.
      */
-    function showFlash(level, body) {
+    function showFlash(level, body, action) {
         announce(level, body); // always, independent of visual slotting
 
         var region = ensureRegion("flash-region", "", "");
@@ -265,6 +282,14 @@
         closeBtn.textContent = "×"; // ×
 
         div.appendChild(text);
+        if (Object.prototype.hasOwnProperty.call(ACTIONS, action)) {
+            var actionBtn = document.createElement("button");
+            actionBtn.type = "button";
+            actionBtn.className = "flash__action";
+            actionBtn.dataset.action = action;
+            actionBtn.textContent = ACTIONS[action].label;
+            div.appendChild(actionBtn);
+        }
         div.appendChild(closeBtn);
         region.appendChild(div);
 
@@ -284,13 +309,23 @@
     document.addEventListener("showFlash", function (ev) {
         var detail = /** @type {CustomEvent} */ (ev).detail;
         if (detail && detail.level && detail.body) {
-            showFlash(detail.level, detail.body);
+            showFlash(detail.level, detail.body, detail.action);
         }
     });
 
-    // Delegated clicks: expand the "+N more" counter, or dismiss a toast.
+    // Delegated clicks: a toast's action, expand the "+N more" counter, or
+    // dismiss a toast.
     document.addEventListener("click", function (ev) {
         var target = /** @type {HTMLElement} */ (ev.target);
+
+        var actionBtn = target.closest(".flash__action");
+        if (actionBtn) {
+            var name = actionBtn.dataset.action;
+            if (Object.prototype.hasOwnProperty.call(ACTIONS, name)) {
+                ACTIONS[name].run();
+            }
+            return;
+        }
 
         var more = target.closest(".flash__more");
         if (more) {

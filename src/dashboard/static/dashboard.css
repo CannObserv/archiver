@@ -632,6 +632,23 @@ a.badge:hover { text-decoration: underline; }
   line-height: 1;
 }
 .flash__close:hover { opacity: 1; }
+/* A toast's one action (archiver#589: Reload). Pushed right beside the close
+   button, which then needs no auto margin of its own. Outlined in the toast's
+   own colour, so it reads on every level's background. */
+.flash__action {
+  margin-left: auto;
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  padding: var(--space-1) var(--space-2);
+}
+.flash__action:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.flash__action + .flash__close { margin-left: 0; }
 
 /* "+N more" overflow counter (archiver#73): occupies the 4th slot when more than
    four persistent toasts stack; click/Enter expands to reveal all (no re-collapse). */
@@ -658,6 +675,7 @@ a.badge:hover { text-decoration: underline; }
    the expand affordance and the close button is its focus landing (archiver#73);
    matches the project convention (docs/STYLE.md "Focus rings"). */
 .flash__more:focus-visible,
+.flash__action:focus-visible,
 .flash__close:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;

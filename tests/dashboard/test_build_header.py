@@ -139,6 +139,6 @@ async def test_the_live_app_carries_it(live_build, client):
     assert r.headers.get(BUILD_HEADER) == _BUILD
     health = await client.get("/health")
     assert BUILD_HEADER not in health.headers
-    api = await client.get("/api/v1/info-items")
+    api = await client.get("/api/v1/info-items", headers={"X-API-Key": "matches-no-row"})
     assert api.status_code == 401
     assert BUILD_HEADER not in api.headers
