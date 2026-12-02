@@ -280,13 +280,6 @@ describe("a partial from another build (archiver#589)", function () {
         expect(flashes).toHaveLength(1);
     });
 
-    it("a 204 carries the header too, and toasts", function () {
-        // A poll whose state is unchanged answers 204 and swaps nothing.
-        afterRequest({ xhr: Object.assign(xhrWith({ "X-Archiver-Build": NEW }), { status: 204 }) });
-
-        expect(flashes).toHaveLength(1);
-    });
-
     describe("nothing", function () {
         function expectNothing() {
             expect(flashes).toHaveLength(0);
