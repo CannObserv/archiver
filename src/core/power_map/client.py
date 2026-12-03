@@ -50,7 +50,9 @@ from power_map_client.generated.models.org_batch_get_request_etags import (
     OrgBatchGetRequestEtags,
 )
 from power_map_client.generated.models.org_batch_get_response import OrgBatchGetResponse
+from power_map_client.generated.models.org_batch_gone import OrgBatchGone
 from power_map_client.generated.models.org_batch_merged import OrgBatchMerged
+from power_map_client.generated.models.org_batch_not_found import OrgBatchNotFound
 from power_map_client.generated.models.org_batch_not_modified import OrgBatchNotModified
 from power_map_client.generated.models.org_batch_ok import OrgBatchOk
 from power_map_client.generated.models.org_detail import OrgDetail
@@ -296,7 +298,9 @@ def _snapshot(detail: OrgDetail, etag: str | None) -> OrgSnapshot:
     )
 
 
-def _batch_result(result: Any) -> OrgResult:
+def _batch_result(
+    result: OrgBatchOk | OrgBatchNotModified | OrgBatchMerged | OrgBatchGone | OrgBatchNotFound,
+) -> OrgResult:
     if isinstance(result, OrgBatchOk):
         return Snapshot(org=_snapshot(result.org, result.etag))
     if isinstance(result, OrgBatchNotModified):
