@@ -173,7 +173,7 @@ are in `src/core/tools/refresh_orgs.py` (`Sweep`, `verdict`).
 | Kind | When | Status sees |
 |---|---|---|
 | `ok` | every linked org answered: 200, 304, merged, gone, or a 200 with no canonical name (`unnamed`, an ERROR line, a data problem). **None linked is `ok` too**, so a quiet host never goes `missing` | `ok` |
-| `unreachable` | **any** linked org got no answer: timeout, transport error, 5xx, 429, a rejected key. Orgs a stopped sweep never reached (three failures in a row, or a `Retry-After` over 60 s) count as unanswered, and so does a merged org whose winner then got no answer: its snapshot was not refreshed | `alert` on the **first** such run (D1, no N-in-a-row) |
+| `unreachable` | **any** linked org got no answer: timeout, transport error, 5xx, 429, a rejected key, a response the SDK cannot read (every org in that batch call, #332), or an org the response left out. Orgs a stopped sweep never reached (a failed call, or a `Retry-After` over 60 s) count as unanswered, and so does a merged org whose winner then got no answer: its snapshot was not refreshed | `alert` on the **first** such run (D1, no N-in-a-row) |
 | `test` | `--test-alert`, by hand; asks Power Map and the database nothing | `alert` |
 | silent | dormant (`ARCHIVER_POWER_MAP_API_KEY` unset), a crash (a failed unit), a sweep killed at `TimeoutStartSec=900`, Status unreachable | **nothing**; past the grace, `missing` |
 
@@ -186,7 +186,8 @@ points at the proxy, the network path or Archiver's key.
 **What a check-in carries**, every one, so the template always renders: `kind`,
 `linked`, `unanswered`, `error` (the first failure's reason, from a fixed vocabulary:
 `request timed out`, `transport error (<Class>)`, `Power Map rejected archiver's API key
-(HTTP 401)`, `rate limited (HTTP 429)`, `unexpected HTTP <n>`; empty on `ok`) and `body`.
+(HTTP 401)`, `rate limited (HTTP 429)`, `unexpected HTTP <n>`, `unreadable response (<Class>)`,
+`no result in the batch response`; empty on `ok`) and `body`.
 Never a URL, a key or journal text. An alert's `metadata.fault` is its kind (status#28),
 so a run of `unreachable` is one fault, reminded per the monitor's renotify and cleared
 by the next `ok`.

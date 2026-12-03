@@ -140,7 +140,8 @@ document; the dashboard's Registry badge reports the count
   PK Power Map's id; columns documented on the model. Written only by `apply_org_snapshot`, which
   never moves a row backwards in `pm_updated_at`. **Rendering reads this row, never Power Map.**
   The hourly follower (archiver#305, `src/core/tools/refresh_orgs.py`) re-checks every row an
-  item links with the stored `etag`:
+  item links with the stored `etag`, in one `POST /orgs/batch-get` per 100 rows (archiver#332).
+  Each result is the answer `GET /orgs/{id}` would give:
   - **304** → `checked_at` only. **200** → `apply_org_snapshot`; a `name`/`acronym` change sets
     `renamed_from`/`renamed_at` and moves every linked item's paths from its next occasion with
     no confirmation (logged per assignment, before → after; an assignment the new name cannot
@@ -150,7 +151,8 @@ document; the dashboard's Registry badge reports the count
     row is **kept** with `merged_into` set. No item links a loser, so it is never re-checked.
   - **Gone** (404, or 410 without `merged_into`) → `missing_since = coalesce(missing_since,
     now)`; the last snapshot keeps rendering. Any later answer clears `missing_since`.
-  - **No answer** → nothing changes. `succeeded_by`, `archived_at` and `active` are mirrored,
+  - **No answer** (a failed call, for every row in it; a row the response left out) → nothing
+    changes. `succeeded_by`, `archived_at` and `active` are mirrored,
     never followed: re-linking to a successor is a human decision.
 - **`Domain`** (`domains`) — per-host policy (#360): [DOMAINS.md](DOMAINS.md).
 - **`NotificationSubscription`** (`notification_subscriptions`, archiver#363) — who hears which

@@ -1,16 +1,23 @@
 """The Power Map org follower (archiver#305): keep every linked org's snapshot current.
 
-``refresh_linked_orgs`` sends one conditional ``GET /orgs/{id}`` (the stored
-ETag) per ``pm_organizations`` row an item links, sequentially, and applies the
-answer in its own transaction:
+``refresh_linked_orgs`` reads every ``pm_organizations`` row an item links
+from Power Map in ``POST /orgs/batch-get`` calls of up to 100, each id with its
+stored ETag (archiver#332; one call, one read-bucket token), and applies each
+org's answer - the one ``GET /orgs/{id}`` would have given - in its own
+transaction:
 
 | Power Map says | Archiver does |
 |---|---|
-| 304 | ``checked_at = now`` |
-| 200 | ``apply_org_snapshot``; a name/acronym change moves paths, logged per assignment |
-| Merged | Upsert the winner, re-point the items, set ``merged_into`` on the loser |
-| Gone (404, or 410 without ``merged_into``) | ``missing_since = coalesce(missing_since, now)`` |
+| ``not_modified`` (304) | ``checked_at = now`` |
+| ``ok`` (200) | ``apply_org_snapshot``; a name/acronym change moves paths, logged per assignment |
+| ``merged`` | Upsert the winner, re-point the items, set ``merged_into`` on the loser |
+| ``gone``, ``not_found`` | ``missing_since = coalesce(missing_since, now)`` |
 | No answer | Nothing; the next run retries |
+
+A chunk's merge winners are read in one follow-up batch call. "No answer" is a
+call that failed - every org in it - or an asked id the response left out. A
+failed call ends the sweep: the chunks after it are never asked, and count as
+unanswered.
 
 Every write that changes an item's effective bag takes the InfoItem row locks
 first, then the snapshot row - the order ``link_org`` takes them in - so the
@@ -43,7 +50,7 @@ import os
 import random
 import sys
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -57,11 +64,12 @@ from src.core.db_safety import ALLOW_PRODUCTION_DB_ENV, assert_production_db_all
 from src.core.logging import configure_logging, get_logger
 from src.core.models import InfoItem, PmOrganization
 from src.core.power_map.client import (
+    BATCH_MAX_IDS,
     Merged,
     NotModified,
     OrgResult,
     OrgSnapshot,
-    PowerMapReader,
+    PowerMapBatchReader,
     PowerMapUnavailableError,
     Snapshot,
     power_map_from_env,
@@ -95,22 +103,21 @@ MISSING = "missing"
 UNNAMED = "unnamed"
 UNAVAILABLE = "unavailable"
 
-#: Power Map's read bucket is 2 req/s (burst 120): one request per half second
-#: never drains it, however many orgs are linked.
+#: Power Map's read bucket is 2 req/s (burst 120): one call per half second
+#: never drains it, however many chunks a sweep needs.
 PACE_SECONDS = 0.5
-#: A 429's ``Retry-After`` up to this long is waited out and the org retried
+#: A 429's ``Retry-After`` up to this long is waited out and the call retried
 #: once; longer ends the sweep, and the next hourly run is the retry (CR 4).
 MAX_RETRY_AFTER_SECONDS = 60.0
-#: No answer this many orgs in a row means Power Map is down (or rejecting the
-#: key), not that one org is bad: stop rather than time out on every org.
-MAX_CONSECUTIVE_FAILURES = 3
+#: The ``first_error`` of an asked org the batch response did not answer.
+LEFT_OUT = "no result in the batch response"
 
 Sleep = Callable[[float], Awaitable[None]]
 
-#: The sweep order (CR 1). Random rather than oldest-``checked_at``-first: an
-#: org with no answer keeps its old ``checked_at``, so a fixed order would put
-#: the same failing orgs first every hour and let them end every sweep
-#: (``MAX_CONSECUTIVE_FAILURES``) before the rest were ever checked.
+#: The sweep order (CR 1, re-read for #332). Random, so chunk membership changes
+#: every hour: a chunk Power Map refuses whole (a 422 for an id it cannot store,
+#: power-map#663) neither fails the same neighbours nor, by ending the sweep,
+#: leaves the same later chunks unasked every run.
 _shuffle = random.shuffle
 
 #: ``co-archiver-pm-org-refresh``, tenant ``co-archiver`` (archiver#476).
@@ -192,12 +199,13 @@ def deliberate_alert() -> Verdict:
 
 async def refresh_linked_orgs(
     db: AsyncSession,
-    power_map: PowerMapReader,
+    power_map: PowerMapBatchReader,
     *,
     pace_seconds: float = PACE_SECONDS,
     sleep: Sleep = asyncio.sleep,
+    batch_size: int = BATCH_MAX_IDS,
 ) -> Sweep:
-    """Check every linked org once, in random order; returns the :class:`Sweep`.
+    """Check every linked org once, in random chunks; returns the :class:`Sweep`.
 
     Commits once per org. Power Map is asked outside any transaction, so no
     lock is held across an HTTP round trip.
@@ -216,14 +224,11 @@ async def refresh_linked_orgs(
     await db.commit()
     _shuffle(rows)
 
-    fetch = _Fetcher(power_map, pace_seconds=pace_seconds, sleep=sleep)
+    caller = _Caller(power_map, pace_seconds=pace_seconds, sleep=sleep)
     outcomes: dict[str, str] = {}
-    failures = 0
-    for pm_org_id, etag in rows:
-        outcome = await _refresh_one(db, fetch, pm_org_id, etag)
-        outcomes[pm_org_id] = outcome
-        failures = failures + 1 if outcome == UNAVAILABLE else 0
-        if fetch.halted or failures >= MAX_CONSECUTIVE_FAILURES:
+    for start in range(0, len(rows), batch_size):
+        chunk = rows[start : start + batch_size]
+        if not await _refresh_chunk(db, caller, chunk, outcomes):
             logger.warning(
                 "Power Map org refresh stopped: Power Map unavailable",
                 extra={"checked": len(outcomes), "linked": len(rows)},
@@ -233,64 +238,111 @@ async def refresh_linked_orgs(
         "Power Map org refresh finished",
         extra={
             "linked": len(rows),
+            "calls": caller.calls,
             "outcomes": dict(Counter(outcomes.values())),
         },
     )
-    return Sweep(len(rows), outcomes, fetch.first_error)
+    return Sweep(len(rows), outcomes, caller.first_error)
 
 
-class _Fetcher:
-    """``get_org`` paced for the read bucket, waiting out one short ``Retry-After``.
+class _Caller:
+    """``batch_get_orgs`` paced for the read bucket, waiting out one short ``Retry-After``.
 
-    ``halted`` is set by a ``Retry-After`` too long to wait out: the sweep stops
-    rather than send more requests into the rate limit.
+    A call that raises has had its one retry, or was told to wait too long:
+    the sweep stops. ``calls`` counts every request sent, retries included.
     """
 
-    def __init__(self, power_map: PowerMapReader, *, pace_seconds: float, sleep: Sleep) -> None:
+    def __init__(
+        self, power_map: PowerMapBatchReader, *, pace_seconds: float, sleep: Sleep
+    ) -> None:
         self._power_map = power_map
         self._pace_seconds = pace_seconds
         self._sleep = sleep
-        self._sent = False
-        self.halted = False
+        self.calls = 0
         self.first_error: str | None = None
 
-    async def get_org(self, pm_org_id: str, etag: str | None = None) -> OrgResult:
+    def note(self, reason: str) -> None:
+        """Keep the sweep's first reason for no answer."""
+        self.first_error = self.first_error or reason
+
+    async def batch(self, etags: Mapping[str, str | None]) -> dict[str, OrgResult]:
         for attempt in range(2):  # the first try, and one retry after a short wait
             try:
-                return await self._get(pm_org_id, etag)
+                answers = await self._send(etags)
             except PowerMapUnavailableError as e:
-                if e.retry_after is not None and e.retry_after > MAX_RETRY_AFTER_SECONDS:
-                    self.halted = True  # on the retry too (CR 12)
-                if e.retry_after is None or self.halted or attempt:
-                    self.first_error = self.first_error or e.reason
+                too_long = e.retry_after is not None and e.retry_after > MAX_RETRY_AFTER_SECONDS
+                if e.retry_after is None or too_long or attempt:  # CR 12: the retry too
+                    self.note(e.reason)
                     raise
                 await self._sleep(e.retry_after)
+                continue
+            if len(answers) < len(etags):
+                self.note(LEFT_OUT)
+            return answers
         raise AssertionError("unreachable: the second attempt returns or raises")
 
-    async def _get(self, pm_org_id: str, etag: str | None) -> OrgResult:
-        if self._sent and self._pace_seconds > 0:
+    async def _send(self, etags: Mapping[str, str | None]) -> dict[str, OrgResult]:
+        if self.calls and self._pace_seconds > 0:
             await self._sleep(self._pace_seconds)
-        self._sent = True
-        return await self._power_map.get_org(pm_org_id, etag)
+        self.calls += 1
+        return await self._power_map.batch_get_orgs(etags)
 
 
-async def _refresh_one(db: AsyncSession, fetch: _Fetcher, pm_org_id: str, etag: str | None) -> str:
-    winner: OrgSnapshot | None = None
+async def _refresh_chunk(
+    db: AsyncSession,
+    caller: _Caller,
+    chunk: Sequence[tuple[str, str | None]],
+    outcomes: dict[str, str],
+) -> bool:
+    """Ask for one chunk, then its merge winners; apply each org. False: stop the sweep."""
     try:
-        result = await fetch.get_org(pm_org_id, etag)
-        if isinstance(result, Merged):
-            # One hop: ``merged_into`` is already the chain's live end (power-map#607).
-            answer = await fetch.get_org(result.winner)
-            if isinstance(answer, Snapshot):
-                winner = answer.org
-            else:
-                logger.warning(
-                    "Power Map merged an org into one it does not have",
-                    extra={"pm_org_id": pm_org_id, "winner": result.winner},
-                )
+        answers = await caller.batch(dict(chunk))
     except PowerMapUnavailableError as e:
         logger.warning(
-            "Power Map org not refreshed", extra={"pm_org_id": pm_org_id, "reason": e.reason}
+            "Power Map orgs not refreshed", extra={"orgs": len(chunk), "reason": e.reason}
+        )
+        outcomes.update((pm_org_id, UNAVAILABLE) for pm_org_id, _ in chunk)
+        return False
+
+    # One hop: ``merged_into`` is already the chain's live end (power-map#607).
+    wanted = sorted({a.winner for a in answers.values() if isinstance(a, Merged)})
+    winners: dict[str, OrgResult] = {}
+    answered = True
+    if wanted:
+        try:
+            winners = await caller.batch(dict.fromkeys(wanted))
+        except PowerMapUnavailableError:
+            answered = False
+
+    for pm_org_id, _ in chunk:
+        outcomes[pm_org_id] = await _refresh_one(db, pm_org_id, answers.get(pm_org_id), winners)
+    return answered
+
+
+async def _refresh_one(
+    db: AsyncSession,
+    pm_org_id: str,
+    result: OrgResult | None,
+    winners: Mapping[str, OrgResult],
+) -> str:
+    winner: OrgSnapshot | None = None
+    reason = None
+    if result is None:
+        reason = LEFT_OUT
+    elif isinstance(result, Merged):
+        answer = winners.get(result.winner)
+        if answer is None:
+            reason = "the winner of its merge got no answer"
+        elif isinstance(answer, Snapshot):
+            winner = answer.org
+        else:
+            logger.warning(
+                "Power Map merged an org into one it does not have",
+                extra={"pm_org_id": pm_org_id, "winner": result.winner},
+            )
+    if reason is not None:
+        logger.warning(
+            "Power Map org not refreshed", extra={"pm_org_id": pm_org_id, "reason": reason}
         )
         return UNAVAILABLE
 

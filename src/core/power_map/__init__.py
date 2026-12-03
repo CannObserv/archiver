@@ -10,6 +10,7 @@ imports no package that imports it, ``tools`` included (archiver#327).
 from src.core.power_map.client import (
     API_KEY_ENV,
     BASE_URL_ENV,
+    BATCH_MAX_IDS,
     DEFAULT_BASE_URL,
     Gone,
     Merged,
@@ -17,6 +18,7 @@ from src.core.power_map.client import (
     OrgHit,
     OrgResult,
     OrgSnapshot,
+    PowerMapBatchReader,
     PowerMapClient,
     PowerMapReader,
     PowerMapUnavailableError,
@@ -27,6 +29,7 @@ from src.core.power_map.client import (
 __all__ = [
     "API_KEY_ENV",
     "BASE_URL_ENV",
+    "BATCH_MAX_IDS",
     "DEFAULT_BASE_URL",
     "Gone",
     "Merged",
@@ -34,6 +37,7 @@ __all__ = [
     "OrgHit",
     "OrgResult",
     "OrgSnapshot",
+    "PowerMapBatchReader",
     "PowerMapClient",
     "PowerMapReader",
     "PowerMapUnavailableError",
