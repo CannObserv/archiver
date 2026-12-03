@@ -243,7 +243,8 @@ src/core/                      Domain logic
                                the ONLY importer of the power-map-client SDK:
                                get_org, batch_get_orgs (#332) -> Snapshot |
                                NotModified | Merged | Gone, search_orgs,
-                               PowerMapUnavailableError for every non-answer. snapshots.py owns pm_organizations
+                               PowerMapUnavailableError for every non-answer.
+                               snapshots.py owns pm_organizations
                                (apply_org_snapshot, load_org_values). Imports
                                no package that imports it - tools, services,
                                api, dashboard routes (archiver#327, guard test).
