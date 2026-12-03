@@ -1628,6 +1628,8 @@ async def test_a_refused_field_is_described_by_its_error(
     assert resp.status_code == 422
     error_tag = _open_tag(resp.text, error)
     assert error_tag.startswith("<p ")
+    # The boosted 422 swaps the whole page and moves no focus: the alert speaks.
+    assert 'role="alert"' in error_tag
     assert re.search(rf'id="{error}"[^>]*>\s*{re.escape(message)}\S', resp.text)
     tag = _open_tag(resp.text, control)
     assert f'aria-describedby="{error}"' in tag
@@ -1658,6 +1660,7 @@ async def test_a_refused_org_is_marked_invalid(client, session, power_map):
 
     assert resp.status_code == 422
     assert 'aria-invalid="true"' in _open_tag(resp.text, "reg-org-input")
+    assert 'role="alert"' in _open_tag(resp.text, "reg-org-error")
 
 
 @pytest.mark.asyncio

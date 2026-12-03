@@ -61,9 +61,10 @@
 
       {# A refused field's message has an id; its control names it in
          aria-describedby and is aria-invalid (archiver#600). Every step's
-         error follows this: reg-<field>-error. #}
+         error follows this: reg-<field>-error, role="alert", since the boosted
+         422 swaps the whole page and moves no focus. #}
       {% if errors.url %}
-      <p id="reg-url-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.url }}</p>
+      <p id="reg-url-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.url }}</p>
       {% endif %}
 
       <div style="max-width:40rem;margin-bottom:var(--space-3);">
@@ -104,7 +105,7 @@
       </p>
 
       {% if errors.source_specs %}
-      <p id="reg-source-specs-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.source_specs }}</p>
+      <p id="reg-source-specs-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.source_specs }}</p>
       {% endif %}
 
       {# Stacked, not side by side (#484): a grid track grows to its longest chip, which
@@ -156,7 +157,7 @@
       <h2 style="margin-bottom:var(--space-2);">Step 3: Metadata</h2>
 
       {% if errors.name %}
-      <p id="reg-name-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.name }}</p>
+      <p id="reg-name-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.name }}</p>
       {% endif %}
 
       <div style="max-width:40rem;display:flex;flex-direction:column;gap:var(--space-3);margin-bottom:var(--space-3);">
@@ -186,7 +187,7 @@
           <span class="form-label" id="reg-org-label">Organization</span>
           {% endif %}
           {% if errors.pm_org_id %}
-          <p id="reg-org-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
+          <p id="reg-org-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
           {% endif %}
           {% if power_map_configured %}
           <div x-data="orgCombobox" data-enter-submits="false"
