@@ -23,7 +23,9 @@ def release_program(command: str, root: str = "/srv/archiver/live") -> str | Non
     Mirrors ``entry_paths()`` in ``scripts/deploy.sh``: the wrapper's ``$0`` is
     ``.venv/bin/<program>``; otherwise the first word, if it sits under ``root``.
     """
-    command = command.lstrip("-+@!:")
+    command = command.lstrip("-+@!:").strip()
+    if not command:  # ``ExecStart=`` alone resets the list: it runs nothing
+        return None
     if command.startswith(f"{RELEASE_EXEC} "):
         return f".venv/bin/{command.removeprefix(f'{RELEASE_EXEC} ').split()[0]}"
     first = command.split()[0]

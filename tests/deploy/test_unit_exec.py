@@ -101,6 +101,7 @@ def test_the_wrapper_runs_the_release_live_named_at_start(tmp_path):
         ("/srv/archiver/live/.venv/bin/uvicorn src.api.main:app", ".venv/bin/uvicorn"),
         ("/usr/local/bin/uv run x", None),
         ("/bin/sh -c 'echo hi'", None),
+        ("", None),
     ],
 )
 def test_release_program(command, expected):
