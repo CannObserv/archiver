@@ -86,7 +86,8 @@ Templates: `domains/list.html`, `domains/detail.html`, `domains/_notes_partial.h
 
 **GET `/dashboard/register/url-check?url=`** - HTMX partial: domain badge +
 Case A/B/C card for the URL; empty body when `url` is blank. Case B's card is
-the reuse choice ([REGISTER.md](REGISTER.md)).
+the reuse choice; with Power Map configured it also carries the host's org
+suggestions out of band and the island's `org_default` (#471, [REGISTER.md](REGISTER.md)).
 
 **GET `/dashboard/register/suggest-specs?url=`** - HTMX partial: top-5 selector
 suggestions from the URL's domain, grouped by algorithm, selector and
@@ -110,12 +111,14 @@ of its own for it; a structured editor is #54's.
 
 **POST `/dashboard/register`** - the submit. Form fields `url`, `source_specs`,
 `name`, `description`, `cadence`, `watch_active`, `source_choice` (Case B: an
-InfoSource ULID to reuse, or `new`; archiver#51). Atomic create-source (or
-reuse and save its specs) → create-item → bind, 303 to detail; 422 re-renders
-the wizard, and so does a 409 when the reused source was bound since the check.
+InfoSource ULID to reuse, or `new`; archiver#51), `pm_org_id` + `q` (the org and
+its label, #471). Atomic create-source (or reuse and save its specs) →
+create-item → bind → link, 303 to detail (`?org_link=` when Power Map left it
+unlinked); 422 re-renders the wizard, and so does a 409 when the reused source
+was bound since the check.
 
 **The wizard's rolling step-summary bar, its Step 1 Case B choice and its Step 3
-(Metadata) Watcher settings** - the chip anatomy, the reuse radios, the cadence
+(Metadata) Organization and Watcher settings** - the chip anatomy, the reuse radios, the org default, the cadence
 `<select>` and its vocabulary, and the watch-active checkbox - are
 [docs/REGISTER.md](REGISTER.md), needed only
 when working on that screen. The entries above stay the inventory line for
@@ -173,7 +176,7 @@ that screen. The entries below stay the inventory line for each route.
 **PATCH `/dashboard/info-items/{id}/rep-fields`** - saves `rep_fields` through `set_rep_fields`, from the Fields form's `field_key`/`field_value`/`field_type` lists or a `rep_fields` JSON string. 200 re-renders the block (`HX-Retarget`) and fires `replicationChanged`; 422 and 409 (paths as the picker's, #333) render `_move_flash.html` into `#rep-fields-flash` (#302, #307); a linked item's `org.title`/`org.acronym` is a 422 naming the org (archiver#304). A posted `selected_spec` keeps the picker's selection (archiver#308). Contract: [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md) section 5.
 
 
-**PUT `…/{id}/org`**, **GET `/dashboard/power-map/orgs`** - Organization row Link / Unlink and type-ahead: [ORG_ROW.md](ORG_ROW.md) (archiver#306).
+**PUT `…/{id}/org`**, **GET `/dashboard/power-map/orgs`** - Organization row Link / Unlink and type-ahead (also the register wizard's, by `url`, #471): [ORG_ROW.md](ORG_ROW.md) (archiver#306).
 
 **POST `…/{id}/tags`**, **`…/{id}/tags/remove`** - Tags row add (comma-separated) and remove: [TAGS_ROW.md](TAGS_ROW.md) (archiver#362).
 

@@ -3,7 +3,9 @@
 archiver#306. View mode shows the org's name (acronym) and a notice per state
 worth an operator's attention; edit mode is a type-ahead whose options come
 from ``local_org_options`` (orgs already linked on the item's domains, no Power
-Map call) or from Power Map's search (``option_from_hit``).
+Map call; ``domain_org_options`` is the same query keyed on domain names, which
+the register wizard asks before any item exists, archiver#471) or from Power
+Map's search (``option_from_hit``).
 
 ``build_org_row`` and ``option_from_hit`` are pure: the route loads the
 snapshot row, the successor's name and the merge losers. Rendering reads only
@@ -12,12 +14,13 @@ snapshot row, the successor's name and the merge losers. Rendering reads only
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from ulid import ULID
 
 from src.core.models import InfoItem, InfoItemSource, InfoSource, PmOrganization
 from src.core.power_map import OrgHit
@@ -28,6 +31,20 @@ RECENT_DAYS = 30
 """How long a rename or a merge stays news on the row (design §3)."""
 
 LOCAL_OPTIONS_LIMIT = 10
+
+ORG_LINK_NOTICES = {
+    "unavailable": (
+        "Registered without an organization: Power Map unavailable. "
+        "Link one from the Organization row."
+    ),
+    "not-configured": (
+        "Registered without an organization: Power Map not configured. "
+        "Link one from the Organization row once it is."
+    ),
+}
+"""The register wizard's ``?org_link=`` words (archiver#471): why a submit with
+an org chosen left the item unlinked. The item detail toasts a known one and
+ignores anything else."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,14 +161,43 @@ async def local_org_options(session: AsyncSession, item: InfoItem) -> list[OrgOp
     left out, since choosing it changes nothing.
     """
     domains = (
-        select(InfoSource.domain_name)
-        .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
-        .where(
-            InfoItemSource.info_item_id == item.info_item_id,
-            InfoItemSource.deactivated_at.is_(None),
-            InfoSource.domain_name.is_not(None),
+        await session.execute(
+            select(InfoSource.domain_name)
+            .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
+            .where(
+                InfoItemSource.info_item_id == item.info_item_id,
+                InfoItemSource.deactivated_at.is_(None),
+                InfoSource.domain_name.is_not(None),
+            )
+            .distinct()
         )
+    ).scalars()
+    return await domain_org_options(
+        session,
+        list(domains),
+        exclude_item_id=item.info_item_id,
+        exclude_org_id=item.pm_org_id,
     )
+
+
+async def domain_org_options(
+    session: AsyncSession,
+    domain_names: Collection[str],
+    *,
+    exclude_item_id: ULID | None = None,
+    exclude_org_id: str | None = None,
+) -> list[OrgOption]:
+    """Orgs linked to items actively bound on ``domain_names``, most-linked first.
+
+    The one suggestion query (archiver#471): the Org row asks it for an item's
+    domains, the register wizard for a URL's host before any item exists. The
+    match is on the exact ``domain_name``; org boundaries don't follow
+    subdomains, so there is no parent-domain inference. Ties order by name,
+    then ``pm_org_id`` (archiver#149); at most ``LOCAL_OPTIONS_LIMIT``. No Power
+    Map call.
+    """
+    if not domain_names:
+        return []
     linked = func.count(func.distinct(InfoItem.info_item_id))
     query = (
         select(PmOrganization, linked)
@@ -164,16 +210,15 @@ async def local_org_options(session: AsyncSession, item: InfoItem) -> list[OrgOp
             ),
         )
         .join(InfoSource, InfoSource.info_source_id == InfoItemSource.info_source_id)
-        .where(
-            InfoSource.domain_name.in_(domains),
-            InfoItem.info_item_id != item.info_item_id,
-        )
+        .where(InfoSource.domain_name.in_(list(domain_names)))
         .group_by(PmOrganization.pm_org_id)
         .order_by(linked.desc(), PmOrganization.name, PmOrganization.pm_org_id)
         .limit(LOCAL_OPTIONS_LIMIT)
     )
-    if item.pm_org_id is not None:
-        query = query.where(PmOrganization.pm_org_id != item.pm_org_id)
+    if exclude_item_id is not None:
+        query = query.where(InfoItem.info_item_id != exclude_item_id)
+    if exclude_org_id is not None:
+        query = query.where(PmOrganization.pm_org_id != exclude_org_id)
     rows = await session.execute(query)
     return [
         OrgOption(

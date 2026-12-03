@@ -1,7 +1,7 @@
 # Register Screen - Wizard Anatomy
 
 **The `/dashboard/register` wizard's summary bar, its Step 1 Case B choice and
-its Step 3 controls.**
+its Step 3 controls, the Organization among them.**
 Needed only when working on that screen; [PAGES.md](PAGES.md) § **Registration
 flow** stays the inventory line for each route, and the component state lives in
 `registerWizard` ([COMPONENTS.md](COMPONENTS.md)).
@@ -19,6 +19,8 @@ same semantics as the step-4 Edit buttons:
 - **Selector chip** (step ≥ 3) - `selectorSummary`, also reused for the step-4
   review Selector row.
 - **Name chip** (step ≥ 4) - `itemName`.
+- **Organization chip** (step ≥ 4) - `orgSummary`: the chosen org's label or
+  "Not linked"; also the step-4 review's Organization row.
 
 **Step 1 - Case B: reuse the existing source** (archiver#51). The url-check card
 (`_url_check.html`) is Case B when the URL has InfoSources and none is actively
@@ -62,6 +64,37 @@ belongs to no other item, so editing its specs affects no one.
   unchanged content records nothing, and a RepSpec assigned to the new item
   waits for a content change or the operator's **Replicate now**. Earlier
   revisions are never replicated on the new item's behalf.
+
+**Step 3 - Organization** (archiver#471). Under Description, the Org row's
+`orgCombobox` type-ahead ([ORG_ROW.md](ORG_ROW.md)), so the item is registered
+already linked. Power Map not configured: the status line "Power Map not
+configured: linking is unavailable." instead, and the item registers unlinked.
+
+- **Default.** The url-check (`GET …/url-check`) lists the orgs linked on the
+  URL's **exact** host (`domain_org_options`: no parent-domain inference, so
+  `governor.wa.gov` never suggests `wa.gov`'s org), out of band into
+  `#reg-org-results`. Exactly one org: its island's `org_default` pre-fills it;
+  two or more: listed most-linked first, none chosen (Case B's rule); none: an
+  empty field, and two characters search Power Map.
+- **A changed URL** re-checks and re-defaults, but `prefill` overwrites only an
+  empty field or the last default left unchanged; a choice the operator made or
+  text they typed stays. A validation re-render's island carries no
+  `org_default`: the choice it renders (`pm_org_id`, label in `q`) is the
+  operator's, and a cleared default stays cleared.
+- **Enter** in the field never submits the registration
+  (`data-enter-submits="false"`); it chooses an active option or does nothing.
+- **The submit re-derives it.** A blank `pm_org_id` registers unlinked with no
+  Power Map call. Otherwise, after its validation reads, the submit commits
+  (no transaction open across Power Map, #405), fetches with
+  `fetch_linkable_org`, then writes create + bind + `apply_org_link` in one
+  transaction (Case B: inside its savepoint). Linked: `pm_org_id` set, the
+  `pm_organizations` snapshot upserted, no `org.*` in the stored bag, and the
+  journal's "Power Map org linked". An org Power Map lacks, or one with no
+  name, re-opens step 3 with a **422** and nothing written. Power Map down or
+  dormant registers the item **unlinked** and 303s to
+  `…?org_link=unavailable|not-configured`: the detail page's warning toast
+  says so ([ORG_ROW.md](ORG_ROW.md)). The `info.registry` frame carries no
+  org, so linking here changes no bus contract.
 
 **Step 3 (Metadata) - Watcher settings (advanced)**: a collapsed `<details>`
 block exposes two controls.

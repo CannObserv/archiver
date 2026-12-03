@@ -106,7 +106,32 @@ async def link_org(
     if await db.get(InfoItem, info_item_id) is None:
         raise InfoItemNotFoundError(str(info_item_id))
     fetched = await fetch_linkable_org(power_map, pm_org_id) if pm_org_id is not None else None
+    return await apply_org_link(
+        db,
+        info_item_id=info_item_id,
+        org=fetched,
+        allow_destination_change=allow_destination_change,
+    )
 
+
+async def apply_org_link(
+    db: AsyncSession,
+    *,
+    info_item_id: ULID,
+    org: OrgSnapshot | None,
+    allow_destination_change: bool = False,
+) -> InfoItem:
+    """Steps 1-4 for an org already fetched (``None``: unlink); Power Map is not asked.
+
+    ``link_org``'s write half. A caller with its own transaction to keep short
+    (the register wizard, archiver#471) fetches with ``fetch_linkable_org``
+    before opening it, then links what it holds.
+
+    Raises:
+        InfoItemNotFoundError: no such item.
+        OrgUnnamedError, RepFieldsRefusedError, RepFieldsMoveError: as ``link_org``.
+    """
+    fetched = org
     item = await lock_info_item(db, info_item_id)
     if item is None:
         raise InfoItemNotFoundError(str(info_item_id))

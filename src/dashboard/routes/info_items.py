@@ -120,8 +120,8 @@ from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.notification_form import event_labels
+from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
-from src.dashboard.org_row import build_org_row, local_org_options
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.persist_view import persist_view
 from src.dashboard.rep_fields_block import (
@@ -482,8 +482,14 @@ async def detail_info_item(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
     power_map: PowerMapClient | None = Depends(get_power_map),
+    org_link: str = Query(default=""),
 ) -> HTMLResponse:
-    """InfoItem hub page — 5-section vertical scroll."""
+    """InfoItem hub page — 5-section vertical scroll.
+
+    ``org_link`` is the register wizard's word for why it left the item unlinked
+    (archiver#471): a known one becomes a warning toast, raised after the
+    boosted swap settles, and the address bar drops it.
+    """
     item = await _resolve_item(item_id, session)
 
     # Active source bindings + InfoSource rows for display
@@ -569,7 +575,7 @@ async def detail_info_item(
     # `watcher_item_id` — Watcher's primary key, which announcements never hand
     # back — so there is no per-item URL left to build. Watcher exposes no lookup
     # by `info_item_id`; if it grows one, the header link can return.
-    return _templates.TemplateResponse(
+    response = _templates.TemplateResponse(
         request,
         "info_items/detail.html",
         {
@@ -596,6 +602,15 @@ async def detail_info_item(
             "now": datetime.now(UTC),
         },
     )
+    notice = ORG_LINK_NOTICES.get(org_link)
+    if notice is not None:
+        # After the settle: HX-Trigger fires before the boosted body swap, which
+        # would wipe the toast it raised.
+        response.headers["HX-Trigger-After-Settle"] = json.dumps(
+            {"showFlash": {"level": "warning", "body": notice}}
+        )
+        response.headers["HX-Push-Url"] = f"/dashboard/info-items/{item.info_item_id}"
+    return response
 
 
 # ---------------------------------------------------------------------------

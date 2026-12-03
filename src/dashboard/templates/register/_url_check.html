@@ -4,6 +4,12 @@
    also carries the reuse candidates' specs and revision counts (#51). #}
 <div x-data="urlCheckDispatch"><script type="application/json">{{ island | tojson }}</script></div>
 {% endif %}
+{% if org_oob and not error and hostname %}
+{# The host's org suggestions (archiver#471), out of band into step 3's
+   type-ahead. Only on the htmx response: a re-render includes this card and
+   renders the list in place instead. #}
+<div id="reg-org-results" hx-swap-oob="innerHTML">{% include "power_map/_org_options.html" %}</div>
+{% endif %}
 {% if error %}
 <div class="filter-card" style="border-color:var(--color-danger,#c00);">
   <p class="text-sm text-danger">{{ error }}</p>

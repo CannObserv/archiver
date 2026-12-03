@@ -6,7 +6,8 @@
 <div class="entity-section" x-data="registerWizard({{ initial_step|default(1) }})"
      @chip-insert.window="sourceSpecs = $event.detail.label"
      @preview-name="if (!itemName.trim()) itemName = $event.detail.name"
-     @url-check.window="onUrlCheck($event.detail)">
+     @url-check.window="onUrlCheck($event.detail)"
+     @org-change="onOrgChange($event.detail)">
   <div class="entity-section__header">
     <h1 class="entity-section__title">Register Information Item</h1>
   </div>
@@ -42,6 +43,11 @@
               @click="step=3" title="Edit step 3 — metadata">
         <span class="text-muted">Name</span>
         <span x-text="itemName"></span>
+      </button>
+      <button type="button" class="btn btn--secondary btn--sm" x-show="step>=4"
+              @click="step=3" title="Edit step 3 — organization">
+        <span class="text-muted">Organization</span>
+        <span x-text="orgSummary"></span>
       </button>
     </div>
   </div>
@@ -160,6 +166,60 @@
           <textarea id="reg-desc" name="description" x-model="description" x-ref="descriptionInput"
                     class="form-textarea" rows="3" maxlength="2000">{{ description_value or '' }}</textarea>
         </div>
+        {# Organization (archiver#471): the Org row's orgCombobox, opening on the
+           orgs linked on the URL's exact host. The url-check fills the list out of
+           band and pre-selects the one org when there is exactly one (`prefill`,
+           which never overwrites a choice the operator made). Enter never submits
+           the wizard from here (`data-enter-submits="false"`). Blank registers the
+           item unlinked; the Org row can link it later. #}
+        <div>
+          <label for="reg-org-input" class="form-label" id="reg-org-label">Organization</label>
+          {% if errors.pm_org_id %}
+          <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
+          {% endif %}
+          {% if power_map_configured %}
+          <div x-data="orgCombobox" data-enter-submits="false"
+               @org-prefill.window="prefill($event.detail)">
+            <div class="typeahead" @click.outside="close()">
+              <input id="reg-org-input" type="text"
+                     class="form-input{% if errors.pm_org_id %} form-input--error{% endif %}"
+                     role="combobox"
+                     aria-labelledby="reg-org-label"
+                     aria-describedby="reg-org-hint"
+                     aria-autocomplete="list"
+                     aria-controls="ii-org-listbox"
+                     aria-expanded="false"
+                     :aria-expanded="open ? 'true' : 'false'"
+                     autocomplete="off"
+                     placeholder="Search Power Map"
+                     name="q"
+                     value="{{ org_label_value or '' }}"
+                     hx-get="/dashboard/power-map/orgs"
+                     hx-trigger="input changed delay:300ms"
+                     hx-include="[name='url']"
+                     hx-target="#reg-org-results"
+                     hx-swap="innerHTML"
+                     hx-sync="this:replace"
+                     @keydown="onKeydown($event)"
+                     @focus="openList()"
+                     @input="clearChoice()">
+              <input type="hidden" name="pm_org_id" value="{{ org_value or '' }}" x-ref="choice">
+              <div id="reg-org-results" x-ref="results" x-show="open"
+                   @htmx:after-swap="onResults()"
+                   @mousedown.prevent
+                   @click="chooseFrom($event.target)">
+                {% include "power_map/_org_options.html" %}
+              </div>
+              <p role="status" class="sr-only" x-ref="live"></p>
+            </div>
+            <p id="reg-org-hint" class="text-sm text-muted" style="margin-top:var(--space-1);">
+              Suggested from the organizations linked on this domain; type two characters to search Power Map. Leave it empty to register unlinked.
+            </p>
+          </div>
+          {% else %}
+          <p class="text-muted text-sm" role="status" style="margin:0;">Power Map not configured: linking is unavailable.</p>
+          {% endif %}
+        </div>
         <div>
           <p class="text-sm text-muted">
             Owner: <strong>{{ user.email }}</strong> (auto-set from your login)
@@ -231,6 +291,12 @@
             <tr>
               <td class="data-table__cell text-muted text-sm">Name</td>
               <td class="data-table__cell"><span x-text="itemName"></span>
+                <button type="button" class="btn btn--secondary btn--sm" @click="step=3">Edit</button>
+              </td>
+            </tr>
+            <tr>
+              <td class="data-table__cell text-muted text-sm">Organization</td>
+              <td class="data-table__cell"><span x-text="orgSummary"></span>
                 <button type="button" class="btn btn--secondary btn--sm" @click="step=3">Edit</button>
               </td>
             </tr>

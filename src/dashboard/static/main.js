@@ -512,12 +512,35 @@ document.addEventListener("alpine:init", function () {
      * around a [role=combobox] input, $refs.choice, $refs.results (the swap
      * target), <template x-ref="local"> holding the suggestions Cancel restores,
      * and $refs.live, the persistent role="status" region announce() writes.
+     *
+     * The register wizard (archiver#471) uses it inside the whole registration
+     * form: data-enter-submits="false" swallows Enter on a chosen, closed list
+     * (on the Org row that Enter is Link); prefill() takes the URL's default;
+     * and every change of choice bubbles `org-change` ({pm_org_id, label}) for
+     * the wizard's summary chip and review row.
      */
     window.Alpine.data("orgCombobox", function () {
         return {
             open: false,
             chosen: false,
             active: -1,
+            // The last default prefill() applied ({pm_org_id, label}), so a
+            // later default replaces only that, never the operator's choice.
+            prefilled: null,
+
+            // A re-render brings the choice back already filled in.
+            init: function () {
+                this.chosen = Boolean(this.$refs.choice && this.$refs.choice.value);
+                if (this.chosen) { this.tellChoice(); }
+            },
+
+            // Bubble the current choice to an enclosing component.
+            tellChoice: function () {
+                this.$dispatch("org-change", {
+                    pm_org_id: this.$refs.choice.value,
+                    label: this.chosen ? this.input().value : ""
+                });
+            },
 
             input: function () {
                 return this.$root.querySelector("[role=combobox]");
@@ -606,6 +629,7 @@ document.addEventListener("alpine:init", function () {
                 this.$refs.choice.value = option.dataset.pmOrgId;
                 this.chosen = true;
                 this.close();
+                this.tellChoice();
             },
 
             chooseFrom: function (target) {
@@ -617,6 +641,36 @@ document.addEventListener("alpine:init", function () {
                 this.clearFlash();
                 this.chosen = false;
                 this.$refs.choice.value = "";
+                this.tellChoice();
+            },
+
+            // A default from outside (the register wizard's url-check): `org`
+            // is {pm_org_id, label}, or null for none. Applied only while the
+            // input is empty or still shows the last default unchanged, the
+            // rule step 2's specs pre-fill follows: a choice the operator made,
+            // or text they typed, is never overwritten.
+            prefill: function (org) {
+                var input = this.input();
+                var last = this.prefilled;
+                var untouched = !input.value.trim() || (
+                    last !== null && this.chosen
+                    && this.$refs.choice.value === last.pm_org_id
+                    && input.value === last.label
+                );
+                if (!untouched) { return; }
+                this.close();
+                if (org && org.pm_org_id) {
+                    input.value = org.label;
+                    this.$refs.choice.value = org.pm_org_id;
+                    this.chosen = true;
+                    this.prefilled = { pm_org_id: org.pm_org_id, label: org.label };
+                } else {
+                    input.value = "";
+                    this.$refs.choice.value = "";
+                    this.chosen = false;
+                    this.prefilled = null;
+                }
+                this.tellChoice();
             },
 
             onKeydown: function (event) {
@@ -629,9 +683,10 @@ document.addEventListener("alpine:init", function () {
                     if (option) {
                         event.preventDefault();
                         this.choose(option);
-                    } else if (!this.chosen) {
+                    } else if (!this.chosen || this.$root.dataset.enterSubmits === "false") {
                         // Nothing to link: an implicit submit would send a blank
-                        // pm_org_id, which is Unlink.
+                        // pm_org_id, which is Unlink. In the register wizard
+                        // the form is the whole registration: never from here.
                         event.preventDefault();
                     }
                 } else if (event.key === "Escape") {
@@ -697,6 +752,10 @@ document.addEventListener("alpine:init", function () {
             candidates: {},
             sourceChoice: "",
             prefilledSpecs: "",
+            // The step-3 Organization (archiver#471), as the orgCombobox last
+            // told it through `org-change`: "" is unlinked.
+            orgId: "",
+            orgLabel: "",
 
             // Human-readable label for the selected Watcher fetch cadence, shown
             // in the Step 4 review summary. Reads the label off the server-rendered
@@ -738,6 +797,11 @@ document.addEventListener("alpine:init", function () {
             // unchosen submit, and a guess must not happen silently (#51).
             get needsSourceChoice() {
                 return this.caseB && !this.sourceChoice;
+            },
+
+            // Summary chip and step-4 review row for the Organization.
+            get orgSummary() {
+                return this.orgId ? this.orgLabel : "Not linked";
             },
 
             // Step-4 review row for the Information Source.
@@ -808,6 +872,18 @@ document.addEventListener("alpine:init", function () {
                 this.candidates = (this.caseB && detail.candidates) || {};
                 this.sourceChoice = "";
                 if (this.caseB && detail.source_choice) { this.chooseSource(detail.source_choice); }
+                // Only the url-check response carries org_default (null for
+                // none); a re-render's island leaves it out, so the choice the
+                // server rendered stands (archiver#471).
+                if (Object.prototype.hasOwnProperty.call(detail, "org_default")) {
+                    window.dispatchEvent(new CustomEvent("org-prefill", { detail: detail.org_default }));
+                }
+            },
+
+            // The orgCombobox's `org-change`: its choice, for the chip and review.
+            onOrgChange: function (detail) {
+                this.orgId = (detail && detail.pm_org_id) || "";
+                this.orgLabel = (this.orgId && detail.label) || "";
             },
 
             // A Case B radio changed (or the island pre-selected one). Pre-fills
