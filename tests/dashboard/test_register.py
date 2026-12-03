@@ -10,19 +10,24 @@ import httpx
 import pytest
 from co_core.effects.fetch import FetchResult
 from sqlalchemy import select
+from ulid import ULID
 
+from src.api.deps import get_power_map
 from src.api.main import app
 from src.core.models import (
     ChangesOutboxRow,
     InfoItem,
     InfoItemSource,
     InfoSource,
+    PmOrganization,
     SourceRevision,
 )
 from src.core.models.domain import Domain
+from src.core.power_map import PowerMapUnavailableError
 from src.core.tools.bind_info_source import bind_info_source
 from src.core.tools.target_fetch import TargetHttpError
 from src.dashboard.routes.register import _specs_summary, _target_http_error_line
+from tests.core.power_map.fake import WSLCB_ID, WSLCB_NAME, FakePowerMap, org
 
 _HEADERS = {"X-ExeDev-UserID": "ext-reg", "X-ExeDev-Email": "reg@example.com"}
 
@@ -170,6 +175,7 @@ async def test_url_check_dispatch_island_known_domain(client, session):
         "hostname": "island-known.example.com",
         "case": "new",
         "domain_known": True,
+        "org_default": None,  # archiver#471: no org linked on the host
     }
 
 
@@ -185,6 +191,7 @@ async def test_url_check_dispatch_island_new_domain(client):
         "hostname": "island-new.example.com",
         "case": "new",
         "domain_known": False,
+        "org_default": None,  # archiver#471: no org linked on the host
     }
 
 
@@ -1225,3 +1232,315 @@ async def test_preview_of_an_unreachable_target_says_so(client):
     )
     assert r.text.count('class="text-sm text-danger"') == 1
     assert "Retrieval successful" not in r.text
+
+
+# ---------------------------------------------------------------------------
+# Organization: defaulted from the orgs linked on the URL's domain (archiver#471)
+# ---------------------------------------------------------------------------
+
+_OTHER_ID = "01JPM00000000000000000000C"
+_WSLCB_LABEL = f"{WSLCB_NAME} (WSLCB)"
+
+
+@pytest.fixture
+def power_map():
+    pm = FakePowerMap(org())
+    app.dependency_overrides[get_power_map] = lambda: pm
+    yield pm
+    app.dependency_overrides.pop(get_power_map, None)
+
+
+@pytest.fixture
+def no_power_map():
+    app.dependency_overrides[get_power_map] = lambda: None
+    yield
+    app.dependency_overrides.pop(get_power_map, None)
+
+
+async def _org_linked_on(session, domain: str, pm_org_id: str = WSLCB_ID, **values) -> None:
+    """An item on ``domain`` linked to ``pm_org_id``, its snapshot stored once."""
+    if await session.get(PmOrganization, pm_org_id) is None:
+        now = datetime.now(UTC)
+        session.add(
+            PmOrganization(
+                pm_org_id=pm_org_id,
+                name=values.get("name", WSLCB_NAME),
+                acronym=values.get("acronym", "WSLCB"),
+                active=True,
+                pm_updated_at=now,
+                checked_at=now,
+            )
+        )
+        await session.flush()  # no relationship orders the FK's insert
+    item = InfoItem(name=f"Linked on {domain}", rep_fields={}, pm_org_id=pm_org_id)
+    source = InfoSource(url=f"https://{domain}/{ULID()}", source_specs=[], domain_name=domain)
+    session.add_all([item, source])
+    await session.flush()
+    session.add(
+        InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+    )
+    await session.flush()
+
+
+def _org_submit(url: str, **extra) -> dict:
+    return {
+        "url": url,
+        "source_specs": _VALID_SPEC,
+        "name": extra.pop("name", "Org Item"),
+        "description": "",
+        **extra,
+    }
+
+
+def _hidden_org(html: str) -> str:
+    tag = re.search(r'<input[^>]*name="pm_org_id"[^>]*>', html).group(0)
+    return re.search(r'value="([^"]*)"', tag).group(1)
+
+
+def _org_input_value(html: str) -> str:
+    tag = re.search(r'<input[^>]*id="reg-org-input"[^>]*>', html).group(0)
+    return re.search(r'value="([^"]*)"', tag).group(1)
+
+
+@pytest.mark.asyncio
+async def test_url_check_one_linked_org_is_the_default(client, session, power_map):
+    await _org_linked_on(session, "lcb.wa.gov")
+    await _org_linked_on(session, "lcb.wa.gov")
+
+    r = await client.get(
+        "/dashboard/register/url-check?url=https://lcb.wa.gov/new", headers=_HEADERS
+    )
+
+    assert _dispatch_island(r.text)["org_default"] == {
+        "pm_org_id": WSLCB_ID,
+        "label": _WSLCB_LABEL,
+    }
+    # The suggestions ride along out of band, into the step-3 type-ahead.
+    assert re.search(r'id="reg-org-results"[^>]*hx-swap-oob', r.text)
+    assert "Linked to 2 items on this domain" in r.text
+    assert power_map.calls == []
+
+
+@pytest.mark.asyncio
+async def test_url_check_two_linked_orgs_preselect_none(client, session, power_map):
+    await _org_linked_on(session, "leg.wa.gov")
+    await _org_linked_on(session, "leg.wa.gov", _OTHER_ID, name="Office of Program Research")
+
+    r = await client.get(
+        "/dashboard/register/url-check?url=https://leg.wa.gov/bill", headers=_HEADERS
+    )
+
+    assert _dispatch_island(r.text)["org_default"] is None
+    assert f'data-pm-org-id="{WSLCB_ID}"' in r.text
+    assert f'data-pm-org-id="{_OTHER_ID}"' in r.text
+
+
+@pytest.mark.asyncio
+async def test_url_check_a_domain_with_no_linked_org_has_no_default(client, session, power_map):
+    r = await client.get(
+        "/dashboard/register/url-check?url=https://unlinked.example.com/p", headers=_HEADERS
+    )
+
+    assert _dispatch_island(r.text)["org_default"] is None
+    assert 'role="option"' not in r.text
+
+
+@pytest.mark.asyncio
+async def test_url_check_with_power_map_dormant_offers_no_org(client, session, no_power_map):
+    await _org_linked_on(session, "lcb.wa.gov")
+
+    r = await client.get(
+        "/dashboard/register/url-check?url=https://lcb.wa.gov/new", headers=_HEADERS
+    )
+
+    assert _dispatch_island(r.text)["org_default"] is None
+    assert "hx-swap-oob" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_step_three_offers_the_organization_type_ahead(client, power_map):
+    r = await client.get("/dashboard/register", headers=_HEADERS)
+
+    assert re.search(r'<input[^>]*id="reg-org-input"[^>]*role="combobox"', r.text)
+    assert 'name="pm_org_id"' in r.text
+    assert 'data-enter-submits="false"' in r.text
+
+
+@pytest.mark.asyncio
+async def test_step_three_says_linking_is_unavailable_when_dormant(client, no_power_map):
+    r = await client.get("/dashboard/register", headers=_HEADERS)
+
+    assert "Power Map not configured: linking is unavailable." in r.text
+    assert 'id="reg-org-input"' not in r.text
+    assert 'name="pm_org_id"' not in r.text
+
+
+@pytest.mark.asyncio
+async def test_register_with_an_org_creates_the_item_linked(client, session, power_map):
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule", pm_org_id=WSLCB_ID, q=_WSLCB_LABEL),
+    )
+
+    assert resp.status_code == 303
+    (item,) = await _items_named(session, "Org Item")
+    assert resp.headers["location"] == f"/dashboard/info-items/{item.info_item_id}"
+    assert item.pm_org_id == WSLCB_ID
+    assert "org" not in (item.rep_fields or {})
+    snapshot = await session.get(PmOrganization, WSLCB_ID)
+    assert snapshot is not None and snapshot.name == WSLCB_NAME
+    assert power_map.calls == [("get_org", WSLCB_ID, None)]
+
+
+@pytest.mark.asyncio
+async def test_register_with_the_org_cleared_creates_it_unlinked(client, session, power_map):
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule2", pm_org_id="", q=""),
+    )
+
+    assert resp.status_code == 303
+    (item,) = await _items_named(session, "Org Item")
+    assert item.pm_org_id is None
+    assert power_map.calls == []
+
+
+@pytest.mark.asyncio
+async def test_register_with_an_org_power_map_lacks_reopens_step_three(client, session, power_map):
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule3", pm_org_id=_OTHER_ID, q="Typed Board"),
+    )
+
+    assert resp.status_code == 422
+    assert "registerWizard(3)" in resp.text
+    assert "Power Map has no such organization" in resp.text
+    assert await _items_named(session, "Org Item") == []
+    assert await _sources_at(session, "https://lcb.wa.gov/rule3") == []
+
+
+@pytest.mark.asyncio
+async def test_register_with_an_unnamed_org_reopens_step_three(client, session, power_map):
+    power_map.plant(org(pm_org_id=_OTHER_ID, name=None))
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule4", pm_org_id=_OTHER_ID, q="Nameless"),
+    )
+
+    assert resp.status_code == 422
+    assert "registerWizard(3)" in resp.text
+    assert "no name" in resp.text
+    assert await _items_named(session, "Org Item") == []
+
+
+@pytest.mark.asyncio
+async def test_register_with_power_map_down_creates_it_unlinked_and_says_so(
+    client, session, power_map
+):
+    power_map.unavailable = PowerMapUnavailableError("request timed out")
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule5", pm_org_id=WSLCB_ID, q=_WSLCB_LABEL),
+    )
+
+    assert resp.status_code == 303
+    (item,) = await _items_named(session, "Org Item")
+    assert item.pm_org_id is None
+    assert resp.headers["location"] == (
+        f"/dashboard/info-items/{item.info_item_id}?org_link=unavailable"
+    )
+
+
+@pytest.mark.asyncio
+async def test_register_with_power_map_dormant_creates_it_unlinked_and_says_so(
+    client, session, no_power_map
+):
+    """A tab opened before Power Map went dormant still sends its choice."""
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule6", pm_org_id=WSLCB_ID, q=_WSLCB_LABEL),
+    )
+
+    assert resp.status_code == 303
+    (item,) = await _items_named(session, "Org Item")
+    assert item.pm_org_id is None
+    assert resp.headers["location"].endswith("?org_link=not-configured")
+
+
+@pytest.mark.asyncio
+async def test_register_with_power_map_dormant_and_no_org_says_nothing(
+    client, session, no_power_map
+):
+    resp = await client.post(
+        "/dashboard/register", headers=_HEADERS, data=_org_submit("https://lcb.wa.gov/rule7")
+    )
+
+    assert resp.status_code == 303
+    assert "?" not in resp.headers["location"]
+
+
+@pytest.mark.asyncio
+async def test_register_case_b_reuse_with_an_org_links_it(client, session, power_map):
+    url = "https://lcb.wa.gov/reuse-org"
+    src = await _unbound(session, url, [_FULL_PAGE], revisions=1)
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_submit(url, source_choice=str(src.info_source_id), pm_org_id=WSLCB_ID),
+    )
+
+    assert resp.status_code == 303
+    (item,) = await _items_named(session, "Case B Item")
+    assert item.pm_org_id == WSLCB_ID
+    binding = (
+        await session.execute(
+            select(InfoItemSource).where(InfoItemSource.info_item_id == item.info_item_id)
+        )
+    ).scalar_one()
+    assert binding.info_source_id == src.info_source_id
+
+
+@pytest.mark.asyncio
+async def test_a_refused_submit_keeps_the_org_choice(client, session, power_map):
+    await _org_linked_on(session, "lcb.wa.gov")
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule8", name="", pm_org_id=WSLCB_ID, q=_WSLCB_LABEL),
+    )
+
+    assert resp.status_code == 422
+    assert power_map.calls == []  # refused before Power Map is asked
+    assert _hidden_org(resp.text) == WSLCB_ID
+    assert _org_input_value(resp.text) == _WSLCB_LABEL
+    # The re-render's island carries no default: the choice above is the
+    # operator's, and a cleared default must stay cleared.
+    assert "org_default" not in _dispatch_island(resp.text)
+    # The step-3 list opens on the domain's suggestions, rendered in place.
+    assert "hx-swap-oob" not in resp.text
+    assert f'data-pm-org-id="{WSLCB_ID}"' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_a_refused_submit_keeps_a_cleared_org_cleared(client, session, power_map):
+    await _org_linked_on(session, "lcb.wa.gov")
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/rule9", name="", pm_org_id="", q=""),
+    )
+
+    assert resp.status_code == 422
+    assert _hidden_org(resp.text) == ""
+    assert "org_default" not in _dispatch_island(resp.text)

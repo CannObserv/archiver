@@ -279,3 +279,53 @@ describe("urlCheckDispatch", function () {
         expect(comp.$dispatch).not.toHaveBeenCalled();
     });
 });
+
+// ---------------------------------------------------------------------------
+// Organization (archiver#471)
+// ---------------------------------------------------------------------------
+
+describe("registerWizard organization", function () {
+    var ORG = { pm_org_id: "ORG-A", label: "Alpha Board (AB)" };
+
+    function prefills(detail) {
+        var seen = [];
+        var spy = vi.spyOn(window, "dispatchEvent").mockImplementation(function (ev) {
+            if (ev.type === "org-prefill") { seen.push(ev.detail); }
+            return true;
+        });
+        var comp = wizard({});
+        comp.onUrlCheck(detail);
+        spy.mockRestore();
+        return seen;
+    }
+
+    it("starts unlinked", function () {
+        var comp = wizard({});
+        expect(comp.orgId).toBe("");
+        expect(comp.orgSummary).toBe("Not linked");
+    });
+
+    it("follows the combobox's choice", function () {
+        var comp = wizard({});
+        comp.onOrgChange(ORG);
+        expect(comp.orgId).toBe("ORG-A");
+        expect(comp.orgSummary).toBe("Alpha Board (AB)");
+        comp.onOrgChange({ pm_org_id: "", label: "" });
+        expect(comp.orgSummary).toBe("Not linked");
+    });
+
+    it("hands a url-check's default to the combobox", function () {
+        var seen = prefills({ hostname: "lcb.wa.gov", case: "new", domain_known: true, org_default: ORG });
+        expect(seen).toEqual([ORG]);
+    });
+
+    it("hands on 'no default' too, so a stale pre-fill can go", function () {
+        var seen = prefills({ hostname: "leg.wa.gov", case: "new", domain_known: true, org_default: null });
+        expect(seen).toEqual([null]);
+    });
+
+    it("a re-render's island, which carries no default, pre-fills nothing", function () {
+        var seen = prefills({ hostname: "lcb.wa.gov", case: "new", domain_known: true });
+        expect(seen).toEqual([]);
+    });
+});

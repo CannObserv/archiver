@@ -1,16 +1,22 @@
 """The Overview's Organization row: what it says about a linked org (archiver#306).
 
-Pure: the route loads the snapshot row, the successor's name and the merge
-losers, so each notice is tested here without a database.
+The row builders are pure: the route loads the snapshot row, the successor's
+name and the merge losers, so each notice is tested here without a database.
+The suggestion query (``domain_org_options``) is the one exception: the
+register wizard asks it by domain name, with no item yet (archiver#471).
 """
 
 from datetime import UTC, datetime, timedelta
 
-from src.core.models import PmOrganization
+from ulid import ULID
+
+from src.core.models import InfoItem, InfoItemSource, InfoSource, PmOrganization
 from src.core.power_map import OrgHit
 from src.dashboard.org_row import (
+    LOCAL_OPTIONS_LIMIT,
     RECENT_DAYS,
     build_org_row,
+    domain_org_options,
     option_from_hit,
 )
 
@@ -195,3 +201,115 @@ def test_an_unnamed_hit_is_labelled_by_its_id():
     )
 
     assert option.label == _ID
+
+
+# ---------------------------------------------------------------------------
+# domain_org_options - the suggestions, keyed on domain names (archiver#471)
+# ---------------------------------------------------------------------------
+
+
+async def _snapshot(session, pm_org_id: str, name: str, acronym: str | None = None) -> None:
+    session.add(_org(pm_org_id=pm_org_id, name=name, acronym=acronym))
+    await session.flush()
+
+
+async def _linked_item(
+    session, domain: str, pm_org_id: str | None, *, active: bool = True
+) -> InfoItem:
+    item = InfoItem(name=f"on {domain}", rep_fields={}, pm_org_id=pm_org_id)
+    source = InfoSource(url=f"https://{domain}/{ULID()}", source_specs=[], domain_name=domain)
+    session.add_all([item, source])
+    await session.flush()
+    session.add(
+        InfoItemSource(
+            info_item_id=item.info_item_id,
+            info_source_id=source.info_source_id,
+            deactivated_at=None if active else _NOW,
+        )
+    )
+    await session.flush()
+    return item
+
+
+_B = "01JPM00000000000000000000B"
+_C = "01JPM00000000000000000000C"
+
+
+async def test_one_linked_org_on_the_domain_is_one_option(session):
+    await _snapshot(session, _ID, "Washington State Liquor and Cannabis Board", "WSLCB")
+    await _linked_item(session, "lcb.wa.gov", _ID)
+    await _linked_item(session, "lcb.wa.gov", _ID)
+    await _linked_item(session, "lcb.wa.gov", None)
+
+    options = await domain_org_options(session, ["lcb.wa.gov"])
+
+    assert [(o.pm_org_id, o.label, o.hint) for o in options] == [
+        (
+            _ID,
+            "Washington State Liquor and Cannabis Board (WSLCB)",
+            "Linked to 2 items on this domain",
+        )
+    ]
+
+
+async def test_several_orgs_list_most_linked_first_then_by_name(session):
+    await _snapshot(session, _ID, "Zeta Committee")
+    await _snapshot(session, _B, "Alpha Office")
+    await _snapshot(session, _C, "Beta Office")
+    await _linked_item(session, "leg.wa.gov", _ID)
+    await _linked_item(session, "leg.wa.gov", _ID)
+    await _linked_item(session, "leg.wa.gov", _C)
+    await _linked_item(session, "leg.wa.gov", _B)
+
+    options = await domain_org_options(session, ["leg.wa.gov"])
+
+    assert [o.pm_org_id for o in options] == [_ID, _B, _C]
+    assert options[1].hint == "Linked to 1 item on this domain"
+
+
+async def test_a_domain_with_no_linked_org_has_no_options(session):
+    await _linked_item(session, "tailscale.com", None)
+
+    assert await domain_org_options(session, ["tailscale.com"]) == []
+    assert await domain_org_options(session, []) == []
+
+
+async def test_only_the_exact_domain_matches(session):
+    """Org boundaries don't follow subdomains: no parent or child inference."""
+    await _snapshot(session, _ID, "Governor")
+    await _snapshot(session, _B, "Parent")
+    await _linked_item(session, "governor.wa.gov", _ID)
+    await _linked_item(session, "wa.gov", _B)
+
+    assert await domain_org_options(session, ["lcb.wa.gov"]) == []
+    assert [o.pm_org_id for o in await domain_org_options(session, ["wa.gov"])] == [_B]
+
+
+async def test_a_deactivated_binding_does_not_count(session):
+    await _snapshot(session, _ID, "Gone Board")
+    await _linked_item(session, "old.wa.gov", _ID, active=False)
+
+    assert await domain_org_options(session, ["old.wa.gov"]) == []
+
+
+async def test_the_item_and_its_org_can_be_left_out(session):
+    await _snapshot(session, _ID, "Own Board")
+    await _snapshot(session, _B, "Other Board")
+    own = await _linked_item(session, "x.wa.gov", _ID)
+    await _linked_item(session, "x.wa.gov", _ID)
+    await _linked_item(session, "x.wa.gov", _B)
+
+    options = await domain_org_options(
+        session, ["x.wa.gov"], exclude_item_id=own.info_item_id, exclude_org_id=_ID
+    )
+
+    assert [o.pm_org_id for o in options] == [_B]
+
+
+async def test_the_options_are_capped(session):
+    for n in range(LOCAL_OPTIONS_LIMIT + 1):
+        pm_org_id = f"01JPM0000000000000000000{n:02d}"
+        await _snapshot(session, pm_org_id, f"Board {n:02d}")
+        await _linked_item(session, "many.wa.gov", pm_org_id)
+
+    assert len(await domain_org_options(session, ["many.wa.gov"])) == LOCAL_OPTIONS_LIMIT

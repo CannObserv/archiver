@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -75,7 +76,7 @@ def _die_with_parent(parent_pid: int):
     return _arm
 
 
-def _server_env() -> dict[str, str]:
+def _server_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     """The pytest process's environment, as conftest pinned and scrubbed it.
 
     Less the GitHub PATs a ``.env`` load may have exported: the server needs
@@ -87,6 +88,7 @@ def _server_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GH_TOKEN")}
     env[WATCH_CHECK_ENABLED_ENV] = "1"
     env[CAPTURE_ENABLED_ENV] = "1"
+    env.update(extra or {})
     name = database_name(env.get("ARCHIVER_DATABASE_URL", "")) or ""
     if not name.endswith("_test"):
         raise RuntimeError(
@@ -126,8 +128,12 @@ class LiveServer:
             self.log.close()
 
 
-def start_server() -> LiveServer:
-    """Start uvicorn on a free loopback port and wait until ``/health`` answers."""
+def start_server(extra_env: Mapping[str, str] | None = None) -> LiveServer:
+    """Start uvicorn on a free loopback port and wait until ``/health`` answers.
+
+    ``extra_env`` is for a test that needs its own server, such as one pointed
+    at a stand-in Power Map (archiver#471); the database guard still applies.
+    """
     port = free_port()
     log = tempfile.TemporaryFile(mode="w+", prefix="browser-tier-uvicorn-")
     process = subprocess.Popen(
@@ -144,7 +150,7 @@ def start_server() -> LiveServer:
             "warning",
         ],
         cwd=ROOT,
-        env=_server_env(),
+        env=_server_env(extra_env),
         stdout=log,
         stderr=subprocess.STDOUT,
         preexec_fn=_die_with_parent(os.getpid()),
