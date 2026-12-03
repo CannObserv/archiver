@@ -20,8 +20,8 @@ specific to archiver.
 `co-registrar` and `archiver`, and since #517 neither reaches port 8000: the
 service binds loopback, so **test the tailnet by address or from the peer, never
 with an HTTP request to a short name**. Node identity, the ACL, the bind
-decision, and the MagicDNS failure that took down three services:
-the sections below.
+decision, and the two MagicDNS failures (one took down three services, one
+cuts every public name): the sections below.
 
 - **Tailnet:** `cannobserv.org.github`, tied to the CannObserv GitHub org - so
   nodes are org-owned rather than owned by one person's login.
@@ -308,6 +308,50 @@ replicator and archiver simultaneously with `Error -5` (name resolution). It
 stayed hidden because the checks that had been run were an IP-based probe from
 that host and a name-based probe from *this* one - neither of which exercises
 the broken thing.
+
+### Public names SERVFAIL, tailnet names resolve: the resolvconf shim
+
+The second MagicDNS failure has the opposite shape: `broker` resolves and every
+public name (`github.com`, `storage.googleapis.com`) returns SERVFAIL. The
+cause is the `systemd-resolved` package's `/usr/sbin/resolvconf -> resolvectl`
+shim, which is installed here even though the service is masked. A tailscaled
+that starts and finds its own `/etc/resolv.conf` still in place (header
+`…/s/resolvconf-overwrite`) reads that header as resolvconf's. It then takes the
+shim for openresolv and keeps no upstream. The start that did this was a
+**reboot**: it took down Power Map on 2026-12-02 (CannObserv/power-map#944). A
+clean `systemctl restart` is not that start, because its `--cleanup` (below)
+puts the backup back first. The mechanism and the cohort standard are on
+CannObserv/provisioner#250.
+
+The signature:
+
+```bash
+sudo journalctl -u tailscaled -b | grep 'dns: \['
+#   failing: dns: [rc=resolvconf resolvconf=openresolv ret=openresolv]
+#   healthy: dns: [rc=unknown ret=direct]  (or rc=resolvconf resolvconf=no ret=direct)
+sudo journalctl -u tailscaled -b | grep 'health(warnable=dns-read-os-config-failed)'
+tailscale status --json | jq .Health     # human-readable text, no warnable codes; the
+                                         #   Tailscale SSH ACL notice is always there
+```
+
+**Mitigated on this host since 2026-12-03 (#592)** by the interim diversion, which
+`dpkg` keeps in place across package upgrades:
+
+```bash
+dpkg-divert --list | grep resolvconf     # expect: local diversion of /usr/sbin/resolvconf
+                                         #   to /usr/sbin/resolvconf.disabled-by-cannobserv
+# apply:  sudo dpkg-divert --local --rename --divert /usr/sbin/resolvconf.disabled-by-cannobserv --add /usr/sbin/resolvconf
+# revert: sudo dpkg-divert --local --rename --remove /usr/sbin/resolvconf
+# then:   sudo systemctl restart tailscaled    # tailnet names drop for ~2 s
+```
+
+Leave `systemd-resolved` masked, not purged, and leave
+`/etc/resolv.pre-tailscale-backup.conf` (`nameserver 169.254.169.254`) alone:
+it is the upstream tailscaled reads once the shim is gone. The restart's
+`ExecStopPost=tailscaled --cleanup` restores that backup first, so a deliberate
+restart is the safe way to apply or revert the diversion. When provisioner#250
+settles its standard (an image bake plus a sensor), adopt it in place of this
+interim.
 
 ## Token vocabulary
 
