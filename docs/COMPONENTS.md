@@ -194,27 +194,7 @@ Uses the **JSON data island** pattern: chip data is placed in a `<script type="a
 
 **Sort controls:** Three pill buttons - `[Frequency ▾]`, `[A → Z]`, `[Z → A]`. Active button gets `.btn--active .btn--sm`; others get `.btn--secondary .btn--sm`. Sort is purely client-side; no server round-trip.
 
-**Usage:**
-```html
-<!-- Parent listens for chip-insert events -->
-<div @chip-insert.window="myProp = $event.detail.label">
-  <div x-data="sortableChips('frequency')">
-    <script type="application/json">{{ suggestions | tojson }}</script>
-    <div style="display:flex;gap:var(--space-1);margin-bottom:var(--space-2);">
-      <button type="button" :class="sort==='frequency'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('frequency')">Frequency ▾</button>
-      <button type="button" :class="sort==='asc'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('asc')">A → Z</button>
-      <button type="button" :class="sort==='desc'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('desc')">Z → A</button>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:var(--space-1);">
-      <template x-for="chip in chips" :key="chip.label">
-        <button type="button" class="btn btn--secondary btn--sm selector-chip" @click="insertChip(chip.label, chip.value)">
-          <span class="selector-chip__label" x-text="chip.label"></span><span class="text-muted selector-chip__count" x-text="'×' + chip.frequency"></span>
-        </button>
-      </template>
-    </div>
-  </div>
-</div>
-```
+**Usage:** `register/_spec_suggestions.html` is the one binding: the island, the three sort pills, and a `<template x-for>` of chips calling `insertChip(chip.label, chip.value)`, inside a parent listening with `@chip-insert.window`.
 
 JS tests in `tests/js/sortable-chips.test.js` (Vitest).
 
@@ -248,20 +228,7 @@ Multi-step Information Item registration wizard. Manages step navigation and for
 - `@preview-name` - receives bubbled `preview-name` events from `previewNameDispatch` children. Pre-fills `itemName` if still blank: `if (!itemName.trim()) itemName = $event.detail.name`. Wired on the root element.
 - `@url-check.window` *(#53)* - receives bubbled `url-check` events from `urlCheckDispatch` islands: `onUrlCheck($event.detail)`. Wired on the root element.
 
-**Usage:**
-```html
-<div class="entity-section"
-     x-data="registerWizard({{ initial_step|default(1) }})"
-     @chip-insert.window="sourceSpecs = $event.detail.label"
-     @preview-name="if (!itemName.trim()) itemName = $event.detail.name"
-     @url-check.window="onUrlCheck($event.detail)">
-  ...
-  <input x-ref="urlInput" x-model="url" ...>
-  <textarea x-ref="sourceSpecsInput" x-model="sourceSpecs" ...></textarea>
-  <input x-ref="nameInput" x-model="itemName" ...>
-  <textarea x-ref="descriptionInput" x-model="description" ...></textarea>
-</div>
-```
+**Usage:** `x-data="registerWizard({{ initial_step|default(1) }})"` on `register/index.html`'s `.entity-section`, with the listeners above on the same element and the `x-ref`s `init()` names on the fields.
 
 JS tests: `tests/js/register-wizard.test.js` (unit, stub Alpine) and `tests/js/register-wizard-alpine.test.js` (init-sync regression against the real vendored Alpine).
 
@@ -271,13 +238,7 @@ One-shot event dispatcher, identical in shape to `previewNameDispatch`: reads th
 
 **Events dispatched:** `url-check` (bubbles) with payload `{ hostname: string, case: "A"|"B"|"new", domain_known: boolean }`.
 
-**Usage:**
-```html
-{# Top of _url_check.html, before the case cards #}
-{% if not error and hostname %}
-<div x-data="urlCheckDispatch"><script type="application/json">{{ {"hostname": hostname, "case": case, "domain_known": domain is not none} | tojson }}</script></div>
-{% endif %}
-```
+**Usage:** the top of `_url_check.html`, outside `error`: `<div x-data="urlCheckDispatch">` holding `<script type="application/json">{{ island | tojson }}</script>`; `_card()` (`routes/register.py`) builds `island`.
 
 ## `previewNameDispatch`
 
