@@ -327,7 +327,9 @@ The signature:
 sudo journalctl -u tailscaled -b | grep 'dns: \['
 #   failing: dns: [rc=resolvconf resolvconf=openresolv ret=openresolv]
 #   healthy: dns: [rc=unknown ret=direct]  (or rc=resolvconf resolvconf=no ret=direct)
-tailscale status --json | jq .Health     # failing: a dns-read-os-config-failed warning
+sudo journalctl -u tailscaled -b | grep 'health(warnable=dns-read-os-config-failed)'
+tailscale status --json | jq .Health     # human-readable text, no warnable codes; the
+                                         #   Tailscale SSH ACL notice is always there
 ```
 
 **Mitigated on this host since 2026-12-03 (#592)** by the interim diversion, which
