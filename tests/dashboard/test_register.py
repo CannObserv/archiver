@@ -1608,7 +1608,13 @@ def _refused(**fields) -> dict:
 @pytest.mark.parametrize(
     ("fields", "control", "error", "message", "error_class"),
     [
-        ({"url": "not-a-valid-url"}, "reg-url", "reg-url-error", "", "form-input--error"),
+        (
+            {"url": "not-a-valid-url"},
+            "reg-url",
+            "reg-url-error",
+            "URL must have scheme and host",
+            "form-input--error",
+        ),
         (
             {"source_specs": "not json"},
             "reg-source-specs",
