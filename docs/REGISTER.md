@@ -87,10 +87,10 @@ configured: linking is unavailable." instead, and the item registers unlinked.
   Power Map call. Otherwise, after its validation reads, the submit commits
   (no transaction open across Power Map, #405), fetches with
   `fetch_linkable_org`, then writes create + bind + `apply_org_link` in one
-  transaction (Case B: inside its savepoint). Linked: `pm_org_id` set, the
+  savepoint, both paths, so a refusal there undoes it all. Linked: `pm_org_id` set, the
   `pm_organizations` snapshot upserted, no `org.*` in the stored bag, and the
   journal's "Power Map org linked". An org Power Map lacks, or one with no
-  name, re-opens step 3 with a **422** and nothing written. Power Map down or
+  name (`apply_org_snapshot`'s own refusal), re-opens step 3 with a **422** and nothing written. Power Map down or
   dormant registers the item **unlinked** and 303s to
   `…?org_link=unavailable|not-configured`: the detail page's warning toast
   says so ([ORG_ROW.md](ORG_ROW.md)). The `info.registry` frame carries no

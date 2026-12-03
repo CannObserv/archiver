@@ -1437,6 +1437,34 @@ async def test_register_with_an_unnamed_org_reopens_step_three(client, session, 
     assert "registerWizard(3)" in resp.text
     assert "no name" in resp.text
     assert await _items_named(session, "Org Item") == []
+    assert await _sources_at(session, "https://lcb.wa.gov/rule4") == []
+
+
+@pytest.mark.asyncio
+async def test_case_b_with_an_unnamed_org_leaves_the_source_unbound(client, session, power_map):
+    """apply_org_snapshot's own refusal undoes the savepoint: no item, no bind, old specs."""
+    power_map.plant(org(pm_org_id=_OTHER_ID, name=None))
+    url = "https://lcb.wa.gov/reuse-unnamed"
+    src = await _unbound(session, url, [_FULL_PAGE], revisions=1)
+    source_id, specs_before = src.info_source_id, list(src.source_specs)
+    edited = json.dumps([_CSS])  # an edit the rolled-back savepoint must undo
+
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_submit(url, source_choice=str(source_id), pm_org_id=_OTHER_ID, source_specs=edited),
+    )
+
+    assert resp.status_code == 422
+    assert "registerWizard(3)" in resp.text
+    assert "no name" in resp.text
+    assert await _items_named(session, "Case B Item") == []
+    bindings = await session.scalars(
+        select(InfoItemSource).where(InfoItemSource.info_source_id == source_id)
+    )
+    assert bindings.all() == []
+    reloaded = await session.get(InfoSource, source_id, populate_existing=True)
+    assert reloaded.source_specs == specs_before
 
 
 @pytest.mark.asyncio

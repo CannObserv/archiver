@@ -44,6 +44,7 @@ from src.api.deps import get_db_session, get_power_map
 from src.core.models import InfoItem, InfoItemSource, InfoSource, SourceRevision
 from src.core.models.domain import Domain
 from src.core.power_map import OrgSnapshot, PowerMapClient, PowerMapUnavailableError
+from src.core.power_map.snapshots import OrgUnnamedError
 from src.core.services.registry_announcement import announce_info_item
 from src.core.source_spec_schema.validator import validate_source_spec
 from src.core.tools.bind_info_source import InfoSourceAlreadyBoundError, bind_info_source
@@ -616,26 +617,8 @@ async def register_submit(
             return await rerender(
                 422, 3, "pm_org_id", "Power Map has no such organization.", canonical_url
             )
-        # apply_org_snapshot would refuse it mid-write; refuse it before.
-        if org is not None and org.name is None:
-            return await rerender(
-                422,
-                3,
-                "pm_org_id",
-                "That Power Map organization has no name to use.",
-                canonical_url,
-            )
 
-    # 6. Atomic creation
-    if reuse is None:
-        try:
-            src = await create_info_source(session, url=canonical_url, source_specs=specs)
-        except InvalidUrlError as exc:
-            return await rerender(422, 1, "url", str(exc))
-        except (InvalidSourceSpecError, MixedAlgorithmFamilyError) as exc:
-            return await rerender(422, 2, "source_specs", str(exc), canonical_url)
-
-    # Create InfoItem. Cadence and pause state are Archiver's own as of the
+    # 6. Atomic creation. Cadence and pause state are Archiver's own as of the
     # control-plane cutover (archiver#158): they are written here, *before* the
     # announcement, so the item's very first `info.registry` frame carries the
     # policy the operator actually chose — which, since archiver#142, is the only
@@ -657,23 +640,23 @@ async def register_submit(
         watch_active=bool(watch_active),
     )
 
-    if reuse is None:
-        session.add(item)
-        await session.flush()
-        # Bind: emits info_item_primary_changed (archiver#390). Both rows were
-        # flushed above, so the tool's refusals cannot fire here.
-        await bind_info_source(
-            session, info_item_id=item.info_item_id, info_source_id=src.info_source_id
-        )
-        if org is not None:
-            # A new item has no assignments: no refusal or move can fire.
-            await apply_org_link(session, info_item_id=item.info_item_id, org=org)
-    else:
-        # A savepoint, so a refusal leaves no item behind. The source is
-        # unbound, so its edited specs affect no other item; the bind locks it
-        # and refuses one bound since the check (archiver#51).
-        try:
-            async with session.begin_nested():
+    # One savepoint, so any refusal below leaves no source, item, bind or spec
+    # edit behind, and the re-render still has the request's loaded rows.
+    try:
+        async with session.begin_nested():
+            if reuse is None:
+                src = await create_info_source(session, url=canonical_url, source_specs=specs)
+                session.add(item)
+                await session.flush()
+                # Bind: emits info_item_primary_changed (archiver#390). Both rows
+                # were flushed above, so the tool's refusals cannot fire here.
+                await bind_info_source(
+                    session, info_item_id=item.info_item_id, info_source_id=src.info_source_id
+                )
+            else:
+                # The source is unbound, so its edited specs affect no other
+                # item; the bind locks it and refuses one bound since the check
+                # (archiver#51).
                 await update_info_source_specs(
                     session, info_source_id=reuse.info_source_id, source_specs=specs
                 )
@@ -685,19 +668,32 @@ async def register_submit(
                     info_source_id=reuse.info_source_id,
                     require_unbound_source=True,
                 )
-                if org is not None:
-                    await apply_org_link(session, info_item_id=item.info_item_id, org=org)
-        except (UpdateInvalidSpecError, UpdateMixedFamilyError) as exc:
-            return await rerender(422, 2, "source_specs", str(exc), canonical_url)
-        except InfoSourceAlreadyBoundError:
-            return await rerender(
-                409,
-                1,
-                "source_choice",
-                "That Information Source was bound to another Information Item after the "
-                "URL check (listed below). Submit again to create a new source at this URL.",
-                canonical_url,
-            )
+            if org is not None:
+                # A new item has no assignments: no refusal or move can fire.
+                # The one refusal left is apply_org_snapshot's (no name).
+                await apply_org_link(session, info_item_id=item.info_item_id, org=org)
+    except InvalidUrlError as exc:
+        return await rerender(422, 1, "url", str(exc))
+    except (
+        InvalidSourceSpecError,
+        MixedAlgorithmFamilyError,
+        UpdateInvalidSpecError,
+        UpdateMixedFamilyError,
+    ) as exc:
+        return await rerender(422, 2, "source_specs", str(exc), canonical_url)
+    except InfoSourceAlreadyBoundError:
+        return await rerender(
+            409,
+            1,
+            "source_choice",
+            "That Information Source was bound to another Information Item after the "
+            "URL check (listed below). Submit again to create a new source at this URL.",
+            canonical_url,
+        )
+    except OrgUnnamedError:
+        return await rerender(
+            422, 3, "pm_org_id", "That Power Map organization has no name to use.", canonical_url
+        )
 
     await announce_info_item(session, item.info_item_id)
     await session.commit()
