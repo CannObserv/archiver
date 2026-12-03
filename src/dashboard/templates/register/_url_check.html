@@ -38,7 +38,10 @@
 {# Reuse by default (#51): the new item keeps the source's revision history and
    fingerprint chain. One source is pre-selected; with several, none is, so a
    guess can't happen silently. "Create a new source" is the opt-out. #}
-<fieldset class="filter-card filter-card--stacked" style="margin:0;gap:var(--space-1);">
+{# On the wizard's re-render the group names its refusal (archiver#600); the
+   htmx card has no `errors` in context. #}
+<fieldset class="filter-card filter-card--stacked" style="margin:0;gap:var(--space-1);"
+          {%- if errors is defined and errors.source_choice %} aria-describedby="reg-source-choice-error"{% endif %}>
   <legend class="text-sm" style="padding:0;">
     <strong>{{ hostname }}</strong> — This URL already has
     {% if candidates|length == 1 %}an unbound Information Source{% else %}{{ candidates|length }} unbound Information Sources{% endif %}.

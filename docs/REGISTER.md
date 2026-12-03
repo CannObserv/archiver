@@ -22,6 +22,16 @@ same semantics as the step-4 Edit buttons:
 - **Organization chip** (step ≥ 4) - `orgSummary`: the chosen org's label or
   "Not linked"; also the step-4 review's Organization row.
 
+**Refused fields** (archiver#600). A 4xx re-render shows one message, at the top
+of the step it reopens, as `<p id="reg-<field>-error">`: `reg-url-error`,
+`reg-source-specs-error`, `reg-name-error`, `reg-org-error`. The refused control
+names that id in `aria-describedby` (ahead of any hint id), is
+`aria-invalid="true"` and takes its `--error` class. All three are rendered only
+with the error, so no field ever references a missing id. Step 1's
+`reg-source-choice-error` keeps `role="alert"`, and the Case B `<fieldset>`
+names it. The marks are server-rendered: they clear on the next submit, not as
+the operator types. A new wizard field follows the same convention.
+
 **Step 1 - Case B: reuse the existing source** (archiver#51). The url-check card
 (`_url_check.html`) is Case B when the URL has InfoSources and none is actively
 bound. The new item **reuses one by default**: `source_revisions` hang off

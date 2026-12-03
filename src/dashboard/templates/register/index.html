@@ -59,14 +59,18 @@
       <h2 style="margin-bottom:var(--space-2);">Step 1: URL</h2>
       <p class="text-muted text-sm" style="margin-bottom:var(--space-3);">Enter the URL of the page you want to register.</p>
 
+      {# A refused field's message has an id; its control names it in
+         aria-describedby and is aria-invalid (archiver#600). Every step's
+         error follows this: reg-<field>-error. #}
       {% if errors.url %}
-      <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.url }}</p>
+      <p id="reg-url-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.url }}</p>
       {% endif %}
 
       <div style="max-width:40rem;margin-bottom:var(--space-3);">
         <label for="reg-url" class="form-label">URL</label>
         <input type="url" id="reg-url" name="url" x-model="url" x-ref="urlInput"
                class="form-input{% if errors.url %} form-input--error{% endif %}"
+               {% if errors.url %}aria-describedby="reg-url-error" aria-invalid="true"{% endif %}
                placeholder="https://example.com/page"
                value="{{ url_value or '' }}"
                required
@@ -82,7 +86,7 @@
       <div id="url-check-result" style="margin-bottom:var(--space-3);min-height:2rem;">{% if url_checked %}{% include "register/_url_check.html" %}{% endif %}</div>
 
       {% if errors.source_choice %}
-      <p class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.source_choice }}</p>
+      <p id="reg-source-choice-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.source_choice }}</p>
       {% endif %}
 
       <button type="button" class="btn btn--primary"
@@ -100,7 +104,7 @@
       </p>
 
       {% if errors.source_specs %}
-      <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.source_specs }}</p>
+      <p id="reg-source-specs-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.source_specs }}</p>
       {% endif %}
 
       {# Stacked, not side by side (#484): a grid track grows to its longest chip, which
@@ -118,7 +122,8 @@
         <div>
           <label for="reg-source-specs" class="form-label">Information Source Specification (JSON):</label>
           <textarea id="reg-source-specs" name="source_specs" x-model="sourceSpecs" x-ref="sourceSpecsInput"
-                    class="form-textarea code-block" rows="6"
+                    class="form-textarea code-block{% if errors.source_specs %} form-textarea--error{% endif %}" rows="6"
+                    {% if errors.source_specs %}aria-describedby="reg-source-specs-error" aria-invalid="true"{% endif %}
                     placeholder='[{"schema_version":1,"extraction":{"algorithm":"full_page"},"fingerprint":{}}]'
                     style="font-size:0.85rem;">{{ source_specs_value or '' }}</textarea>
           <div style="margin-top:var(--space-2);">
@@ -151,14 +156,15 @@
       <h2 style="margin-bottom:var(--space-2);">Step 3: Metadata</h2>
 
       {% if errors.name %}
-      <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.name }}</p>
+      <p id="reg-name-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.name }}</p>
       {% endif %}
 
       <div style="max-width:40rem;display:flex;flex-direction:column;gap:var(--space-3);margin-bottom:var(--space-3);">
         <div>
           <label for="reg-name" class="form-label">Name <span aria-hidden="true">*</span></label>
           <input type="text" id="reg-name" name="name" x-model="itemName" x-ref="nameInput"
-                 class="form-input" maxlength="200" required
+                 class="form-input{% if errors.name %} form-input--error{% endif %}" maxlength="200" required
+                 {% if errors.name %}aria-describedby="reg-name-error" aria-invalid="true"{% endif %}
                  value="{{ name_value or '' }}">
         </div>
         <div>
@@ -191,6 +197,7 @@
                      role="combobox"
                      aria-labelledby="reg-org-label"
                      aria-describedby="{% if errors.pm_org_id %}reg-org-error {% endif %}reg-org-hint"
+                     {% if errors.pm_org_id %}aria-invalid="true"{% endif %}
                      aria-autocomplete="list"
                      aria-controls="ii-org-listbox"
                      aria-expanded="false"
