@@ -139,7 +139,8 @@ each route.
 contracts** (the shared Watcher-POST contract, the three routes retired with the
 SDK, the always-200 always-flash replication outcome rule) are
 [docs/INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md) and [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md), needed only when working on
-that screen. The entries below stay the inventory line for each route.
+that screen. `?org_link=` (archiver#471) adds the register wizard's unlinked-org
+toast: [ORG_ROW.md](ORG_ROW.md). The entries below stay the inventory line for each route.
 
 **GET `/dashboard/info-items/{id}/watcher-section`** - the section 3 partial (its anatomy is in [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md)), same local render. Loaded on page init via `hx-trigger="load"` and re-fetched on the `watcherUpdated` body event. Health renders through the `watch_health` macro, and Last observed adds the age of the last 200 when it is more than 5 min older (archiver#371; one cycle stamps the two ~1-2 s apart). The section's `<h2>` is a plain heading - the Watcher deeplink it used to carry retired with archiver#142.
 
