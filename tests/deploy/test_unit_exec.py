@@ -43,7 +43,7 @@ def test_no_service_starts_python_through_a_target(path):
 
 
 def test_the_five_oneshots_are_wrapped():
-    """The units #594 moved; a unit that starts python is one of them or uses the wrapper."""
+    """The units #594 moved, pinned: a new wrapped unit joins this list."""
     assert [p.name for p in wrapped()] == [
         "archiver-backup.service",
         "archiver-bus-health.service",
