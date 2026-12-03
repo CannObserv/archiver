@@ -1201,3 +1201,15 @@ async def test_the_finished_line_counts_the_calls(session, monkeypatch):
 
     (extra,) = [e for m, e in infos.records if m == "Power Map org refresh finished"]
     assert extra == {"linked": 2, "calls": 2, "outcomes": {NOT_MODIFIED: 2}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch_size", [0, 101])
+async def test_a_batch_size_outside_1_to_100_is_refused_before_any_read(session, batch_size):
+    """Refused up front, not mid-sweep: a crash there would send no check-in."""
+    pm = FakePowerMap()
+
+    with pytest.raises(ValueError, match="batch_size"):
+        await _sweep(session, pm, batch_size=batch_size)
+
+    assert pm.calls == []

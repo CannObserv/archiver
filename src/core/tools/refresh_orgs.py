@@ -208,8 +208,12 @@ async def refresh_linked_orgs(
     """Check every linked org once, in random chunks; returns the :class:`Sweep`.
 
     Commits once per org. Power Map is asked outside any transaction, so no
-    lock is held across an HTTP round trip.
+    lock is held across an HTTP round trip. A ``batch_size`` outside
+    1-``BATCH_MAX_IDS`` is refused before any read: mid-sweep it would crash
+    with no check-in.
     """
+    if not 1 <= batch_size <= BATCH_MAX_IDS:
+        raise ValueError(f"batch_size must be 1-{BATCH_MAX_IDS}, got {batch_size}")
     rows = list(
         await db.execute(
             select(PmOrganization.pm_org_id, PmOrganization.etag)
