@@ -26,6 +26,7 @@ from src.core.backup import (
 from src.core.status_checkin import CREDENTIAL_NAME, MONITOR_ID_PATTERN
 from src.core.status_checkin import TIMEOUT_SECONDS as CHECKIN_TIMEOUT_SECONDS
 from tests.deploy.live_release import drift_message, installed_and_expected
+from tests.deploy.unit_exec import release_exec, release_program
 
 REPO = Path(__file__).resolve().parents[2]
 SERVICE = REPO / "deploy" / "archiver-backup.service"
@@ -106,13 +107,16 @@ class TestSandbox:
         assert _values(SERVICE, "Type") == ["oneshot"]
         assert _values(SERVICE, "WorkingDirectory") == [RELEASE]
         assert _values(SERVICE, "ExecStart") == [
-            f"{RELEASE}/.venv/bin/python -m src.core.backup --database archiver"
+            release_exec("python", "-m src.core.backup --database archiver")
         ]
+        assert _values(SERVICE, "SyslogIdentifier") == ["%N"]
 
     def test_the_interpreter_is_visible_inside_the_sandbox(self) -> None:
         """``ProtectHome=yes`` hides /home: a venv python linked to a uv-managed
         interpreter under ``~/.local/share/uv`` would fail to exec (203/EXEC)."""
-        interpreter = Path(_values(SERVICE, "ExecStart")[0].split()[0])
+        program = release_program(_values(SERVICE, "ExecStart")[0], RELEASE)
+        assert program == ".venv/bin/python", "the release's interpreter, not the wrapper's sh"
+        interpreter = Path(RELEASE) / program
         if not interpreter.exists():
             pytest.skip(f"{interpreter} not present: not a host running the backup")
         assert not interpreter.resolve().is_relative_to("/home"), interpreter.resolve()

@@ -12,6 +12,7 @@ import pytest
 from src.core.status_checkin import CREDENTIAL_NAME, MONITOR_ID_PATTERN
 from src.core.tools.refresh_orgs import MONITOR_ID_ENV
 from tests.deploy.live_release import drift_message, installed_and_expected
+from tests.deploy.unit_exec import release_exec
 
 _DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 REPO_SERVICE = _DEPLOY / "archiver-pm-org-refresh.service"
@@ -25,7 +26,8 @@ def _directives(path: Path, key: str) -> list[str]:
 def test_service_is_a_oneshot_running_the_follower() -> None:
     assert _directives(REPO_SERVICE, "Type") == ["oneshot"]
     (execstart,) = _directives(REPO_SERVICE, "ExecStart")
-    assert execstart.endswith("python -m src.core.tools.refresh_orgs")
+    assert execstart == release_exec("python", "-m src.core.tools.refresh_orgs")
+    assert _directives(REPO_SERVICE, "SyslogIdentifier") == ["%N"]
 
 
 def test_service_loads_the_production_env_file() -> None:

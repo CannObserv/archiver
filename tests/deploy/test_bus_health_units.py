@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.deploy.live_release import drift_message, installed_and_expected
+from tests.deploy.unit_exec import release_exec
 
 _DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 REPO_SERVICE = _DEPLOY / "archiver-bus-health.service"
@@ -22,6 +23,8 @@ def test_service_is_a_oneshot_probe() -> None:
     text = REPO_SERVICE.read_text()
     assert "Type=oneshot" in text
     assert "src.core.bus_health" in text
+    assert f"ExecStart={release_exec('python', '-m src.core.bus_health')}" in text.splitlines()
+    assert "SyslogIdentifier=%N" in text.splitlines()
 
 
 def test_service_probes_only_the_outbox() -> None:
