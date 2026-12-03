@@ -1580,3 +1580,119 @@ async def test_a_refused_submit_keeps_a_cleared_org_cleared(client, session, pow
     assert resp.status_code == 422
     assert _hidden_org(resp.text) == ""
     assert "org_default" not in _dispatch_island(resp.text)
+
+
+# ---------------------------------------------------------------------------
+# A refused field names its error to assistive tech (archiver#600)
+# ---------------------------------------------------------------------------
+
+
+def _open_tag(html: str, element_id: str) -> str:
+    """The opening tag carrying ``id="…"``, whatever its attribute order."""
+    match = re.search(rf'<[a-z]+\b[^>]*\bid="{re.escape(element_id)}"[^>]*>', html)
+    assert match, f"no element with id={element_id!r}"
+    return match.group(0)
+
+
+def _refused(**fields) -> dict:
+    return {
+        "url": "https://aria.example.com/page",
+        "source_specs": _VALID_SPEC,
+        "name": "Aria Item",
+        "description": "",
+        **fields,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fields", "control", "error", "message", "error_class"),
+    [
+        ({"url": "not-a-valid-url"}, "reg-url", "reg-url-error", "", "form-input--error"),
+        (
+            {"source_specs": "not json"},
+            "reg-source-specs",
+            "reg-source-specs-error",
+            "Invalid source_specs",
+            "form-textarea--error",
+        ),
+        ({"name": ""}, "reg-name", "reg-name-error", "Name is required.", "form-input--error"),
+    ],
+    ids=["url", "source_specs", "name"],
+)
+async def test_a_refused_field_is_described_by_its_error(
+    client, fields, control, error, message, error_class
+):
+    resp = await client.post("/dashboard/register", headers=_HEADERS, data=_refused(**fields))
+
+    assert resp.status_code == 422
+    error_tag = _open_tag(resp.text, error)
+    assert error_tag.startswith("<p ")
+    assert re.search(rf'id="{error}"[^>]*>\s*{re.escape(message)}\S', resp.text)
+    tag = _open_tag(resp.text, control)
+    assert f'aria-describedby="{error}"' in tag
+    assert 'aria-invalid="true"' in tag
+    assert error_class in tag
+
+
+@pytest.mark.asyncio
+async def test_an_unchosen_case_b_group_is_described_by_its_error(client, session):
+    url = "https://aria-reuse.example.com/p"
+    await _unbound(session, url, [_FULL_PAGE])
+    await _unbound(session, url, [_CSS])
+
+    resp = await client.post("/dashboard/register", headers=_HEADERS, data=_submit(url))
+
+    assert resp.status_code == 422
+    assert 'role="alert"' in _open_tag(resp.text, "reg-source-choice-error")
+    assert re.search(r'<fieldset[^>]*aria-describedby="reg-source-choice-error"', resp.text)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_org_is_marked_invalid(client, session, power_map):
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data=_org_submit("https://lcb.wa.gov/aria", pm_org_id=_OTHER_ID, q="Typed Board"),
+    )
+
+    assert resp.status_code == 422
+    assert 'aria-invalid="true"' in _open_tag(resp.text, "reg-org-input")
+
+
+@pytest.mark.asyncio
+async def test_one_refused_field_leaves_the_others_undescribed(client):
+    """Only the refused field points at an error: no reference to an id that isn't there."""
+    resp = await client.post("/dashboard/register", headers=_HEADERS, data=_refused(name=""))
+
+    assert resp.status_code == 422
+    for control in ("reg-url", "reg-source-specs"):
+        tag = _open_tag(resp.text, control)
+        assert "aria-describedby" not in tag
+        assert "aria-invalid" not in tag
+    assert 'id="reg-url-error"' not in resp.text
+    assert 'id="reg-source-specs-error"' not in resp.text
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_wizard_describes_no_field_by_an_error(client, power_map):
+    r = await client.get("/dashboard/register", headers=_HEADERS)
+
+    assert "aria-invalid" not in r.text
+    assert not re.search(r'id="reg-[a-z-]+-error"', r.text)
+    for control in ("reg-url", "reg-source-specs", "reg-name"):
+        assert "aria-describedby" not in _open_tag(r.text, control)
+    assert 'aria-describedby="reg-org-hint"' in _open_tag(r.text, "reg-org-input")
+
+
+@pytest.mark.asyncio
+async def test_the_url_checks_case_b_card_has_no_error_to_point_at(client, session):
+    """The htmx card renders without the wizard's ``errors``: no reference, no crash."""
+    url = "https://aria-card.example.com/p"
+    await _unbound(session, url, [_FULL_PAGE])
+
+    r = await client.get(f"/dashboard/register/url-check?url={url}", headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert "<fieldset" in r.text
+    assert "aria-describedby" not in r.text
