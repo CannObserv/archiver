@@ -28,7 +28,11 @@ WorkingDirectory=/srv/archiver/live
 # The release's interpreter, not `uv run`: uv wants $HOME, which this user lacks
 # and ProtectHome= hides. The venv's python is the system's, and its .pth files
 # name the release.
-ExecStart=/srv/archiver/live/.venv/bin/python -m src.core.drift
+# Of the release WorkingDirectory= resolved at start, never python through live:
+# a run that spans a deploy would import the next release's packages (#594).
+ExecStart=/bin/sh -c 'exec "$$(pwd -P)/.venv/bin/$$0" "$$@"' python -m src.core.drift
+# The journal tag is the unit's name, not "sh" (#594).
+SyslogIdentifier=%N
 # co-archiver-drift, tenant co-archiver (CannObserv/status#32). Not a secret;
 # the base URL defaults to http://status:9000 (src/core/drift.py).
 Environment=CO_ARCHIVER_DRIFT_MONITOR_ID=01M4KMDDN3XWJR0GCECTAYMVTV

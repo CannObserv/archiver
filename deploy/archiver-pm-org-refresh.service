@@ -39,7 +39,11 @@ Environment=ARCHIVER_ALLOW_PRODUCTION_DB=1
 TimeoutStartSec=900
 
 # The release's interpreter, not `uv run`: uv wants $HOME (archiver#339).
-ExecStart=/srv/archiver/live/.venv/bin/python -m src.core.tools.refresh_orgs
+# Of the release WorkingDirectory= resolved at start, never python through live:
+# a run that spans a deploy would import the next release's packages (#594).
+ExecStart=/bin/sh -c 'exec "$$(pwd -P)/.venv/bin/$$0" "$$@"' python -m src.core.tools.refresh_orgs
+# The journal tag is the unit's name, not "sh" (#594).
+SyslogIdentifier=%N
 
 # The check-in to co-archiver-pm-org-refresh (archiver#476, CannObserv/status#134).
 # Without the monitor id each run warns that it sent nothing and exits 0. The key is the
