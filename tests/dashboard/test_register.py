@@ -1373,6 +1373,7 @@ async def test_step_three_says_linking_is_unavailable_when_dormant(client, no_po
     assert "Power Map not configured: linking is unavailable." in r.text
     assert 'id="reg-org-input"' not in r.text
     assert 'name="pm_org_id"' not in r.text
+    assert 'for="reg-org-input"' not in r.text  # no label pointing at a missing control
 
 
 @pytest.mark.asyncio

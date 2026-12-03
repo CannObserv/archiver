@@ -173,7 +173,12 @@
            the wizard from here (`data-enter-submits="false"`). Blank registers the
            item unlinked; the Org row can link it later. #}
         <div>
+          {# With Power Map dormant there is no control to label: a span, not a <label for>. #}
+          {% if power_map_configured %}
           <label for="reg-org-input" class="form-label" id="reg-org-label">Organization</label>
+          {% else %}
+          <span class="form-label" id="reg-org-label">Organization</span>
+          {% endif %}
           {% if errors.pm_org_id %}
           <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
           {% endif %}
