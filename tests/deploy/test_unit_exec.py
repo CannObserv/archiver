@@ -42,6 +42,16 @@ def test_no_service_starts_python_through_a_target(path):
         )
 
 
+@pytest.mark.parametrize("path", SERVICES, ids=lambda p: p.name)
+def test_no_other_exec_starts_python_through_a_target(path):
+    """The copy above reads ``ExecStart=`` alone, as upstream's does. Archiver holds
+    every ``Exec*=`` line to it: a pre-start or post-stop could also be the one
+    running when ``live`` moves."""
+    through = re.compile(rf"{re.escape(ROOT)}/(live|dev)/\.venv/bin/python[\d.]*(?![\w-])")
+    others = re.findall(r"^Exec(?!Start=)[A-Za-z]*=(.*)$", path.read_text(), re.M)
+    assert not [line for line in others if through.search(line)], path.name
+
+
 def test_the_five_oneshots_are_wrapped():
     """The units #594 moved, pinned: a new wrapped unit joins this list."""
     assert [p.name for p in wrapped()] == [
