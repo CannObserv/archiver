@@ -496,3 +496,45 @@ async def test_an_org_with_no_name_is_refused(client, session, power_map):
     assert "has no name to use" in r.text
     await session.refresh(item)
     assert item.pm_org_id is None
+
+
+# ---------------------------------------------------------------------------
+# A registration Power Map could not link says so after its 303 (archiver#471)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reason", "says"),
+    [("unavailable", "Power Map unavailable"), ("not-configured", "Power Map not configured")],
+)
+async def test_a_registration_left_unlinked_says_why_after_the_redirect(
+    client, session, power_map, reason, says
+):
+    item = await _item(session)
+    path = f"/dashboard/info-items/{item.info_item_id}"
+
+    r = await client.get(f"{path}?org_link={reason}", headers=_HEADERS)
+
+    assert r.status_code == 200
+    # After the settle: a plain HX-Trigger fires before the boosted body swap,
+    # which would wipe the toast it raised.
+    flash = json.loads(r.headers["HX-Trigger-After-Settle"])["showFlash"]
+    assert flash["level"] == "warning"
+    assert says in flash["body"]
+    assert "Organization row" in flash["body"]
+    # The address bar loses the flag, so a reload does not say it again.
+    assert r.headers["HX-Push-Url"] == path
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_org_link_value_says_nothing(client, session, power_map):
+    item = await _item(session)
+
+    r = await client.get(
+        f"/dashboard/info-items/{item.info_item_id}?org_link=%3Cscript%3E", headers=_HEADERS
+    )
+
+    assert r.status_code == 200
+    assert "HX-Trigger-After-Settle" not in r.headers
+    assert "HX-Push-Url" not in r.headers

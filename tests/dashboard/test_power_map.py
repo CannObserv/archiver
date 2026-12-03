@@ -167,6 +167,29 @@ async def test_under_two_characters_with_no_item_is_empty(client, power_map):
 
 
 @pytest.mark.asyncio
+async def test_under_two_characters_a_url_lists_its_domains_orgs(client, session, power_map):
+    """The register wizard has no item yet: it names the URL (archiver#471)."""
+    await _snapshot(session, WSLCB_ID, WSLCB_NAME, "WSLCB")
+    await _item_on(session, "lcb.wa.gov", "Linked Sibling", pm_org_id=WSLCB_ID)
+
+    r = await client.get(
+        _URL, params={"q": "", "url": "https://lcb.wa.gov/new-page"}, headers=_HEADERS
+    )
+
+    assert power_map.calls == []
+    assert f'data-pm-org-id="{WSLCB_ID}"' in r.text
+    assert "Linked to 1 item on this domain" in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_url_that_does_not_parse_is_no_suggestions(client, power_map):
+    r = await client.get(_URL, params={"q": "", "url": "not a url"}, headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert 'role="option"' not in r.text
+
+
+@pytest.mark.asyncio
 async def test_an_unknown_item_id_is_no_suggestions_not_an_error(client, power_map):
     r = await client.get(_URL, params={"q": "", "item_id": "not-a-ulid"}, headers=_HEADERS)
 

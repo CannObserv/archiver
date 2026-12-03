@@ -29,12 +29,12 @@ load and are wired only by their `<script>` tag in `base.html`.
 |---|---|---|
 | `sortableChips` | `main.js` | Chip strip for selector suggestions with client-side sort. Uses JSON data island: `x-data="sortableChips('frequency')"` with `<script type="application/json">{{ chips \| tojson }}</script>` inside. Optional `value` field on each chip overrides the dispatch payload. Clicking dispatches `chip-insert` window event; caller listens with `@chip-insert.window`. |
 | `repFieldsForm` | `main.js` | The Replication section's Fields block (archiver#307): adds and removes whole Other-field rows, and fills the `info_item.name` suggestion as if typed, so the live readout re-slugs it. Usage: `x-data="repFieldsForm"` on `#ii-rep-fields`. |
-| `orgCombobox` | `main.js` | The InfoItem Organization row's type-ahead (archiver#306): an ARIA combobox over a server-rendered listbox. Keyboard model and invariants: [ORG_ROW.md](ORG_ROW.md). |
+| `orgCombobox` | `main.js` | The InfoItem Organization row's type-ahead (archiver#306), reused by the register wizard (#471): an ARIA combobox over a server-rendered listbox. Keyboard model, `prefill`, `org-change` and invariants: [ORG_ROW.md](ORG_ROW.md). |
 | `repSpecEditor` | `main.js` | JSON editor for RepSpec documents on the create form. |
 | `apiKeyReveal` | `main.js` | One-time raw key display after API key creation. |
 | `domainNotes` | `main.js` | Edit/view toggle for the notes row in the domain detail header panel (#176). Cancel resets the textarea to its `defaultValue`. |
 | `editableField` | `main.js` | Row-level edit/view toggle for a single field, agnostic about the control it wraps (#181). The Watcher panel's editable rows use it. Cancel restores the server-rendered value through `$refs.field`. |
-| `registerWizard` | `main.js` | 4-step registration wizard state: step navigation, field state synced from server-rendered values in `init()` (every `x-model` field must be synced there or validation re-renders wipe it - #53), rolling step-summary bar getters (`urlHostname`, `domainSummary`, `selectorSummary`), Case B source choice (`chooseSource`, `needsSourceChoice`, `sourceChoiceLabel`; #51). |
+| `registerWizard` | `main.js` | 4-step registration wizard state: step navigation, field state synced from server-rendered values in `init()` (every `x-model` field must be synced there or validation re-renders wipe it - #53), rolling step-summary bar getters (`urlHostname`, `domainSummary`, `selectorSummary`), Case B source choice (`chooseSource`, `needsSourceChoice`, `sourceChoiceLabel`; #51), Organization (`orgSummary`, `onOrgChange`; #471). |
 | `previewNameDispatch` | `main.js` | One-shot dispatcher: bubbles a `preview-name` event from a JSON data island inside the preview-result fragment. |
 | `urlCheckDispatch` | `main.js` | One-shot dispatcher (#53): bubbles a `url-check` event (`{hostname, case, domain_known}`, plus `source_choice` and `candidates` in Case B, #51) from a JSON data island inside the `_url_check.html` fragment; feeds the wizard's rolling summary bar and Case B choice. |
 
@@ -194,27 +194,7 @@ Uses the **JSON data island** pattern: chip data is placed in a `<script type="a
 
 **Sort controls:** Three pill buttons - `[Frequency ▾]`, `[A → Z]`, `[Z → A]`. Active button gets `.btn--active .btn--sm`; others get `.btn--secondary .btn--sm`. Sort is purely client-side; no server round-trip.
 
-**Usage:**
-```html
-<!-- Parent listens for chip-insert events -->
-<div @chip-insert.window="myProp = $event.detail.label">
-  <div x-data="sortableChips('frequency')">
-    <script type="application/json">{{ suggestions | tojson }}</script>
-    <div style="display:flex;gap:var(--space-1);margin-bottom:var(--space-2);">
-      <button type="button" :class="sort==='frequency'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('frequency')">Frequency ▾</button>
-      <button type="button" :class="sort==='asc'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('asc')">A → Z</button>
-      <button type="button" :class="sort==='desc'?'btn btn--active btn--sm':'btn btn--secondary btn--sm'" @click="setSort('desc')">Z → A</button>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:var(--space-1);">
-      <template x-for="chip in chips" :key="chip.label">
-        <button type="button" class="btn btn--secondary btn--sm selector-chip" @click="insertChip(chip.label, chip.value)">
-          <span class="selector-chip__label" x-text="chip.label"></span><span class="text-muted selector-chip__count" x-text="'×' + chip.frequency"></span>
-        </button>
-      </template>
-    </div>
-  </div>
-</div>
-```
+**Usage:** `register/_spec_suggestions.html` is the one binding: the island, the three sort pills, and a `<template x-for>` of chips calling `insertChip(chip.label, chip.value)`, inside a parent listening with `@chip-insert.window`.
 
 JS tests in `tests/js/sortable-chips.test.js` (Vitest).
 
@@ -225,7 +205,7 @@ Multi-step Information Item registration wizard. Manages step navigation and for
 **Factory args:**
 - `initialStep: number` - starting step (1-4; defaults to `1`). The server passes a non-1 value on validation re-renders to re-open at the failing step.
 
-**State:** `step: number`, `url: string`, `sourceSpecs: string`, `itemName: string`, `description: string`, `cadence: string` (the announced `watch_spec` interval, default `"1d"` - Archiver's own policy as of archiver#158, written locally at registration rather than forwarded to Watcher; editable afterwards from the InfoItem detail panel), `watchActive: boolean` (default `true`; "Watch active immediately" - false provisions paused), `checkHostname: string` / `checkDomainKnown: boolean|null` (last url-check result, fed by `urlCheckDispatch`; `null` = no check landed yet) *(#53)*, `caseB: boolean` / `candidates: {id: {specs, revisions}}` / `sourceChoice: string` (`""` none, `"new"` the opt-out, else an InfoSource ULID) / `prefilledSpecs: string` (the last pre-fill, so one never overwrites an edit) *(#51)*.
+**State:** `step: number`, `url: string`, `sourceSpecs: string`, `itemName: string`, `description: string`, `cadence: string` (the announced `watch_spec` interval, default `"1d"` - Archiver's own policy as of archiver#158, written locally at registration rather than forwarded to Watcher; editable afterwards from the InfoItem detail panel), `watchActive: boolean` (default `true`; "Watch active immediately" - false provisions paused), `checkHostname: string` / `checkDomainKnown: boolean|null` (last url-check result, fed by `urlCheckDispatch`; `null` = no check landed yet) *(#53)*, `caseB: boolean` / `candidates: {id: {specs, revisions}}` / `sourceChoice: string` (`""` none, `"new"` the opt-out, else an InfoSource ULID) / `prefilledSpecs: string` (the last pre-fill, so one never overwrites an edit) *(#51)*, `orgId: string` / `orgLabel: string` (the step-3 org as `orgCombobox` last reported it; `""` unlinked) *(#471)*.
 
 **Getters:**
 - `cadenceLabel` - returns the human-readable label for the selected cadence by reading the text of the matching `<option>` in `$refs.cadenceInput` (no hardcoded map; the server-rendered options are the single source). Shown in the Step 4 review row.
@@ -233,12 +213,14 @@ Multi-step Information Item registration wizard. Manages step navigation and for
 - `urlHostname` *(#53)* - hostname parsed client-side from `url` via `new URL()`; `""` when the URL doesn't parse.
 - `domainSummary` *(#53)* - `"known domain"` / `"new domain"` when the last url-check result matches the *current* `urlHostname` (guards against stale checks after the user edits the URL), else `""`.
 - `needsSourceChoice` *(#51)* - Case B with nothing chosen; disables step 1's Next (the server refuses an unchosen submit too).
+- `orgSummary` *(#471)* - `orgLabel`, or "Not linked": the Organization chip and step-4 row.
 - `sourceChoiceLabel` *(#51)* - the step-4 Information Source row: "Reuse the existing source (N earlier revisions will appear)" or "A new source".
 - `selectorSummary` *(#53)* - compact human summary of the `sourceSpecs` JSON: `css: .rule-title` (single spec), `full_page` (no selector), `2 specs (css + full_page)` (multiple). Falls back to the raw text truncated to 80 chars + `…` while the JSON doesn't parse (operator mid-edit). Used by the summary bar and the Step 4 review Selector row (where `:title="sourceSpecs"` keeps the full JSON inspectable as a tooltip).
 
 **Methods:**
 - `init()` - copies **all** server-rendered field values into Alpine state via `$refs`: `urlInput` → `url`, `sourceSpecsInput` → `sourceSpecs`, `nameInput` → `itemName`, `descriptionInput` → `description`, `cadenceInput` → `cadence`, `watchActiveInput.checked` → `watchActive`. **Every `x-model`-bound field must be synced here** - `x-model` is data-authoritative at bind time, so any unsynced server-rendered value is wiped to `""` on validation-error re-renders (#53 regression; pinned by `tests/js/register-wizard-alpine.test.js` against the real Alpine build).
-- `onUrlCheck(detail)` *(#53)* - stores a bubbled url-check result (`{hostname, case, domain_known}`) into `checkHostname` / `checkDomainKnown`. On every check it also resets `caseB` / `candidates` / `sourceChoice`, so leaving Case B drops a stale choice; in Case B it stores `candidates` and applies the pre-selected `source_choice` through `chooseSource` *(#51)*.
+- `onUrlCheck(detail)` *(#53)* - stores a bubbled url-check result (`{hostname, case, domain_known}`) into `checkHostname` / `checkDomainKnown`. On every check it also resets `caseB` / `candidates` / `sourceChoice`, so leaving Case B drops a stale choice; in Case B it stores `candidates` and applies the pre-selected `source_choice` through `chooseSource` *(#51)*. When the payload has `org_default` (only the url-check's, never a re-render's), it dispatches it on `window` as `org-prefill` for `orgCombobox.prefill` *(#471)*.
+- `onOrgChange(detail)` *(#471)* - the combobox's `org-change`: sets `orgId` / `orgLabel`.
 - `chooseSource(value)` *(#51)* - a Case B radio's `@change`. Sets `sourceChoice`, and for a reuse candidate copies its stored specs into `sourceSpecs` only while the textarea is empty or still holds the last pre-fill.
 - `loadSuggestions()` - fires an HTMX GET to `/dashboard/register/suggest-specs?url=<encoded>`, targeting `#spec-suggestions-panel`. Called by the step-1 "Next" button.
 - `prepareSubmit()` - no-op; `x-model` keeps the textarea in sync without a manual step.
@@ -247,21 +229,9 @@ Multi-step Information Item registration wizard. Manages step navigation and for
 - `@chip-insert.window` - receives chip inserts from `sortableChips` and writes the chip value into `sourceSpecs`. Wired on the root element.
 - `@preview-name` - receives bubbled `preview-name` events from `previewNameDispatch` children. Pre-fills `itemName` if still blank: `if (!itemName.trim()) itemName = $event.detail.name`. Wired on the root element.
 - `@url-check.window` *(#53)* - receives bubbled `url-check` events from `urlCheckDispatch` islands: `onUrlCheck($event.detail)`. Wired on the root element.
+- `@org-change` *(#471)* - from the step-3 `orgCombobox`: `onOrgChange($event.detail)`. Wired on the root element.
 
-**Usage:**
-```html
-<div class="entity-section"
-     x-data="registerWizard({{ initial_step|default(1) }})"
-     @chip-insert.window="sourceSpecs = $event.detail.label"
-     @preview-name="if (!itemName.trim()) itemName = $event.detail.name"
-     @url-check.window="onUrlCheck($event.detail)">
-  ...
-  <input x-ref="urlInput" x-model="url" ...>
-  <textarea x-ref="sourceSpecsInput" x-model="sourceSpecs" ...></textarea>
-  <input x-ref="nameInput" x-model="itemName" ...>
-  <textarea x-ref="descriptionInput" x-model="description" ...></textarea>
-</div>
-```
+**Usage:** `x-data="registerWizard({{ initial_step|default(1) }})"` on `register/index.html`'s `.entity-section`, with the listeners above on the same element and the `x-ref`s `init()` names on the fields.
 
 JS tests: `tests/js/register-wizard.test.js` (unit, stub Alpine) and `tests/js/register-wizard-alpine.test.js` (init-sync regression against the real vendored Alpine).
 
@@ -269,15 +239,9 @@ JS tests: `tests/js/register-wizard.test.js` (unit, stub Alpine) and `tests/js/r
 
 One-shot event dispatcher, identical in shape to `previewNameDispatch`: reads the url-check result from a JSON data island child element and fires a bubbling `url-check` custom event. Emitted by the `_url_check.html` HTMX partial (all non-error branches) so the wizard's rolling summary bar can show `known domain` / `new domain` beside the URL after step 1.
 
-**Events dispatched:** `url-check` (bubbles) with payload `{ hostname: string, case: "A"|"B"|"new", domain_known: boolean }`.
+**Events dispatched:** `url-check` (bubbles) with payload `{ hostname: string, case: "A"|"B"|"new", domain_known: boolean }`, plus Case B's fields and, from the url-check route only, `org_default: {pm_org_id, label} | null` (#471).
 
-**Usage:**
-```html
-{# Top of _url_check.html, before the case cards #}
-{% if not error and hostname %}
-<div x-data="urlCheckDispatch"><script type="application/json">{{ {"hostname": hostname, "case": case, "domain_known": domain is not none} | tojson }}</script></div>
-{% endif %}
-```
+**Usage:** the top of `_url_check.html`, outside `error`: `<div x-data="urlCheckDispatch">` holding `<script type="application/json">{{ island | tojson }}</script>`; `_card()` (`routes/register.py`) builds `island`.
 
 ## `previewNameDispatch`
 

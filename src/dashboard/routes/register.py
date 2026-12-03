@@ -14,6 +14,14 @@ the operator's ``source_choice`` names it, its specs are saved through
 refuses a source some item took since the check (409). ``source_choice=new``
 keeps the create path.
 
+The Organization (archiver#471) is a step-3 type-ahead that opens on the orgs
+already linked on the URL's exact host; with exactly one, the url-check
+pre-selects it. The submit re-derives everything: it asks Power Map for the
+chosen org only after ending its validation reads (#405), then writes create +
+bind + link in one transaction. Power Map unavailable or dormant registers the
+item unlinked and says so after the 303 (``?org_link=``); an org Power Map lacks,
+or one with no name, re-opens step 3 with a 422.
+
 HTMX partials:
   GET  /dashboard/register/url-check     — domain badge + Case A/B/C card
   GET  /dashboard/register/suggest-specs — sortableChips with full-spec values
@@ -32,9 +40,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.api.deps import get_db_session
+from src.api.deps import get_db_session, get_power_map
 from src.core.models import InfoItem, InfoItemSource, InfoSource, SourceRevision
 from src.core.models.domain import Domain
+from src.core.power_map import OrgSnapshot, PowerMapClient, PowerMapUnavailableError
+from src.core.power_map.snapshots import OrgUnnamedError
 from src.core.services.registry_announcement import announce_info_item
 from src.core.source_spec_schema.validator import validate_source_spec
 from src.core.tools.bind_info_source import InfoSourceAlreadyBoundError, bind_info_source
@@ -43,6 +53,12 @@ from src.core.tools.create_info_source import (
     InvalidUrlError,
     MixedAlgorithmFamilyError,
     create_info_source,
+)
+from src.core.tools.link_org import (
+    OrgNotFoundError,
+    PowerMapNotConfiguredError,
+    apply_org_link,
+    fetch_linkable_org,
 )
 from src.core.tools.preview_extraction import SourceSpecValidationError, preview_extraction
 from src.core.tools.target_fetch import TargetHttpError, TargetUnreachableError
@@ -57,6 +73,7 @@ from src.core.url_canonicalization import canonicalize_url, source_hostname
 from src.core.watch_spec_schema.validator import DEFAULT_WATCH_SPEC
 from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS, DEFAULT_CADENCE
 from src.dashboard.deps import get_dashboard_user
+from src.dashboard.org_row import OrgOption, domain_org_options
 from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/register")
@@ -78,9 +95,14 @@ _templates.env.globals["default_cadence"] = DEFAULT_CADENCE
 async def register_step1(
     request: Request,
     user=Depends(get_dashboard_user),
+    power_map: PowerMapClient | None = Depends(get_power_map),
 ) -> HTMLResponse:
     """Step 1: URL input."""
-    return _templates.TemplateResponse(request, "register/index.html", {"user": user, "errors": {}})
+    return _templates.TemplateResponse(
+        request,
+        "register/index.html",
+        {"user": user, "errors": {}, **_org_field(power_map is not None, [])},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -94,8 +116,14 @@ async def url_check(
     url: str = "",
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
+    power_map: PowerMapClient | None = Depends(get_power_map),
 ) -> HTMLResponse:
-    """HTMX partial: domain badge + Case A/B/C card for the given URL."""
+    """HTMX partial: domain badge + Case A/B/C card for the given URL.
+
+    With Power Map configured it also carries the host's org suggestions, out of
+    band into step 3's type-ahead, and the island's ``org_default``: the one org
+    when exactly one is linked on the host, else ``None`` (archiver#471).
+    """
     if not url:
         return HTMLResponse("")
 
@@ -114,11 +142,37 @@ async def url_check(
     # the operator (archiver#51).
     candidates = check["candidates"]
     choice = str(candidates[0]["source"].info_source_id) if len(candidates) == 1 else ""
+    card = _card(check, choice)
+    options = await _org_options(session, power_map is not None, check["hostname"])
+    # Only this response defaults the org. A re-render's island leaves it out:
+    # the choice it renders is the operator's, and a cleared default stays so.
+    card["island"]["org_default"] = (
+        {"pm_org_id": options[0].pm_org_id, "label": options[0].label}
+        if len(options) == 1
+        else None
+    )
     return _templates.TemplateResponse(
         request,
         "register/_url_check.html",
-        {"user": user, **_card(check, choice)},
+        {
+            "user": user,
+            **card,
+            **_org_field(power_map is not None, options),
+            "org_oob": power_map is not None,
+        },
     )
+
+
+async def _org_options(session: AsyncSession, configured: bool, hostname: str) -> list[OrgOption]:
+    """The host's org suggestions; none when Power Map is dormant, as nothing could link."""
+    if not configured or not hostname:
+        return []
+    return await domain_org_options(session, [hostname])
+
+
+def _org_field(configured: bool, options: list[OrgOption]) -> dict[str, Any]:
+    """Step 3's Organization field: the shape ``power_map/_org_options.html`` reads."""
+    return {"power_map_configured": configured, "org_options": options, "org_status": None}
 
 
 NEW_SOURCE = "new"
@@ -422,11 +476,13 @@ async def _rerender(
     errors: dict[str, str],
     url: str,
     form: dict[str, str],
+    power_map_configured: bool,
 ) -> HTMLResponse:
     """Re-open the wizard at *step*, every field sticky, the url-check card included.
 
     htmx fetches the card only on the URL's ``change``, so without the include
     a re-render would drop the Case B choice the operator made (archiver#51).
+    The org choice is sticky too, its list rendered in place (archiver#471).
     """
     context: dict[str, Any] = {
         "user": user,
@@ -437,7 +493,10 @@ async def _rerender(
         "description_value": form["description"],
         "cadence_value": form["cadence"],
         "watch_active_value": bool(form["watch_active"]),
+        "org_value": form["pm_org_id"],
+        "org_label_value": form["q"],
         "initial_step": step,
+        **_org_field(power_map_configured, []),
     }
     try:
         canonical = canonicalize_url(url)
@@ -446,6 +505,9 @@ async def _rerender(
     if canonical is not None:
         check = await _check_url(session, canonical)
         context |= {**_card(check, form["source_choice"]), "url_checked": True}
+        context["org_options"] = await _org_options(
+            session, power_map_configured, check["hostname"]
+        )
     return _templates.TemplateResponse(
         request, "register/index.html", context, status_code=status_code
     )
@@ -461,10 +523,17 @@ async def register_submit(
     cadence: str = Form(default=""),
     watch_active: str = Form(default=""),
     source_choice: str = Form(default=""),
+    pm_org_id: str = Form(default=""),
+    q: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
+    power_map: PowerMapClient | None = Depends(get_power_map),
 ):
-    """Atomic: create (or, in Case B, reuse) the source → create InfoItem → bind → 303."""
+    """Atomic: create (or, in Case B, reuse) the source → create InfoItem → bind → link → 303.
+
+    ``pm_org_id`` is the step-3 choice and ``q`` the type-ahead's text, its
+    label, kept only to re-render it.
+    """
     form = {
         "source_specs": source_specs,
         "name": name,
@@ -472,6 +541,8 @@ async def register_submit(
         "cadence": cadence,
         "watch_active": watch_active,
         "source_choice": source_choice,
+        "pm_org_id": pm_org_id,
+        "q": q,
     }
 
     async def rerender(status_code: int, step: int, field: str, message: str, at: str = url):
@@ -484,6 +555,7 @@ async def register_submit(
             errors={field: message},
             url=at,
             form=form,
+            power_map_configured=power_map is not None,
         )
 
     # 1. Validate URL
@@ -529,16 +601,24 @@ async def register_submit(
             canonical_url,
         )
 
-    # 5. Atomic creation
-    if reuse is None:
+    # 5. The org: asked of Power Map with no transaction open (#405), so the
+    # write below never holds a row, or Case B's source lock, across HTTP.
+    org: OrgSnapshot | None = None
+    org_link_notice = ""
+    if pm_org_id.strip():
+        await session.commit()
         try:
-            src = await create_info_source(session, url=canonical_url, source_specs=specs)
-        except InvalidUrlError as exc:
-            return await rerender(422, 1, "url", str(exc))
-        except (InvalidSourceSpecError, MixedAlgorithmFamilyError) as exc:
-            return await rerender(422, 2, "source_specs", str(exc), canonical_url)
+            org = await fetch_linkable_org(power_map, pm_org_id.strip())
+        except PowerMapNotConfiguredError:
+            org_link_notice = "not-configured"
+        except PowerMapUnavailableError:
+            org_link_notice = "unavailable"
+        except OrgNotFoundError:
+            return await rerender(
+                422, 3, "pm_org_id", "Power Map has no such organization.", canonical_url
+            )
 
-    # Create InfoItem. Cadence and pause state are Archiver's own as of the
+    # 6. Atomic creation. Cadence and pause state are Archiver's own as of the
     # control-plane cutover (archiver#158): they are written here, *before* the
     # announcement, so the item's very first `info.registry` frame carries the
     # policy the operator actually chose — which, since archiver#142, is the only
@@ -560,20 +640,23 @@ async def register_submit(
         watch_active=bool(watch_active),
     )
 
-    if reuse is None:
-        session.add(item)
-        await session.flush()
-        # Bind: emits info_item_primary_changed (archiver#390). Both rows were
-        # flushed above, so the tool's refusals cannot fire here.
-        await bind_info_source(
-            session, info_item_id=item.info_item_id, info_source_id=src.info_source_id
-        )
-    else:
-        # A savepoint, so a refusal leaves no item behind. The source is
-        # unbound, so its edited specs affect no other item; the bind locks it
-        # and refuses one bound since the check (archiver#51).
-        try:
-            async with session.begin_nested():
+    # One savepoint, so any refusal below leaves no source, item, bind or spec
+    # edit behind, and the re-render still has the request's loaded rows.
+    try:
+        async with session.begin_nested():
+            if reuse is None:
+                src = await create_info_source(session, url=canonical_url, source_specs=specs)
+                session.add(item)
+                await session.flush()
+                # Bind: emits info_item_primary_changed (archiver#390). Both rows
+                # were flushed above, so the tool's refusals cannot fire here.
+                await bind_info_source(
+                    session, info_item_id=item.info_item_id, info_source_id=src.info_source_id
+                )
+            else:
+                # The source is unbound, so its edited specs affect no other
+                # item; the bind locks it and refuses one bound since the check
+                # (archiver#51).
                 await update_info_source_specs(
                     session, info_source_id=reuse.info_source_id, source_specs=specs
                 )
@@ -585,20 +668,39 @@ async def register_submit(
                     info_source_id=reuse.info_source_id,
                     require_unbound_source=True,
                 )
-        except (UpdateInvalidSpecError, UpdateMixedFamilyError) as exc:
-            return await rerender(422, 2, "source_specs", str(exc), canonical_url)
-        except InfoSourceAlreadyBoundError:
-            return await rerender(
-                409,
-                1,
-                "source_choice",
-                "That Information Source was bound to another Information Item after the "
-                "URL check (listed below). Submit again to create a new source at this URL.",
-                canonical_url,
-            )
+            if org is not None:
+                # A new item has no assignments: no refusal or move can fire.
+                # The one refusal left is apply_org_snapshot's (no name).
+                await apply_org_link(session, info_item_id=item.info_item_id, org=org)
+    except InvalidUrlError as exc:
+        return await rerender(422, 1, "url", str(exc))
+    except (
+        InvalidSourceSpecError,
+        MixedAlgorithmFamilyError,
+        UpdateInvalidSpecError,
+        UpdateMixedFamilyError,
+    ) as exc:
+        return await rerender(422, 2, "source_specs", str(exc), canonical_url)
+    except InfoSourceAlreadyBoundError:
+        return await rerender(
+            409,
+            1,
+            "source_choice",
+            "That Information Source was bound to another Information Item after the "
+            "URL check (listed below). Submit again to create a new source at this URL.",
+            canonical_url,
+        )
+    except OrgUnnamedError:
+        return await rerender(
+            422, 3, "pm_org_id", "That Power Map organization has no name to use.", canonical_url
+        )
 
     await announce_info_item(session, item.info_item_id)
     await session.commit()
     await session.refresh(item)
 
-    return RedirectResponse(url=f"/dashboard/info-items/{item.info_item_id}", status_code=303)
+    target = f"/dashboard/info-items/{item.info_item_id}"
+    if org_link_notice:
+        # The detail page turns this into a toast (org_row.ORG_LINK_NOTICES).
+        target += f"?org_link={org_link_notice}"
+    return RedirectResponse(url=target, status_code=303)

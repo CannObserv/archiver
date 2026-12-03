@@ -2,6 +2,8 @@
 
 **The InfoItem Overview's Organization row (archiver#306): the linked Power Map
 org, its notices, the `orgCombobox` type-ahead, and the link and unlink flow.**
+The register wizard's Organization field reuses the type-ahead (archiver#471,
+[REGISTER.md](REGISTER.md)).
 Needed only when working on that row. [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md)
 § Overview names it; [PAGES.md](PAGES.md) keeps the inventory lines for its two
 routes; [COMPONENTS.md](COMPONENTS.md) catalogues the component. Org identity
@@ -39,7 +41,9 @@ works with Power Map dormant: `link_org` never asks Power Map to unlink.
 It opens on **local suggestions**: orgs linked to other items on this item's
 domains (active bindings' `domain_name`), most-linked first, then by name and
 `pm_org_id` so equal counts and names list stably (archiver#149), the item's own org
-left out, no Power Map call. From two characters `GET /dashboard/power-map/orgs`
+left out, no Power Map call. One query, `domain_org_options`, keyed on exact
+domain names: the wizard, with no item yet, sends `url` in place of `item_id`
+and gets that host's orgs. From two characters `GET /dashboard/power-map/orgs`
 (300ms debounce, `hx-sync="this:replace"`) searches Power Map, limit 10,
 archived excluded; under two it answers with the local suggestions again.
 Dormant, unavailable or no match is a status line (`data-org-status`) in a
@@ -59,7 +63,7 @@ announced (CR 7).
 | Key | Effect |
 |---|---|
 | ArrowDown / ArrowUp | Open if closed; move the active option, wrapping. From none active, Down starts at the first, Up at the last. |
-| Enter | Choose the active option. With none active and nothing chosen, swallowed: an implicit submit would send a blank `pm_org_id`, which is Unlink. With a choice, it submits like Link. |
+| Enter | Choose the active option. With none active and nothing chosen, swallowed: an implicit submit would send a blank `pm_org_id`, which is Unlink. With a choice, it submits like Link - except under `data-enter-submits="false"` (the register wizard, whose form is the whole registration), where it is always swallowed. |
 | Escape | Close an open list; on a closed one, clear the input and the choice. |
 | Tab | Close, and let focus move on. |
 
@@ -75,6 +79,12 @@ form's `data-flash` names, so a 409's **Link and move** cannot link an org the
 input no longer shows. Cancel calls `reset()` - which also restores
 `$refs.local`, the suggestions the row opened with - before `editableField`'s
 `cancelEdit()`; neither component can see the other's refs.
+
+**For an enclosing form** (archiver#471): `init()` treats a server-rendered
+`pm_org_id` as chosen; every change of choice bubbles `org-change`
+(`{pm_org_id, label}`); and `prefill(org)` (`@org-prefill.window`) applies a
+default (`null`: none) only while the input is empty or still shows the last
+default unchanged.
 
 JS tests: `tests/js/org-combobox.test.js`.
 
@@ -97,3 +107,10 @@ refusal. Refusals land in `#ii-org-flash` (`aria-live="polite"`) via
 **200** re-renders the row (`HX-Retarget: #ii-org`, focus to its label) and
 fires `replicationChanged` from `org`, so Fields and the picker re-read the
 effective bag (HTMX.md § *Blocks that share a section*).
+
+**After a registration Power Map left unlinked** (archiver#471), the detail GET
+takes `?org_link=unavailable|not-configured` (`ORG_LINK_NOTICES`; any other
+value is ignored) and answers with a warning toast pointing here, in
+`HX-Trigger-After-Settle` - a plain `HX-Trigger` fires before the boosted body
+swap that would wipe it - and `HX-Push-Url` without the flag, so a reload is
+silent.

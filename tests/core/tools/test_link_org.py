@@ -21,6 +21,7 @@ from src.core.tools.assign_rep_spec import InfoItemNotFoundError
 from src.core.tools.link_org import (
     OrgNotFoundError,
     PowerMapNotConfiguredError,
+    apply_org_link,
     link_org,
 )
 from src.core.tools.set_rep_fields import (
@@ -82,6 +83,25 @@ async def test_link_snapshots_the_org_and_sets_the_fk(session):
     row = await session.get(PmOrganization, WSLCB_ID)
     assert row is not None and row.name == WSLCB_NAME
     assert pm.calls == [("get_org", WSLCB_ID, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_fetched_org_links_with_no_power_map_call(session):
+    """The seam the register wizard writes through (archiver#471): it fetches
+    before its transaction opens, then links the snapshot it holds."""
+    item = await _item(session, {"info_item": {"name": "N"}, "org": {"title": "Hand"}})
+
+    linked = await apply_org_link(session, info_item_id=item.info_item_id, org=org())
+
+    assert linked.pm_org_id == WSLCB_ID
+    assert linked.rep_fields == {"info_item": {"name": "N"}}
+    assert (await session.get(PmOrganization, WSLCB_ID)).name == WSLCB_NAME
+
+
+@pytest.mark.asyncio
+async def test_a_fetched_org_for_an_unknown_item_is_not_found(session):
+    with pytest.raises(InfoItemNotFoundError):
+        await apply_org_link(session, info_item_id=ULID(), org=org())
 
 
 @pytest.mark.asyncio

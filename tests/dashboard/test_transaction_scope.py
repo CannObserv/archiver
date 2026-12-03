@@ -25,6 +25,7 @@ from fakeredis import aioredis as fakeredis_aio
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
+from sqlalchemy import select
 from starlette.datastructures import Headers
 
 from src.api.deps import get_db_session, get_notifier, get_power_map, get_redis_client
@@ -264,6 +265,35 @@ async def test_linking_an_org_waits_on_power_map_with_no_transaction(client, ses
     assert r.status_code == 200, r.text
     assert pm.held == [False]
     assert (await session.get(InfoItem, item_id)).pm_org_id == WSLCB_ID
+
+
+async def test_registering_with_an_org_waits_on_power_map_with_no_transaction(client, session):
+    """The submit validates (reads), ends that, asks Power Map, then writes
+    create + bind + link in one transaction (archiver#471)."""
+    await _known_user(session)
+    await _cold(session)
+    pm = _WatchingPowerMap(session)
+    _override(get_power_map, pm)
+
+    r = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data={
+            "url": "https://lcb.wa.gov/txn-org",
+            "source_specs": (
+                '[{"schema_version":1,"extraction":{"algorithm":"full_page"},"fingerprint":{}}]'
+            ),
+            "name": "Txn Org Item",
+            "pm_org_id": WSLCB_ID,
+        },
+    )
+
+    assert r.status_code == 303, r.text
+    assert pm.held == [False]
+    item = (
+        await session.execute(select(InfoItem).where(InfoItem.name == "Txn Org Item"))
+    ).scalar_one()
+    assert item.pm_org_id == WSLCB_ID
 
 
 async def test_the_register_preview_fetches_with_no_transaction(client, session):

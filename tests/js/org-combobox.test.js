@@ -319,3 +319,158 @@ describe("orgCombobox — what a screen reader hears", function () {
         expect(live()).toBe("");
     });
 });
+
+// ---------------------------------------------------------------------------
+// In the register wizard (archiver#471): the same component, inside the whole
+// registration form, pre-filled from the URL's domain.
+// ---------------------------------------------------------------------------
+
+function wizardField(label, id) {
+    return `
+  <form id="wizard-form" x-data="registerWizard(3)" @org-change="onOrgChange($event.detail)">
+    <div id="field" x-data="orgCombobox" data-enter-submits="false"
+         @org-prefill.window="prefill($event.detail)">
+      <input id="ii-org-input" role="combobox" aria-controls="ii-org-listbox" name="q"
+             value="${label}"
+             @keydown="onKeydown($event)" @focus="openList()" @input="clearChoice()">
+      <input type="hidden" name="pm_org_id" value="${id}" x-ref="choice">
+      <div id="ii-org-results" x-ref="results" x-show="open" @click="chooseFrom($event.target)">${OPTIONS}</div>
+      <p role="status" class="sr-only" x-ref="live"></p>
+    </div>
+  </form>`;
+}
+
+async function bootField(label, id) {
+    await boot(wizardField(label || "", id || ""));
+    return {
+        field: window.Alpine.$data(document.getElementById("field")),
+        wizard: window.Alpine.$data(document.getElementById("wizard-form"))
+    };
+}
+
+function prefill(detail) {
+    window.dispatchEvent(new CustomEvent("org-prefill", { detail: detail }));
+}
+
+function typeInto(text) {
+    input().value = text;
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const BETA = { pm_org_id: "ORG-B", label: "Beta Board" };
+
+describe("orgCombobox — in the register wizard (archiver#471)", function () {
+    beforeEach(function () {
+        document.body.innerHTML = "";
+    });
+
+    it("Enter on a chosen, closed list never submits the registration", async function () {
+        await bootField();
+        key("ArrowDown");
+        key("Enter");
+
+        const ev = key("Enter");
+
+        expect(ev.defaultPrevented).toBe(true);
+        expect(choice()).toBe("ORG-A");
+    });
+
+    it("choosing tells the wizard, for its summary chip and review row", async function () {
+        const { wizard } = await bootField();
+
+        document.getElementById("ii-org-option-1").click();
+
+        expect(wizard.orgId).toBe("ORG-B");
+        expect(wizard.orgSummary).toBe("Beta Board");
+    });
+
+    it("typing over the choice tells the wizard it is gone", async function () {
+        const { wizard } = await bootField();
+        document.getElementById("ii-org-option-1").click();
+
+        typeInto("Bet");
+
+        expect(wizard.orgId).toBe("");
+        expect(wizard.orgSummary).toBe("Not linked");
+    });
+
+    it("a re-rendered choice is chosen from the start, and the wizard knows it", async function () {
+        const { field, wizard } = await bootField("Alpha Board (AB)", "ORG-A");
+
+        expect(field.chosen).toBe(true);
+        expect(wizard.orgId).toBe("ORG-A");
+        expect(wizard.orgSummary).toBe("Alpha Board (AB)");
+    });
+
+    it("the domain's one org pre-fills an empty field", async function () {
+        const { field, wizard } = await bootField();
+
+        prefill(BETA);
+
+        expect(input().value).toBe("Beta Board");
+        expect(choice()).toBe("ORG-B");
+        expect(field.chosen).toBe(true);
+        expect(wizard.orgSummary).toBe("Beta Board");
+    });
+
+    it("a pre-fill can be cleared, which registers unlinked", async function () {
+        const { wizard } = await bootField();
+        prefill(BETA);
+
+        key("Escape");
+
+        expect(input().value).toBe("");
+        expect(choice()).toBe("");
+        expect(wizard.orgId).toBe("");
+    });
+
+    it("a new URL's default replaces a pre-fill the operator left alone", async function () {
+        await bootField();
+        prefill(BETA);
+
+        prefill({ pm_org_id: "ORG-A", label: "Alpha Board (AB)" });
+
+        expect(input().value).toBe("Alpha Board (AB)");
+        expect(choice()).toBe("ORG-A");
+    });
+
+    it("a new URL with no default clears a pre-fill the operator left alone", async function () {
+        const { wizard } = await bootField();
+        prefill(BETA);
+
+        prefill(null);
+
+        expect(input().value).toBe("");
+        expect(choice()).toBe("");
+        expect(wizard.orgId).toBe("");
+    });
+
+    it("a default never overwrites an org the operator chose", async function () {
+        await bootField();
+        document.getElementById("ii-org-option-0").click();
+
+        prefill(BETA);
+
+        expect(input().value).toBe("Alpha Board (AB)");
+        expect(choice()).toBe("ORG-A");
+    });
+
+    it("a default never overwrites text the operator typed", async function () {
+        await bootField();
+
+        typeInto("Gam");
+        prefill(BETA);
+        expect(input().value).toBe("Gam");
+
+        prefill(null);
+        expect(input().value).toBe("Gam");
+    });
+
+    it("a default never overwrites a re-rendered choice", async function () {
+        await bootField("Alpha Board (AB)", "ORG-A");
+
+        prefill(BETA);
+
+        expect(choice()).toBe("ORG-A");
+    });
+});
