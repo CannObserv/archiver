@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.deploy.live_release import drift_message, installed_and_expected
+from tests.deploy.unit_exec import release_exec
 
 _DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 REPO_SERVICE = _DEPLOY / "archiver-temporal-boundary.service"
@@ -23,7 +24,8 @@ def _directives(path: Path, key: str) -> list[str]:
 def test_service_is_a_oneshot_running_the_boundary() -> None:
     assert _directives(REPO_SERVICE, "Type") == ["oneshot"]
     (execstart,) = _directives(REPO_SERVICE, "ExecStart")
-    assert execstart.endswith("python -m src.core.tools.temporal_boundary")
+    assert execstart == release_exec("python", "-m src.core.tools.temporal_boundary")
+    assert _directives(REPO_SERVICE, "SyslogIdentifier") == ["%N"]
 
 
 def test_service_runs_the_live_release_as_the_service_user() -> None:

@@ -32,7 +32,11 @@ Group=archiver_backup
 WorkingDirectory=/srv/archiver/live
 # The release's interpreter, not `uv run`: uv wants $HOME, which this user lacks
 # and ProtectHome= hides.
-ExecStart=/srv/archiver/live/.venv/bin/python -m src.core.backup --database archiver
+# Of the release WorkingDirectory= resolved at start, never python through live:
+# a run that spans a deploy would import the next release's packages (#594).
+ExecStart=/bin/sh -c 'exec "$$(pwd -P)/.venv/bin/$$0" "$$@"' python -m src.core.backup --database archiver
+# The journal tag is the unit's name, not "sh" (#594).
+SyslogIdentifier=%N
 Environment=ARCHIVER_BACKUP_BUCKET=co-gcs-archiver-backup
 # co-archiver-backup, tenant co-archiver (CannObserv/status#41). Not a secret;
 # the base URL defaults to http://status:9000. Without it the job logs that a

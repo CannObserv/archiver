@@ -52,7 +52,11 @@ Environment=ARCHIVER_ALLOW_PRODUCTION_DB=1
 TimeoutStartSec=60
 
 # The release's interpreter, not `uv run`: uv wants $HOME (archiver#339).
-ExecStart=/srv/archiver/live/.venv/bin/python -m src.core.bus_health
+# Of the release WorkingDirectory= resolved at start, never python through live:
+# a run that spans a deploy would import the next release's packages (#594).
+ExecStart=/bin/sh -c 'exec "$$(pwd -P)/.venv/bin/$$0" "$$@"' python -m src.core.bus_health
+# The journal tag is the unit's name, not "sh" (#594).
+SyslogIdentifier=%N
 
 # As archiver.service: nothing writes outside PrivateTmp, nothing reads /home.
 NoNewPrivileges=yes

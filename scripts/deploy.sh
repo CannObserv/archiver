@@ -404,13 +404,24 @@ entry_modules() {
 }
 
 # The executables each unit runs from inside the release, as release-relative
-# paths: units name the production path, $UNIT_ROOT/... (CR 7).
+# paths: units name the production path, $UNIT_ROOT/... (CR 7). A unit that
+# pins its release (#594) runs /bin/sh, which execs .venv/bin/<its $0> under
+# WorkingDirectory=: that program is the one the release must hold.
+RELEASE_EXEC="/bin/sh -c 'exec \"\$\$(pwd -P)/.venv/bin/\$\$0\" \"\$\$@\"' "
 entry_paths() {
-  local unit
+  local unit line first
   for unit in "$release"/deploy/*.service; do
     [[ -f "$unit" ]] || continue
-    grep -hE '^Exec[A-Za-z]*=' "$unit" | sed -E 's/^Exec[A-Za-z]*=[-+@!:]*//' | awk '{print $1}' |
-      grep "^$UNIT_ROOT/" | sed "s|^$UNIT_ROOT/||" || true
+    while IFS= read -r line; do
+      line="$(sed -E 's/^Exec[A-Za-z]*=[-+@!:]*//' <<<"$line")"
+      if [[ "$line" == "$RELEASE_EXEC"* ]]; then
+        line="${line#"$RELEASE_EXEC"}"
+        echo ".venv/bin/${line%% *}"
+      else
+        first="${line%% *}"
+        [[ "$first" != "$UNIT_ROOT/"* ]] || echo "${first#"$UNIT_ROOT/"}"
+      fi
+    done < <(grep -hE '^Exec[A-Za-z]*=' "$unit" || true)
   done | sort -u
 }
 

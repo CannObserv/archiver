@@ -44,6 +44,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.deploy.unit_exec import release_exec, release_program
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = REPO_ROOT / "scripts" / "deploy.sh"
 RULE = REPO_ROOT / "scripts" / "ci_tested.sh"
@@ -813,6 +815,21 @@ class TestEntryPaths:
 
     def test_paths_outside_the_release_are_not_its_business(self, world):
         world.push_deploy({"archiver.service": "[Service]\nExecStart=/usr/local/bin/uv run x\n"})
+        assert_ok(world.run())
+
+    def test_the_program_a_wrapped_unit_runs_must_be_in_the_release(self, world):
+        """#594: the wrapper's first word is /bin/sh; the program is ``.venv/bin/<$0>``."""
+        start = release_exec("python3.99", "-m src.core.drift")
+        world.push_deploy({"archiver-drift.service": f"[Service]\nExecStart={start}\n"})
+        result = world.run()
+        assert result.returncode == 1
+        assert "/srv/archiver/live/.venv/bin/python3.99" in result.stderr
+        assert "nothing switched" in result.stderr
+        assert not (world.release(world.main[-1]) / "REVISION").exists()
+
+    def test_a_wrapped_unit_whose_program_is_built_passes(self, world):
+        start = release_exec("python", "-m src.core.drift")
+        world.push_deploy({"archiver-drift.service": f"[Service]\nExecStart={start}\n"})
         assert_ok(world.run())
 
 
@@ -2018,9 +2035,9 @@ class TestTheRepoUnits:
             for line in unit.read_text().splitlines():
                 if not re.match(r"Exec[A-Za-z]*=", line):
                     continue
-                exe = line.split("=", 1)[1].lstrip("-+@!:").split()[0]
-                if exe.startswith("/srv/archiver/live/"):
-                    found.append((unit.name, exe.removeprefix("/srv/archiver/live/")))
+                rel = release_program(line.split("=", 1)[1])
+                if rel is not None:
+                    found.append((unit.name, rel))
         return found
 
     def test_every_release_path_a_unit_runs_is_an_executable_in_the_repo(self):

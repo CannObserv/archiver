@@ -13,6 +13,19 @@ entry points, never `uv run` (archiver#339; [docs/DEPLOYMENT.md § The service
 user](../docs/DEPLOYMENT.md#the-service-user-archiver339)). `/etc/archiver/.env` is
 `root:root 0600`: systemd reads it before it drops to `User=`.
 
+**No unit starts python through `live`** (archiver#594, skills#649). Python
+takes `sys.prefix` from the path it was started by, so
+`/srv/archiver/live/.venv/bin/python` would import the next release's packages
+once a deploy moves `live` under a running timer job. The oneshots start
+`/bin/sh -c 'exec "$$(pwd -P)/.venv/bin/$$0" "$$@"' python -m <module>`:
+`WorkingDirectory=/srv/archiver/live` is resolved when the unit starts, so
+`pwd -P` names that release; `exec` keeps python the main PID; and
+`SyslogIdentifier=%N` tags the journal with the unit's name, not `sh` (it was
+`python` before). `archiver.service` is exempt: `.venv/bin/uvicorn`'s shebang
+names its release, and every deploy restarts it. `tests/deploy/test_unit_exec.py`
+holds these rules, and `scripts/deploy.sh` checks that the wrapped
+`.venv/bin/<program>` exists in each release it builds.
+
 | Unit / file | Type | Purpose |
 |---|---|---|
 | `archiver.service` | service | The live API on port 8000 (see CLAUDE.md -> Server Lifecycle). Its `ExecStartPre` asserts the Redis >=7.0 floor when the bus is active. It checks in to co-status's `co-archiver-live` while its bus loops progress, and bounds restarts at 5 in 300 s (`docs/MONITORING.md` § Liveness). The one Notifier client (#368): its URL and opt-in are the unit's own `Environment=` lines, the key a `LoadCredential=` with no fallback, so `scripts/deploy.sh` refuses a host without `/etc/archiver/notifier.key` (`docs/NOTIFICATIONS.md` § The credential). The processor-text reader (#367): the bucket is its own `Environment=` line, the key `/etc/archiver/processor-text-reader.json` a `LoadCredential=` **with** an empty fallback, so a missing key only leaves diffs unavailable (`docs/NOTIFICATION_COMPOSER.md`). The capture image reader (#380 D4) takes the same shape, `capture-reader` from `/etc/archiver/capture-reader.json`, live since its flip on 2026-11-12 (`tests/deploy/test_archiver_unit_capture_reader.py`; `docs/ENVIRONMENT.md`). `ARCHIVER_PUBLIC_BASE_URL` is its line too. |

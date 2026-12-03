@@ -12,6 +12,7 @@ import pytest
 from src.core.drift import CHECK_TIMEOUT_SECONDS, MONITOR_ID_ENV, MONITOR_ID_PATTERN
 from src.core.status_checkin import CREDENTIAL_NAME
 from tests.deploy.live_release import drift_message, installed_and_expected
+from tests.deploy.unit_exec import release_exec
 
 _DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 REPO_SERVICE = _DEPLOY / "archiver-drift.service"
@@ -28,7 +29,8 @@ def test_service_is_a_oneshot_running_the_check_from_the_release() -> None:
     assert _directives(REPO_SERVICE, "Type") == ["oneshot"]
     assert _directives(REPO_SERVICE, "WorkingDirectory") == ["/srv/archiver/live"]
     (execstart,) = _directives(REPO_SERVICE, "ExecStart")
-    assert execstart == "/srv/archiver/live/.venv/bin/python -m src.core.drift"
+    assert execstart == release_exec("python", "-m src.core.drift")
+    assert _directives(REPO_SERVICE, "SyslogIdentifier") == ["%N"]
 
 
 def test_service_names_the_monitor() -> None:
