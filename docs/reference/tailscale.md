@@ -317,9 +317,11 @@ cause is the `systemd-resolved` package's `/usr/sbin/resolvconf -> resolvectl`
 shim, which is installed here even though the service is masked. A tailscaled
 that starts and finds its own `/etc/resolv.conf` still in place (header
 `…/s/resolvconf-overwrite`) reads that header as resolvconf's. It then takes the
-shim for openresolv and keeps no upstream. This took down Power Map on
-2026-12-02 (CannObserv/power-map#944); the mechanism and the cohort standard
-are on CannObserv/provisioner#250.
+shim for openresolv and keeps no upstream. The start that did this was a
+**reboot**: it took down Power Map on 2026-12-02 (CannObserv/power-map#944). A
+clean `systemctl restart` is not that start, because its `--cleanup` (below)
+puts the backup back first. The mechanism and the cohort standard are on
+CannObserv/provisioner#250.
 
 The signature:
 
