@@ -31,7 +31,7 @@ holds these rules, and `scripts/deploy.sh` checks that the wrapped
 | `archiver.service` | service | The live API on port 8000 (see CLAUDE.md -> Server Lifecycle). Its `ExecStartPre` asserts the Redis >=7.0 floor when the bus is active. It checks in to co-status's `co-archiver-live` while its bus loops progress, and bounds restarts at 5 in 300 s (`docs/MONITORING.md` § Liveness). The one Notifier client (#368): its URL and opt-in are the unit's own `Environment=` lines, the key a `LoadCredential=` with no fallback, so `scripts/deploy.sh` refuses a host without `/etc/archiver/notifier.key` (`docs/NOTIFICATIONS.md` § The credential). The processor-text reader (#367): the bucket is its own `Environment=` line, the key `/etc/archiver/processor-text-reader.json` a `LoadCredential=` **with** an empty fallback, so a missing key only leaves diffs unavailable (`docs/NOTIFICATION_COMPOSER.md`). The capture image reader (#380 D4) takes the same shape, `capture-reader` from `/etc/archiver/capture-reader.json`, live since its flip on 2026-11-12 (`tests/deploy/test_archiver_unit_capture_reader.py`; `docs/ENVIRONMENT.md`). `ARCHIVER_PUBLIC_BASE_URL` is its line too. |
 | `archiver-bus-health.service` | service (oneshot) | One WARN-only tick of the **outbox** probe: depth, oldest-unpublished age, dead-lettered count (#130, reduced by #193). Never blocks anything; see *Outbox health timer* below. |
 | `archiver-bus-health.timer` | timer | Runs the probe every 10 min. Enable with `systemctl enable --now archiver-bus-health.timer`. |
-| `archiver-pm-org-refresh.service` | service (oneshot) | One sweep of the Power Map org follower: a conditional GET per linked org, applying renames, merges and misses to `pm_organizations` (#305). Exits 0 with no database access when `ARCHIVER_POWER_MAP_API_KEY` is unset. See *Power Map org follower* below. |
+| `archiver-pm-org-refresh.service` | service (oneshot) | One sweep of the Power Map org follower: one batch read per 100 linked orgs, with their stored ETags (#332), applying renames, merges and misses to `pm_organizations` (#305). Exits 0 with no database access when `ARCHIVER_POWER_MAP_API_KEY` is unset. See *Power Map org follower* below. |
 | `archiver-pm-org-refresh.timer` | timer | Runs the follower hourly. Enable with `systemctl enable --now archiver-pm-org-refresh.timer`. |
 | `archiver-temporal-boundary.service` | service (oneshot) | The daily temporal-profile boundary (#365): recomputes every profile for the UTC day, fires due post-actions, and announces through the outbox what moved. Idempotent per day. See *Temporal-profile boundary* below. |
 | `archiver-temporal-boundary.timer` | timer | Runs it at 00:05 UTC, `Persistent=true`. Installed by `scripts/deploy.sh`; enable once with `sudo systemctl enable --now archiver-temporal-boundary.timer`. |
@@ -265,12 +265,13 @@ item links and writes the answer to `pm_organizations`; a merge also re-points
 `info_items.pm_org_id`. Semantics live in `docs/SCHEMA.md`, the timer roster in
 `docs/DEPLOYMENT.md`.
 
-Each run checks the linked orgs in random order, one conditional
-`GET /orgs/{id}` at a time, paced at 2 req/s for Power Map's read bucket. A
+Each run reads the linked orgs in random chunks of up to 100, one
+`POST /orgs/batch-get` per chunk with the stored ETags (#332), plus one for a
+chunk's merge winners; calls are paced at 2 req/s for Power Map's read bucket. A
 429's `Retry-After` of up to 60 s is waited out once, and a longer one ends the
-run; so do three unanswered orgs in a row. The next hour retries. It logs
-`Power Map org refresh finished` with outcome counts, and `pm_org_renamed`,
-`pm_org_merged` and `pm_org_missing` at WARNING
+run; so does any call that gets no answer. The next hour retries. It logs
+`Power Map org refresh finished` with `calls` and outcome counts, and
+`pm_org_renamed`, `pm_org_merged` and `pm_org_missing` at WARNING
 (`sudo journalctl -u archiver-pm-org-refresh`).
 
 Each configured run then checks in once to co-status's `co-archiver-pm-org-refresh`

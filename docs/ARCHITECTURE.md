@@ -241,9 +241,10 @@ src/core/                      Domain logic
                                refuses any other resolve_rep_fields reference.
   power_map/                   Power Map integration (archiver#304). client.py is
                                the ONLY importer of the power-map-client SDK:
-                               get_org -> Snapshot | NotModified | Merged | Gone,
-                               search_orgs, PowerMapUnavailableError for every
-                               non-answer. snapshots.py owns pm_organizations
+                               get_org, batch_get_orgs (#332) -> Snapshot |
+                               NotModified | Merged | Gone, search_orgs,
+                               PowerMapUnavailableError for every non-answer.
+                               snapshots.py owns pm_organizations
                                (apply_org_snapshot, load_org_values). Imports
                                no package that imports it - tools, services,
                                api, dashboard routes (archiver#327, guard test).
@@ -270,9 +271,8 @@ src/core/                      Domain logic
                                (archiver#164); its KINDS registry is guarded
                                against every *_schema/ function and JSON column.
                                refresh_orgs.py is the hourly Power Map org
-                               follower (archiver#305, moved here by #327):
-                               refresh_linked_orgs + the timer's main, beside
-                               the other writers of the effective bag.
+                               follower (#305; batch reads, #332): the sweep
+                               + the timer's main.
                                import_watcher_domains.py imports Watcher's
                                domains export through the API (#360, design
                                D4): operator-run, --dry-run first, idempotent.
