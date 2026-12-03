@@ -1213,3 +1213,19 @@ async def test_a_batch_size_outside_1_to_100_is_refused_before_any_read(session,
         await _sweep(session, pm, batch_size=batch_size)
 
     assert pm.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_call_names_the_orgs_it_left_unrefreshed(session, warnings, in_id_order):
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
+    pm.unavailable = PowerMapUnavailableError("request timed out")
+
+    await _sweep(session, pm)
+
+    (extra,) = [e for m, e in warnings.records if m == "Power Map orgs not refreshed"]
+    assert extra == {
+        "orgs": 2,
+        "pm_org_ids": sorted([WSLCB_ID, OTHER_ID]),
+        "reason": "request timed out",
+    }

@@ -303,7 +303,12 @@ async def _refresh_chunk(
         answers = await caller.batch(dict(chunk))
     except PowerMapUnavailableError as e:
         logger.warning(
-            "Power Map orgs not refreshed", extra={"orgs": len(chunk), "reason": e.reason}
+            "Power Map orgs not refreshed",
+            extra={
+                "orgs": len(chunk),
+                "pm_org_ids": sorted(pm_org_id for pm_org_id, _ in chunk),
+                "reason": e.reason,
+            },
         )
         outcomes.update((pm_org_id, UNAVAILABLE) for pm_org_id, _ in chunk)
         return False
