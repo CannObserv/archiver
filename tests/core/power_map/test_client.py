@@ -9,6 +9,7 @@ for the rest; turning that into ``Snapshot | NotModified | Merged | Gone`` or a
 typed "unavailable" is the adapter's whole job. CI never calls live Power Map.
 """
 
+import json
 from datetime import UTC, datetime
 
 import httpx2
@@ -25,6 +26,7 @@ from src.core.power_map import (
     Snapshot,
     power_map_from_env,
 )
+from src.core.power_map import client as client_module
 
 ORG_ID = "01JPM00000000000000000000A"
 WINNER_ID = "01JPM00000000000000000000B"
@@ -334,3 +336,229 @@ async def test_a_malformed_retry_after_is_dropped(value):
         await _client(handler).get_org(ORG_ID)
 
     assert exc.value.retry_after is None
+
+
+# ---------------------------------------------------------------------------
+# batch_get_orgs (archiver#332): one POST for up to 100 orgs
+# ---------------------------------------------------------------------------
+
+GONE_ID = "01JPM00000000000000000000G"
+NOT_FOUND_ID = "01JPM00000000000000000000N"
+SAME_ID = "01JPM00000000000000000000S"
+
+
+def _ok(pm_org_id: str = ORG_ID, etag: str = '"v7"') -> dict:
+    return {"outcome": "ok", "id": pm_org_id, "etag": etag, "org": _org_body(id=pm_org_id)}
+
+
+def _batch(*results: dict) -> httpx2.Response:
+    return httpx2.Response(200, json={"results": list(results)})
+
+
+class _Warnings:
+    def __init__(self) -> None:
+        self.records: list[tuple[str, dict]] = []
+
+    def __call__(self, message, *args, extra=None, **kwargs) -> None:
+        self.records.append((message, extra or {}))
+
+
+@pytest.fixture
+def client_warnings(monkeypatch) -> _Warnings:
+    spy = _Warnings()
+    monkeypatch.setattr(client_module.logger, "warning", spy)
+    return spy
+
+
+async def test_batch_maps_each_outcome_as_get_org_would():
+    seen: dict = {}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["key"] = request.headers.get("x-api-key")
+        seen["body"] = json.loads(request.content)
+        return _batch(
+            _ok(),
+            {"outcome": "not_modified", "id": SAME_ID, "etag": '"s1"'},
+            {
+                "outcome": "merged",
+                "id": WINNER_ID,
+                "merged_into": ORG_ID,
+                "deleted_at": "2026-10-01T00:00:00Z",
+            },
+            {"outcome": "gone", "id": GONE_ID, "deleted_at": "2026-10-01T00:00:00Z"},
+            {"outcome": "not_found", "id": NOT_FOUND_ID},
+        )
+
+    results = await _client(handler).batch_get_orgs(
+        {ORG_ID: None, SAME_ID: '"s1"', WINNER_ID: '"w0"', GONE_ID: None, NOT_FOUND_ID: None}
+    )
+
+    assert seen == {
+        "method": "POST",
+        "path": "/api/v1/orgs/batch-get",
+        "key": "k3y",
+        "body": {
+            "ids": [ORG_ID, SAME_ID, WINNER_ID, GONE_ID, NOT_FOUND_ID],
+            "etags": {SAME_ID: '"s1"', WINNER_ID: '"w0"'},
+        },
+    }
+    snapshot = results[ORG_ID]
+    assert isinstance(snapshot, Snapshot)
+    assert snapshot.org.pm_org_id == ORG_ID
+    assert snapshot.org.name == "Washington State Liquor and Cannabis Board"
+    assert snapshot.org.pm_updated_at == datetime(2026, 9, 30, 12, tzinfo=UTC)
+    # The ETag rides in the body, not a header.
+    assert snapshot.org.etag == '"v7"'
+    assert results[SAME_ID] == NotModified()
+    assert results[WINNER_ID] == Merged(winner=ORG_ID)
+    assert results[GONE_ID] == Gone()
+    assert results[NOT_FOUND_ID] == Gone()
+    assert list(results) == [ORG_ID, SAME_ID, WINNER_ID, GONE_ID, NOT_FOUND_ID]
+
+
+async def test_batch_without_etags_sends_none():
+    seen: dict = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return _batch(_ok())
+
+    await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    assert seen["body"] == {"ids": [ORG_ID]}
+
+
+@pytest.mark.parametrize("count", [0, 101])
+async def test_batch_refuses_a_chunk_power_map_would_422(count):
+    """1-100 ids is the caller's job to keep (it chunks); a wrong size never reaches the wire."""
+
+    def handler(request):  # pragma: no cover - must not be called
+        raise AssertionError("sent")
+
+    ids = {f"01JPM{n:021d}": None for n in range(count)}
+    with pytest.raises(ValueError, match="1-100"):
+        await _client(handler).batch_get_orgs(ids)
+
+
+async def test_batch_429_is_unavailable_and_carries_retry_after():
+    def handler(request):
+        return httpx2.Response(429, json={"detail": "slow down"}, headers={"Retry-After": "7"})
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    assert (exc.value.reason, exc.value.retry_after) == ("rate limited (HTTP 429)", 7.0)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (401, "Power Map rejected archiver's API key (HTTP 401)"),
+        (403, "Power Map rejected archiver's API key (HTTP 403)"),
+        (422, "unexpected HTTP 422"),
+        (500, "unexpected HTTP 500"),
+        (503, "unexpected HTTP 503"),
+    ],
+)
+async def test_batch_status_failures_are_unavailable(status, reason):
+    def handler(request):
+        if status == 422:
+            return httpx2.Response(422, json={"detail": [{"loc": ["body"], "msg": "x"}]})
+        return httpx2.Response(status, json={"detail": "no"})
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    assert (exc.value.reason, exc.value.retry_after) == (reason, None)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (httpx2.ConnectError("refused"), "transport error (ConnectError)"),
+        (httpx2.ReadTimeout("slow"), "request timed out"),
+    ],
+)
+async def test_batch_transport_failures_are_unavailable(error, reason):
+    def handler(request):
+        raise error
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    assert exc.value.reason == reason
+
+
+async def test_batch_an_unknown_outcome_fails_the_whole_call():
+    """A new outcome is a breaking change (power-map#654); the SDK fails the whole
+    response on it. Every org in the call is unanswered - loud, writes nothing, no crash."""
+
+    def handler(request):
+        return _batch(_ok(), {"outcome": "quarantined", "id": SAME_ID})
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).batch_get_orgs({ORG_ID: None, SAME_ID: None})
+
+    assert exc.value.reason == "unreadable response (ValueError)"
+
+
+async def test_batch_an_ok_missing_a_required_field_fails_the_whole_call():
+    """A pin ahead of Power Map's build: the SDK falls through every variant to
+    not_found's const check, so one unreadable org fails the call (#519's constraint)."""
+    bad = _ok(SAME_ID)
+    del bad["org"]["parent_ownership"]
+
+    def handler(request):
+        return _batch(_ok(), bad)
+
+    with pytest.raises(PowerMapUnavailableError) as exc:
+        await _client(handler).batch_get_orgs({ORG_ID: None, SAME_ID: None})
+
+    assert exc.value.reason == "unreadable response (ValueError)"
+
+
+async def test_batch_a_200_that_is_not_a_batch_is_unavailable():
+    def handler(request):
+        return httpx2.Response(200, text="<html>proxy login</html>")
+
+    with pytest.raises(PowerMapUnavailableError):
+        await _client(handler).batch_get_orgs({ORG_ID: None})
+
+
+async def test_batch_an_asked_id_with_no_result_is_left_out(client_warnings):
+    """Don't trust the count: the caller reads an absent id as no answer."""
+
+    def handler(request):
+        return _batch(_ok())
+
+    results = await _client(handler).batch_get_orgs({ORG_ID: None, SAME_ID: None})
+
+    assert list(results) == [ORG_ID]
+    ((message, extra),) = client_warnings.records
+    assert message == "Power Map batch response left out asked orgs"
+    assert extra == {"pm_org_ids": [SAME_ID]}
+
+
+async def test_batch_a_result_for_an_id_not_asked_is_dropped(client_warnings):
+    def handler(request):
+        return _batch(_ok(), _ok(WINNER_ID))
+
+    results = await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    assert list(results) == [ORG_ID]
+    ((message, extra),) = client_warnings.records
+    assert message == "Power Map batch response answered orgs not asked"
+    assert extra == {"pm_org_ids": [WINNER_ID]}
+
+
+async def test_batch_a_repeated_result_keeps_the_first(client_warnings):
+    def handler(request):
+        return _batch(_ok(etag='"first"'), _ok(etag='"second"'))
+
+    results = await _client(handler).batch_get_orgs({ORG_ID: None})
+
+    snapshot = results[ORG_ID]
+    assert isinstance(snapshot, Snapshot)
+    assert snapshot.org.etag == '"first"'

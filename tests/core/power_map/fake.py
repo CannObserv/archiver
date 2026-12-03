@@ -1,17 +1,22 @@
 """An in-memory Power Map for tests (archiver#304). CI never calls live Power Map.
 
-Duck-types ``src.core.power_map.PowerMapClient``: ``get_org`` and ``search_orgs``
-answer from what the test planted, and ``unavailable`` makes both raise the
-adapter's typed error, as a timeout or a 5xx would. ``failures`` queues one-shot
-errors: each ``get_org`` raises the next before answering (a 429, then success).
+Duck-types ``src.core.power_map.PowerMapClient``: ``get_org``, ``batch_get_orgs``
+and ``search_orgs`` answer from what the test planted, and ``unavailable`` makes
+them raise the adapter's typed error, as a timeout or a 5xx would. ``failures``
+queues one-shot errors: each ``get_org`` or ``batch_get_orgs`` raises the next
+before answering (a 429, then success); a ``None`` in it answers that call.
+``dropped`` ids are left out of a batch answer, as a response that does not
+answer every asked id would be (archiver#332).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 
 from src.core.power_map import (
+    BATCH_MAX_IDS,
     Gone,
     Merged,
     NotModified,
@@ -49,7 +54,8 @@ class FakePowerMap:
         self.orgs: dict[str, OrgSnapshot] = {o.pm_org_id: o for o in orgs}
         self.merged: dict[str, str] = {}
         self.unavailable: PowerMapUnavailableError | None = None
-        self.failures: list[PowerMapUnavailableError] = []
+        self.failures: list[PowerMapUnavailableError | None] = []
+        self.dropped: set[str] = set()
         self.calls: list[tuple] = []
 
     def plant(self, snapshot: OrgSnapshot) -> None:
@@ -62,8 +68,20 @@ class FakePowerMap:
         self.calls.append(("get_org", pm_org_id, etag))
         if self.unavailable is not None:
             raise self.unavailable
-        if self.failures:
-            raise self.failures.pop(0)
+        if self.failures and (failure := self.failures.pop(0)) is not None:
+            raise failure
+        return self._answer(pm_org_id, etag)
+
+    async def batch_get_orgs(self, etags: Mapping[str, str | None]) -> dict[str, OrgResult]:
+        assert 1 <= len(etags) <= BATCH_MAX_IDS, f"a chunk of {len(etags)} ids"
+        self.calls.append(("batch_get_orgs", dict(etags)))
+        if self.unavailable is not None:
+            raise self.unavailable
+        if self.failures and (failure := self.failures.pop(0)) is not None:
+            raise failure
+        return {i: self._answer(i, e) for i, e in etags.items() if i not in self.dropped}
+
+    def _answer(self, pm_org_id: str, etag: str | None) -> OrgResult:
         if pm_org_id in self.merged:
             return Merged(winner=self.merged[pm_org_id])
         snapshot = self.orgs.get(pm_org_id)

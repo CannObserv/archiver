@@ -1,4 +1,4 @@
-"""The Power Map org follower (archiver#305): one conditional GET per linked org.
+"""The Power Map org follower (archiver#305): one batch read per 100 linked orgs (#332).
 
 ``refresh_linked_orgs`` walks every ``pm_organizations`` row an item links and
 applies Power Map's answer: 304 records the check, 200 goes through
@@ -9,6 +9,7 @@ missing and keeps rendering. No answer changes nothing.
 
 import asyncio
 import json
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -167,7 +168,7 @@ async def test_not_modified_records_the_check(session):
     outcomes = await _refresh(session, pm)
 
     assert outcomes == {WSLCB_ID: NOT_MODIFIED}
-    assert pm.calls == [("get_org", WSLCB_ID, '"v1"')]
+    assert pm.calls == [("batch_get_orgs", {WSLCB_ID: '"v1"'})]
     row = await _row(session)
     assert row.checked_at > T0
     assert row.name == WSLCB_NAME
@@ -210,7 +211,7 @@ async def test_a_succeeded_by_is_mirrored_never_followed(session):
 
     await session.refresh(item)
     assert item.pm_org_id == WSLCB_ID
-    assert [c[1] for c in pm.calls] == [WSLCB_ID]
+    assert pm.calls == [("batch_get_orgs", {WSLCB_ID: '"v1"'})]
 
 
 @pytest.mark.asyncio
@@ -455,7 +456,7 @@ async def test_only_orgs_an_item_links_are_checked(session):
 
     await _refresh(session, pm)
 
-    assert [c[1] for c in pm.calls] == [WSLCB_ID]
+    assert pm.calls == [("batch_get_orgs", {WSLCB_ID: '"v1"'})]
 
 
 @pytest.mark.asyncio
@@ -474,17 +475,26 @@ async def test_a_429_backs_off_for_retry_after_then_retries(session):
 
 
 @pytest.mark.asyncio
-async def test_requests_are_paced_for_the_read_bucket(session):
-    await _snapshot(session)
-    await _snapshot(session, org(OTHER_ID, name="Other"))
-    await _linked_item(session)
-    await _linked_item(session, OTHER_ID)
-    pm = FakePowerMap(org(), org(OTHER_ID, name="Other"))
+async def test_calls_are_paced_for_the_read_bucket(session):
+    """One batch is one token; the pace sits between calls, not between orgs."""
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
+    sleeps = _Sleeps()
+
+    await _refresh(session, pm, pace_seconds=0.5, sleep=sleeps, batch_size=1)
+
+    assert sleeps.calls == [0.5]
+
+
+@pytest.mark.asyncio
+async def test_one_chunk_is_never_paced(session):
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
     sleeps = _Sleeps()
 
     await _refresh(session, pm, pace_seconds=0.5, sleep=sleeps)
 
-    assert sleeps.calls == [0.5]
+    assert sleeps.calls == []
 
 
 @pytest.mark.asyncio
@@ -499,7 +509,7 @@ async def test_a_retry_after_too_long_to_wait_ends_the_sweep(session):
 
     outcomes = await _refresh(session, pm, sleep=sleeps)
 
-    assert list(outcomes.values()) == [UNAVAILABLE]
+    assert list(outcomes.values()) == [UNAVAILABLE] * 3
     assert len(pm.calls) == 1
     assert sleeps.calls == []
 
@@ -519,39 +529,40 @@ async def test_a_long_retry_after_on_the_retry_still_ends_the_sweep(session):
 
     outcomes = await _refresh(session, pm, sleep=sleeps)
 
-    assert list(outcomes.values()) == [UNAVAILABLE]
+    assert list(outcomes.values()) == [UNAVAILABLE] * 3
     assert len(pm.calls) == 2
     assert sleeps.calls == [5]
 
 
 @pytest.mark.asyncio
 async def test_the_order_is_shuffled_each_run(session, monkeypatch):
-    """CR 1: a failure never advances ``checked_at``, so oldest-first would put
-    the same failing orgs first every run and end every sweep before the rest."""
-    for pm_org_id in (WSLCB_ID, OTHER_ID):
-        await _snapshot(session, org(pm_org_id, name=pm_org_id))
-        await _linked_item(session, pm_org_id)
+    """CR 1, re-read for #332: the shuffle decides which chunk an org lands in, so
+    a chunk Power Map refuses whole (a 422, power-map#663) does not fail the same
+    orgs, or keep the same later chunks unreached, every hour."""
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
     pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
     monkeypatch.setattr(refresh_orgs, "_shuffle", lambda rows: rows.reverse())
 
     await _refresh(session, pm)
 
-    assert [c[1] for c in pm.calls] == sorted([WSLCB_ID, OTHER_ID], reverse=True)
+    ((_, etags),) = pm.calls
+    assert list(etags) == sorted([WSLCB_ID, OTHER_ID], reverse=True)
 
 
 @pytest.mark.asyncio
-async def test_the_sweep_stops_after_consecutive_failures(session):
+async def test_a_failed_call_stops_the_sweep(session):
+    """No answer for one chunk means Power Map is down (or refusing the key):
+    stop rather than time out on every chunk. The next hour retries."""
     ids = [f"01JPM0000000000000000000{n:02d}" for n in range(5)]
-    for pm_org_id in ids:
-        await _snapshot(session, org(pm_org_id, name=pm_org_id))
-        await _linked_item(session, pm_org_id)
+    await _link_many(session, ids)
     pm = FakePowerMap()
     pm.unavailable = PowerMapUnavailableError("request timed out")
 
-    outcomes = await _refresh(session, pm)
+    sweep = await _sweep(session, pm, batch_size=2)
 
-    assert len(pm.calls) == refresh_orgs.MAX_CONSECUTIVE_FAILURES
-    assert list(outcomes.values()) == [UNAVAILABLE] * refresh_orgs.MAX_CONSECUTIVE_FAILURES
+    assert len(pm.calls) == 1
+    assert list(sweep.outcomes.values()) == [UNAVAILABLE] * 2
+    assert (sweep.linked, sweep.unanswered) == (5, 5)
 
 
 # ---------------------------------------------------------------------------
@@ -579,24 +590,29 @@ async def test_a_sweep_where_every_org_answered_has_none_unanswered(session):
 async def test_a_sweep_keeps_the_first_errors_reason(session):
     await _link_many(session, [WSLCB_ID, OTHER_ID])
     pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
-    pm.failures.append(PowerMapUnavailableError("unexpected HTTP 503"))
+    pm.failures += [
+        PowerMapUnavailableError("unexpected HTTP 503"),
+        PowerMapUnavailableError("request timed out"),
+    ]
 
     sweep = await _sweep(session, pm)
 
-    assert (sweep.linked, sweep.unanswered, sweep.first_error) == (2, 1, "unexpected HTTP 503")
+    assert (sweep.linked, sweep.unanswered, sweep.first_error) == (2, 2, "unexpected HTTP 503")
 
 
 @pytest.mark.asyncio
 async def test_orgs_a_stopped_sweep_never_reached_count_as_unanswered(session):
-    """Three failures in a row end the sweep; the two orgs after them got no answer either."""
+    """Chunk one answered; chunk two failed and ended the sweep; chunk three was never asked."""
     ids = [f"01JPM0000000000000000000{n:02d}" for n in range(5)]
     await _link_many(session, ids)
-    pm = FakePowerMap()
-    pm.unavailable = PowerMapUnavailableError("request timed out")
+    pm = FakePowerMap(*(org(i, name=i) for i in ids))
+    pm.failures += [None, PowerMapUnavailableError("request timed out")]
 
-    sweep = await _sweep(session, pm)
+    sweep = await _sweep(session, pm, batch_size=2)
 
-    assert (sweep.linked, sweep.unanswered, sweep.first_error) == (5, 5, "request timed out")
+    assert len(pm.calls) == 2
+    assert Counter(sweep.outcomes.values()) == {NOT_MODIFIED: 2, UNAVAILABLE: 2}
+    assert (sweep.linked, sweep.unanswered, sweep.first_error) == (5, 3, "request timed out")
 
 
 @pytest.mark.asyncio
@@ -1013,3 +1029,175 @@ def test_test_alert_exits_1_when_status_does_not_take_it(stub_main_deps, unit_en
         respx.post(CHECKIN_URL).mock(return_value=httpx.Response(503))
 
         assert main(["--test-alert"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# The batch read (archiver#332)
+# ---------------------------------------------------------------------------
+
+
+def _ids(n: int) -> list[str]:
+    return [f"01JPM{n:021d}" for n in range(n)]
+
+
+@pytest.mark.asyncio
+async def test_up_to_100_linked_orgs_take_one_call_with_their_stored_etags(session):
+    ids = _ids(100)
+    await _link_many(session, ids)
+    pm = FakePowerMap(*(org(i, name=i) for i in ids))
+
+    sweep = await _sweep(session, pm)
+
+    assert pm.calls == [("batch_get_orgs", {i: '"v1"' for i in ids})]
+    assert Counter(sweep.outcomes.values()) == {NOT_MODIFIED: 100}
+
+
+@pytest.mark.asyncio
+async def test_101_linked_orgs_take_two_calls(session):
+    ids = _ids(101)
+    await _link_many(session, ids)
+    pm = FakePowerMap(*(org(i, name=i) for i in ids))
+
+    sweep = await _sweep(session, pm)
+
+    assert [len(etags) for _, etags in pm.calls] == [100, 1]
+    assert sorted(i for _, etags in pm.calls for i in etags) == ids
+    assert (sweep.linked, sweep.unanswered) == (101, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_merge_fetches_the_winner_in_one_follow_up_call(session):
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(OTHER_ID, name=OTHER_ID), org(WINNER_ID, name="Winner", etag='"w1"'))
+    pm.merged[WSLCB_ID] = WINNER_ID
+
+    outcomes = await _refresh(session, pm)
+
+    assert outcomes == {WSLCB_ID: MERGED, OTHER_ID: NOT_MODIFIED}
+    assert pm.calls[1] == ("batch_get_orgs", {WINNER_ID: None})
+    assert len(pm.calls) == 2
+    assert (await _row(session, WINNER_ID)).etag == '"w1"'
+
+
+@pytest.mark.asyncio
+async def test_two_merges_into_one_winner_ask_for_it_once(session):
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(WINNER_ID, name="Winner", etag='"w1"'))
+    pm.merged.update({WSLCB_ID: WINNER_ID, OTHER_ID: WINNER_ID})
+
+    outcomes = await _refresh(session, pm)
+
+    assert outcomes == {WSLCB_ID: MERGED, OTHER_ID: MERGED}
+    assert pm.calls[1:] == [("batch_get_orgs", {WINNER_ID: None})]
+
+
+@pytest.fixture
+def in_id_order(monkeypatch) -> None:
+    """Chunks in ``pm_org_id`` order, so a test can say which orgs share one."""
+    monkeypatch.setattr(refresh_orgs, "_shuffle", lambda rows: None)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_winner_call_leaves_the_merge_unanswered_applies_the_rest_and_stops(
+    session, in_id_order
+):
+    ids = [WSLCB_ID, OTHER_ID, "01JPM00000000000000000000D", "01JPM00000000000000000000E"]
+    await _link_many(session, ids)
+    pm = FakePowerMap(*(org(i, name=i) for i in ids[1:]))
+    pm.merged[WSLCB_ID] = WINNER_ID
+    pm.failures += [None, PowerMapUnavailableError("unexpected HTTP 502")]
+
+    sweep = await _sweep(session, pm, batch_size=2)
+
+    assert len(pm.calls) == 2  # the chunk and its winners; the second chunk never asked
+    assert sweep.outcomes == {WSLCB_ID: UNAVAILABLE, OTHER_ID: NOT_MODIFIED}
+    assert (sweep.unanswered, sweep.first_error) == (3, "unexpected HTTP 502")
+    loser = await _row(session)
+    assert (loser.merged_into, loser.checked_at) == (None, T0)
+
+
+@pytest.mark.asyncio
+async def test_a_winner_left_out_of_the_answer_is_unanswered(session):
+    await _link_many(session, [WSLCB_ID])
+    pm = FakePowerMap(org(WINNER_ID, name="Winner"))
+    pm.merged[WSLCB_ID] = WINNER_ID
+    pm.dropped.add(WINNER_ID)
+
+    sweep = await _sweep(session, pm)
+
+    assert sweep.outcomes == {WSLCB_ID: UNAVAILABLE}
+    assert sweep.first_error == refresh_orgs.LEFT_OUT
+
+
+@pytest.mark.asyncio
+async def test_an_org_left_out_of_the_answer_is_unanswered_and_the_rest_apply(session):
+    """Don't trust the count: an asked id with no result got no answer."""
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
+    pm.dropped.add(OTHER_ID)
+
+    sweep = await _sweep(session, pm)
+
+    assert sweep.outcomes == {WSLCB_ID: NOT_MODIFIED, OTHER_ID: UNAVAILABLE}
+    assert sweep.first_error == "no result in the batch response"
+    assert verdict(sweep).kind == "unreachable"
+    assert (await _row(session, OTHER_ID)).checked_at == T0
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "request timed out",
+        "unexpected HTTP 503",
+        "Power Map rejected archiver's API key (HTTP 401)",
+        # An outcome the SDK cannot parse fails the whole response (power-map#654).
+        "unreadable response (ValueError)",
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_failed_call_leaves_every_org_in_it_unanswered_and_alerts(session, reason):
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(name="Renamed", etag='"v2"'), org(OTHER_ID, name=OTHER_ID))
+    pm.unavailable = PowerMapUnavailableError(reason)
+
+    sweep = await _sweep(session, pm)
+
+    assert sweep.outcomes == {WSLCB_ID: UNAVAILABLE, OTHER_ID: UNAVAILABLE}
+    v = verdict(sweep)
+    assert (v.kind, v.unanswered, v.error) == ("unreachable", 2, reason)
+    row = await _row(session)
+    assert (row.name, row.checked_at) == (WSLCB_ID, T0)
+
+
+@pytest.mark.asyncio
+async def test_power_map_is_asked_outside_any_transaction(session):
+    """No row lock is held across the round trip (#302)."""
+    held: list[bool] = []
+
+    class _Watching(FakePowerMap):
+        async def batch_get_orgs(self, etags):
+            held.append(session.in_transaction())
+            return await super().batch_get_orgs(etags)
+
+    await _link_many(session, [WSLCB_ID])
+    await session.commit()
+    pm = _Watching(org(WINNER_ID, name="Winner"))
+    pm.merged[WSLCB_ID] = WINNER_ID
+
+    await _refresh(session, pm)
+
+    assert held == [False, False]
+
+
+@pytest.mark.asyncio
+async def test_the_finished_line_counts_the_calls(session, monkeypatch):
+    infos = _Spy()
+    monkeypatch.setattr(refresh_orgs.logger, "info", infos)
+    await _link_many(session, [WSLCB_ID, OTHER_ID])
+    pm = FakePowerMap(org(), org(OTHER_ID, name=OTHER_ID))
+    pm.failures.append(PowerMapUnavailableError("rate limited (HTTP 429)", retry_after=1))
+
+    await _refresh(session, pm, sleep=_Sleeps())
+
+    (extra,) = [e for m, e in infos.records if m == "Power Map org refresh finished"]
+    assert extra == {"linked": 2, "calls": 2, "outcomes": {NOT_MODIFIED: 2}}
