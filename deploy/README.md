@@ -270,8 +270,8 @@ Each run reads the linked orgs in random chunks of up to 100, one
 chunk's merge winners; calls are paced at 2 req/s for Power Map's read bucket. A
 429's `Retry-After` of up to 60 s is waited out once, and a longer one ends the
 run; so does any call that gets no answer. The next hour retries. It logs
-`Power Map org refresh finished` with `calls` and outcome counts, and `pm_org_renamed`,
-`pm_org_merged` and `pm_org_missing` at WARNING
+`Power Map org refresh finished` with `calls` and outcome counts, and
+`pm_org_renamed`, `pm_org_merged` and `pm_org_missing` at WARNING
 (`sudo journalctl -u archiver-pm-org-refresh`).
 
 Each configured run then checks in once to co-status's `co-archiver-pm-org-refresh`
