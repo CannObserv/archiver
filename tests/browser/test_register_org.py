@@ -207,9 +207,13 @@ async def test_the_domains_org_is_chosen_by_keyboard_and_the_item_lands_linked(
     await page.keyboard.press("Enter")
     assert await org_input.input_value() == LABEL
 
-    # Enter again, on the chosen and closed list: not a registration.
+    # Enter again, on the chosen and closed list: not a registration. A submit
+    # would start its POST on the keypress itself, before the network idles.
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
     await page.keyboard.press("Enter")
-    await page.wait_for_timeout(300)
+    await page.wait_for_load_state("networkidle")
+    assert posts == []
     assert await _registered(test_engine, "Browser Org Item") is None
     assert "/dashboard/register" in page.url
 
