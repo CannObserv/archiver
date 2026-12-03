@@ -1362,6 +1362,7 @@ async def test_step_three_offers_the_organization_type_ahead(client, power_map):
     r = await client.get("/dashboard/register", headers=_HEADERS)
 
     assert re.search(r'<input[^>]*id="reg-org-input"[^>]*role="combobox"', r.text)
+    assert re.search(r'<input[^>]*id="reg-org-input"[^>]*aria-describedby="reg-org-hint"', r.text)
     assert 'name="pm_org_id"' in r.text
     assert 'data-enter-submits="false"' in r.text
 
@@ -1419,6 +1420,12 @@ async def test_register_with_an_org_power_map_lacks_reopens_step_three(client, s
     assert resp.status_code == 422
     assert "registerWizard(3)" in resp.text
     assert "Power Map has no such organization" in resp.text
+    # A screen reader reaching the field hears why it was refused.
+    assert re.search(r'<p id="reg-org-error"[^>]*>\s*Power Map has no such', resp.text)
+    assert re.search(
+        r'<input[^>]*id="reg-org-input"[^>]*aria-describedby="reg-org-error reg-org-hint"',
+        resp.text,
+    )
     assert await _items_named(session, "Org Item") == []
     assert await _sources_at(session, "https://lcb.wa.gov/rule3") == []
 

@@ -180,7 +180,7 @@
           <span class="form-label" id="reg-org-label">Organization</span>
           {% endif %}
           {% if errors.pm_org_id %}
-          <p class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
+          <p id="reg-org-error" class="text-danger text-sm" style="margin-bottom:var(--space-2);">{{ errors.pm_org_id }}</p>
           {% endif %}
           {% if power_map_configured %}
           <div x-data="orgCombobox" data-enter-submits="false"
@@ -190,7 +190,7 @@
                      class="form-input{% if errors.pm_org_id %} form-input--error{% endif %}"
                      role="combobox"
                      aria-labelledby="reg-org-label"
-                     aria-describedby="reg-org-hint"
+                     aria-describedby="{% if errors.pm_org_id %}reg-org-error {% endif %}reg-org-hint"
                      aria-autocomplete="list"
                      aria-controls="ii-org-listbox"
                      aria-expanded="false"
