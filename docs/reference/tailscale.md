@@ -20,8 +20,8 @@ specific to archiver.
 `co-registrar` and `archiver`, and since #517 neither reaches port 8000: the
 service binds loopback, so **test the tailnet by address or from the peer, never
 with an HTTP request to a short name**. Node identity, the ACL, the bind
-decision, and the MagicDNS failure that took down three services:
-the sections below.
+decision, and the two MagicDNS failures (one took down three services, one
+cuts every public name): the sections below.
 
 - **Tailnet:** `cannobserv.org.github`, tied to the CannObserv GitHub org - so
   nodes are org-owned rather than owned by one person's login.
