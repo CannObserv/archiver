@@ -1978,17 +1978,6 @@ async def _check_context(
     }
 
 
-async def _render_watcher_section(
-    request: Request,
-    *,
-    session: AsyncSession,
-    item: InfoItem,
-) -> HTMLResponse:
-    """Render the _watcher_section.html partial from local state."""
-    context = await _watch_template_context(session, item)
-    return _templates.TemplateResponse(request, "info_items/_watcher_section.html", context)
-
-
 def _watcher_hx_trigger(flash: tuple[str, str] | None = None) -> str:
     """Build the ``HX-Trigger`` header value for Watcher action endpoints.
 
