@@ -36,7 +36,7 @@ from src.core.models import (
     WatchStatus,
 )
 from src.dashboard.watch_check_view import POLL_SECONDS
-from tests.browser.conftest import PHONE, OpenPage
+from tests.browser.conftest import PHONE, OpenPage, htmx_bound
 
 _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}]
 HEADER = "#watcher-section .watch-panel__header"
@@ -100,20 +100,6 @@ async def _flashes(page: Page, needle: str) -> int:
     return await page.evaluate(f"window.__flashes.filter((b) => b.includes({needle!r})).length")
 
 
-async def _bound(page: Page) -> None:
-    """Wait until htmx has processed the header's forms.
-
-    htmx binds swapped-in content in a settle task, ~20 ms *after* the swap that
-    makes the buttons visible. An Enter inside that window submits the form
-    natively, reloading the page; CI's runner hit it (PR #570's first run). The
-    marker is htmx 2.0.8's own per-element init flag.
-    """
-    await page.wait_for_function(
-        f"""() => [...document.querySelectorAll('{HEADER} form')].every(
-            (f) => f['htmx-internal-data'] && f['htmx-internal-data'].firstInitCompleted)"""
-    )
-
-
 async def _focused_on(page: Page, element_id: str) -> None:
     await page.wait_for_function(
         f"document.activeElement && document.activeElement.id === {element_id!r}"
@@ -125,7 +111,7 @@ async def test_check_now_by_keyboard_unwinds_through_health_and_one_toast(
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
     await page.locator(f"{HEADER} button", has_text="Pause").wait_for()
-    await _bound(page)
+    await htmx_bound(page, HEADER)
     await _record_flashes(page)
     navigations: list[str] = []
     page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)

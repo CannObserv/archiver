@@ -6,6 +6,11 @@ Confirm in that window submitted the form natively - a second, plain POST, then
 a 303 that reloaded the page and dropped focus to ``<body>``. The fix moves focus
 to Confirm at ``htmx:afterSettle``. This drives the keys with no pause at all,
 the case that showed it, and requires every POST to be htmx's and no reload.
+
+Save is the exception (#606): Cancel's swap focuses the heading at once, before
+htmx binds the Save form it brings, and a test that keys Save in that window
+submits it natively. No operator types that fast, so the test waits for the
+binding there; Confirm, the case under test, gets no such wait.
 """
 
 from collections.abc import AsyncIterator
@@ -16,7 +21,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.core.models import InfoSource
-from tests.browser.conftest import OpenPage
+from tests.browser.conftest import OpenPage, htmx_bound
 
 _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}]
 
@@ -54,6 +59,7 @@ async def test_the_flip_works_by_keyboard_with_htmx_handling_every_post(
     page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)
 
     # Save a change: the warning comes back, focus on Confirm.
+    await htmx_bound(page, "#render-card")
     await page.locator("#render-mode").focus()
     await page.keyboard.press("ArrowDown")
     await page.keyboard.press("Tab")
@@ -67,6 +73,7 @@ async def test_the_flip_works_by_keyboard_with_htmx_handling_every_post(
     assert await page.locator("#render-card [role=alert]").count() == 0
 
     # Warn again, then Confirm the instant it has focus.
+    await htmx_bound(page, "#render-card")
     await page.locator("#render-mode").focus()
     await page.keyboard.press("ArrowDown")
     await page.keyboard.press("Tab")
