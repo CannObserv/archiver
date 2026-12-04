@@ -144,10 +144,12 @@
             still pending (no swap, nothing re-announced); the answer that isn't
             replaces the section, carrying this poll again only if it should. Its
             own element, not the root's hx-trigger: a watcherUpdated read must
-            never be answered 204. Stops when the drift line turns alert. -#}
+            never be answered 204. Stops when the drift line turns alert. A tick
+            waits while an editor below is open (Alpine's x-show="editing" with
+            no display:none): the swap would discard its unsaved choice (CR 2). -#}
         {% if watch.toggle_polls %}<span id="watch-toggle-poll" hidden
               hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?pending={{ watch.pending_toggle }}"
-              hx-trigger="every {{ toggle_poll_seconds }}s"
+              hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
               hx-target="#watcher-section"
               hx-swap="outerHTML"></span>{% endif %}
         {% endif %}

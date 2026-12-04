@@ -133,3 +133,36 @@ async def test_check_nows_block_reason_sits_beside_it(open_page: OpenPage, item_
     assert r["x"] + r["width"] <= b["x"], "the reason should sit left of the button"
     middle = r["y"] + r["height"] / 2
     assert b["y"] <= middle <= b["y"] + b["height"], "the reason should share the button's line"
+
+
+async def test_an_open_editor_holds_the_poll_until_it_closes(
+    open_page: OpenPage, test_engine, item_id: str
+) -> None:
+    """CR 2: the landing swaps the whole section, editors included. A tick waits
+    while either editor is open, so an unsaved choice isn't discarded under the
+    operator; Cancel lets the next tick land it."""
+    page = await open_page(f"/dashboard/info-items/{item_id}")
+    await page.locator(f"{PANEL} .badge--muted", has_text="Resume pending").wait_for()
+    await page.get_by_role("button", name="Edit cadence").click()
+    select = page.locator(f"{PANEL} select[name='interval']")
+    await select.wait_for()
+    await select.select_option("1h")
+
+    async with test_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE information.watch_status SET applied_active = true, health = 'ok'"
+                " WHERE info_item_id = :id"
+            ),
+            {"id": item_id},
+        )
+
+    await page.wait_for_timeout(OUTCOME_MS)
+    assert await select.is_visible(), "the poll swapped the open editor away"
+    assert await select.input_value() == "1h"
+
+    await select.locator("xpath=ancestor::form").get_by_role("button", name="Cancel").click()
+    await page.wait_for_function(
+        f"!document.querySelector('{PANEL}').innerText.includes('Resume pending')",
+        timeout=OUTCOME_MS,
+    )
