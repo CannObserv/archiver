@@ -2034,13 +2034,36 @@ async def watcher_section(
     open, the answer is a 204 - no swap, nothing re-announced. Anything else
     (applied, the other direction, the window closed) answers the section,
     which carries the poll again only if it should.
+
+    Only this answer toasts the landing, once (docs/HTMX.md: a polled outcome
+    toasts from the poll's response alone): the swap replaces the section's
+    live region, which a screen reader may not announce. Landed means Watcher's
+    applied state is the one the page waited on - a resume undone by a second
+    pause clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
+    the swap is the refresh.
     """
     item = await _resolve_item(item_id, session)
     context = await _watch_template_context(session, item)
     watch = context["watch"]
     if pending is not None and pending == watch["pending_toggle"] and watch["toggle_polls"]:
         return Response(status_code=204)
-    return _templates.TemplateResponse(request, "info_items/_watcher_section.html", context)
+    response = _templates.TemplateResponse(request, "info_items/_watcher_section.html", context)
+    landed = _TOGGLE_LANDED.get(pending or "")
+    if landed is not None and watch["pending_toggle"] is None:
+        applied_active, body = landed
+        if watch["applied_active"] is applied_active:
+            response.headers["HX-Trigger"] = json.dumps(
+                {"showFlash": {"level": "success", "body": body}}
+            )
+    return response
+
+
+#: The toggle poll's landing toast, by the direction it waited on (archiver#604):
+#: the applied state that means it landed, and what the toast says.
+_TOGGLE_LANDED: dict[str, tuple[bool, str]] = {
+    "resume": (True, "Watcher resumed this item."),
+    "pause": (False, "Watcher paused this item."),
+}
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,8 @@ What the HTML tests can't see:
   grey text. Only computed styles show it, in both themes.
 - **Resume pending clearing by itself** (#604). The poll's 204s and its one
   swap are pinned by ``tests/dashboard/test_watcher_section.py``; here, Watcher's
-  applied state is seeded and the badge must go without a reload.
+  applied state is seeded and the badge must go without a reload, with one
+  toast, as the swapped-in live region may not be announced.
 """
 
 from collections.abc import AsyncIterator
@@ -26,6 +27,8 @@ _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}, "finge
 PANEL = "#watcher-section"
 #: Three ticks: one to land, two of slack on a loaded runner.
 OUTCOME_MS = (TOGGLE_POLL_SECONDS * 3) * 1000
+#: After the swap: a toast it fired, and any second one, has time to arrive.
+SETTLE_MS = 1_500
 
 
 @pytest.fixture
@@ -84,6 +87,12 @@ async def test_resume_pending_clears_without_a_reload(
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
     await page.locator(f"{PANEL} .badge--muted", has_text="Resume pending").wait_for()
+    await page.evaluate(
+        """() => {
+            window.__flashes = [];
+            document.addEventListener("showFlash", (e) => window.__flashes.push(e.detail.body));
+        }"""
+    )
     navigations: list[str] = []
     page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)
 
@@ -105,6 +114,10 @@ async def test_resume_pending_clears_without_a_reload(
     assert await page.locator(f"{PANEL} .watch-panel__header button", has_text="Pause").count() == 1
     assert await page.locator("#watch-toggle-poll").count() == 0, "the poll outlived the pending"
     assert navigations == [], "the badge cleared by reloading the page"
+    # The landing is announced once, by the poll's own answer (HTMX.md).
+    await page.wait_for_timeout(SETTLE_MS)
+    flashes = await page.evaluate("window.__flashes")
+    assert flashes == ["Watcher resumed this item."]
 
 
 async def test_check_nows_block_reason_sits_beside_it(open_page: OpenPage, item_id: str) -> None:
