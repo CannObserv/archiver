@@ -1245,15 +1245,6 @@ a.badge:hover { text-decoration: underline; }
   gap: var(--space-2);
   margin-bottom: var(--space-2);
 }
-/* Check now and, while it is blocked, its reason to its left (archiver#603). */
-.watch-check {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
-.watch-check form { margin: 0; }
 /* Watch lifecycle (archiver#361): "Archived · Restore", or Archive, on one line. */
 .watch-lifecycle {
   display: inline-flex;
