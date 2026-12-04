@@ -181,9 +181,11 @@ def _seed_bullets(lines: tuple[str, ...], notes: tuple[tuple[str, str], ...]) ->
 DEFAULT_BODY_TEMPLATES: dict[str, str] = {
     "change_detected": _seed_bullets(CHANGE_DETECTED_HEADER_LINES, CHANGE_DETECTED_NOTE_LINES),
     # A reminder (#369) says so after a blank line, so an HTML channel renders it
-    # as its own paragraph.
+    # as its own paragraph. ``status_code`` is defined only when the origin
+    # answered; otherwise the reason is what went wrong (archiver#608).
     "watch_error": (
-        "{{ item_url }} returned HTTP {{ status_code | default('unknown') }}"
+        "{{ item_url }} {% if status_code is defined %}returned HTTP {{ status_code }}"
+        "{% else %}failed: {{ reason }}{% endif %}"
         "{% if renotify is defined and renotify %}\n\nStill failing"
         "{% if previously_notified_at %}"
         " — previously notified {{ previously_notified_at }}{% endif %}."
