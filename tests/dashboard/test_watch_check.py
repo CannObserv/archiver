@@ -244,7 +244,6 @@ async def test_an_archived_item_keeps_check_now_beside_restore(
     assert 'id="watch-check"' in header
     # archiver#603: beside Restore, but disabled - Watcher refuses an archived item.
     assert _check_button(header).endswith(" disabled")
-    assert "Archived: restore the item to check it." in header
 
 
 @pytest.mark.asyncio
@@ -274,7 +273,6 @@ async def test_a_suspended_host_keeps_check_now_beside_its_note(
     assert "is suspended" in header
     assert 'id="watch-check"' in header
     assert _check_button(header).endswith(" disabled")
-    assert "Host suspended" in header
 
 
 @pytest.mark.asyncio
@@ -561,21 +559,21 @@ async def test_not_offered_outside_the_announced_set(client, session, check_on):
         (True, False, "Resume pending: Watcher hasn't applied it yet."),
     ],
 )
-async def test_check_now_is_disabled_and_says_why_while_paused(
+async def test_check_now_is_disabled_without_a_stated_reason_while_paused(
     client, session, bind_source, check_on, watch_active, applied_active, reason
 ):
+    """The paused state beside it says why; the operator found the line redundant.
+    The reason survives as the POST's refusal toast, for a stale tab."""
     item = await _watched(session, bind_source, applied_active=applied_active)
     item.watch_active = watch_active
     await session.flush()
 
-    header = _header((await _section(client, item)).text)
+    header = _header((await _section(client, item)).text).replace("&#39;", "'")
 
     button = _check_button(header)
     assert button.endswith(" disabled")
-    assert 'aria-describedby="watch-check-blocked"' in button
-    assert f'<span id="watch-check-blocked" class="text-sm text-muted">{reason}</span>' in (
-        header.replace("&#39;", "'")
-    )
+    assert "aria-describedby" not in button
+    assert reason not in header
 
 
 @pytest.mark.asyncio

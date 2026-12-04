@@ -117,7 +117,11 @@
           hx-swap="none"
           hx-on::after-request="var h=document.getElementById('watcher-heading'); if (h) { h.focus(); }">
       <input type="hidden" name="active" value="{{ 'false' if watch.applied_active else 'true' }}">
-      <button type="submit" class="btn btn--secondary btn--sm">{{ 'Pause' if watch.applied_active else 'Resume' }}</button>
+      {#- While a toggle is in flight (the poll's window, #604) the button says so
+          and waits; past it the drift line alerts and the button is offered again,
+          to retry or undo. -#}
+      {%- set in_flight = watch.pending_toggle and watch.toggle_polls %}
+      <button type="submit" class="btn btn--secondary btn--sm"{% if in_flight %} disabled{% endif %}>{{ 'Pause' if watch.applied_active else 'Resume' }}{% if in_flight %} (pending){% endif %}</button>
     </form>
   {% endif %}
     {# archiver#485: check-now beside it, on #370's gates (nothing while off). #}

@@ -87,6 +87,8 @@ async def test_resume_pending_clears_without_a_reload(
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
     await page.locator(f"{PANEL} .badge--muted", has_text="Resume pending").wait_for()
+    toggle = page.locator(f"{PANEL} .watch-panel__header button", has_text="Resume (pending)")
+    assert await toggle.is_disabled()
     await page.evaluate(
         """() => {
             window.__flashes = [];
@@ -118,21 +120,6 @@ async def test_resume_pending_clears_without_a_reload(
     await page.wait_for_timeout(SETTLE_MS)
     flashes = await page.evaluate("window.__flashes")
     assert flashes == ["Watcher resumed this item."]
-
-
-async def test_check_nows_block_reason_sits_beside_it(open_page: OpenPage, item_id: str) -> None:
-    """#603: the reason reads as the disabled button's label, on its line, to its left."""
-    page = await open_page(f"/dashboard/info-items/{item_id}")
-    button = page.locator("#watch-check button")
-    await button.wait_for()
-    assert await button.is_disabled()
-
-    b = await button.bounding_box()
-    r = await page.locator("#watch-check-blocked").bounding_box()
-    assert b is not None and r is not None
-    assert r["x"] + r["width"] <= b["x"], "the reason should sit left of the button"
-    middle = r["y"] + r["height"] / 2
-    assert b["y"] <= middle <= b["y"] + b["height"], "the reason should share the button's line"
 
 
 async def test_an_open_editor_holds_the_poll_until_it_closes(

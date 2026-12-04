@@ -409,10 +409,27 @@ class TestNonChangeDefaultBodies:
         body = build_body(event, ITEM, ContentOptions(include_domain=True))
         assert body == "https://example.com returned HTTP 500"
 
-    def test_watch_error_without_a_status_says_unknown(self):
-        """``status_code`` is null when the origin never answered (a DNS failure)."""
-        body = build_body(make_event("watch_error", status_code=None), ITEM, ContentOptions())
-        assert body == "https://example.com returned HTTP unknown"
+    def test_watch_error_without_a_status_names_the_reason(self):
+        """archiver#608: no status means no HTTP answer to report, as with a 200 whose
+        extraction failed (prefiled.aspx, 2026-12-04) or a DNS failure. The reason
+        is what went wrong; "returned HTTP unknown" dropped it."""
+        event = make_event("watch_error", status_code=None, reason="processing_failed")
+        body = build_body(event, ITEM, ContentOptions())
+        assert body == "https://example.com failed: processing_failed"
+
+    def test_a_reminder_without_a_status_names_the_reason_too(self):
+        event = make_event("watch_error", status_code=None, reason="timeout")
+        body = build_body(
+            event,
+            ITEM,
+            ContentOptions(),
+            strict=True,
+            previously_notified_at=datetime(2026, 10, 8, 12, tzinfo=UTC),
+        )
+        assert body == (
+            "https://example.com failed: timeout\n\n"
+            "Still failing — previously notified 2026-10-08T12:00:00Z."
+        )
 
     def test_a_first_watch_error_carries_no_reminder(self):
         event = make_event("watch_error", status_code=500)

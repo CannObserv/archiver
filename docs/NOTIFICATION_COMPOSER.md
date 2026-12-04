@@ -82,7 +82,7 @@ rewrites a stored template.
 
   Then the diff, as a fenced block. The fence outruns any backtick run in the page's text, and
   the whole block is capped at 32 KiB (`MAX_RENDERED_DIFF_BYTES`).
-- **Error:** `<url> returned HTTP <status|unknown>`. On a reminder, it adds "Still failing —
+- **Error:** `<url> returned HTTP <status>`, or `<url> failed: <reason>` when no status came back (archiver#608). On a reminder, it adds "Still failing —
   previously notified …". The reminder timer passes `previously_notified_at` (#369); the
   composer keeps no reminder state.
 - **Recovered:** `<url> is responding normally again`.

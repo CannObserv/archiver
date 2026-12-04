@@ -239,8 +239,9 @@ def build_template_context(
     """Every variable a template sees, field by field (D1). ``TEMPLATE_VARIABLES`` lists them.
 
     Absent values are ``""``, never ``None``, which a lenient render would print.
-    One exception: a null ``status_code`` is left **undefined**, so Watcher's
-    ``status_code | default('unknown')`` still reads "unknown".
+    One exception: a null ``status_code`` is left **undefined**, so a custom
+    template's ``status_code is defined`` (the default's test, archiver#608) or
+    ``status_code | default('unknown')`` both still work.
 
     ``diff_snippet`` and ``diff_full`` are empty without a ``diff``, and read
     ``(diff unavailable: <reason>)`` when one was tried and could not be made.

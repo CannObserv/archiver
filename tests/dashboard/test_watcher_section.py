@@ -1164,3 +1164,59 @@ async def test_the_poll_answers_the_section_when_the_pending_direction_changed(
     assert r.status_code == 200
     assert "Resume pending" in r.text
     assert "HX-Trigger" not in r.headers
+
+
+# ---------------------------------------------------------------------------
+# Operator follow-up to #603/#604: the toggle says it is in flight, disabled
+# ---------------------------------------------------------------------------
+
+
+def _toggle_button(html: str) -> str:
+    """The Pause/Resume button, opening tag through its label."""
+    form = html.split("toggle-watch-active")[1]
+    return form.split("<button")[1].split("</button>")[0]
+
+
+@pytest.mark.asyncio
+async def test_a_pending_resume_reads_resume_pending_and_is_disabled(client, session, bind_source):
+    item = await _pending_resume(session, bind_source, "toggle-pending-resume")
+
+    button = _toggle_button((await _section(client, item)).text)
+
+    assert button.endswith(">Resume (pending)")
+    assert " disabled" in button
+
+
+@pytest.mark.asyncio
+async def test_a_pending_pause_reads_pause_pending_and_is_disabled(client, session, bind_source):
+    item = InfoItem(name="toggle-pending-pause", watch_active=False)
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug="toggle-pending-pause")
+    item.announced_at = datetime.now(UTC)
+    _seed_status(session, item, applied_active=True)
+    await session.flush()
+
+    button = _toggle_button((await _section(client, item)).text)
+
+    assert button.endswith(">Pause (pending)")
+    assert " disabled" in button
+
+
+@pytest.mark.asyncio
+async def test_a_settled_item_offers_its_toggle_enabled(client, session, bind_source):
+    r = await _watching_with(client, session, bind_source, "toggle-settled")
+    button = _toggle_button(r.text)
+    assert button.endswith(">Pause")
+    assert "disabled" not in button
+
+
+@pytest.mark.asyncio
+async def test_a_toggle_stuck_past_the_drift_alert_is_offered_again(client, session, bind_source):
+    """No longer in flight: the drift line alerts, and the operator may retry or undo."""
+    item = await _pending_resume(
+        session, bind_source, "toggle-stuck", announced_ago=timedelta(minutes=20)
+    )
+    button = _toggle_button((await _section(client, item)).text)
+    assert button.endswith(">Resume")
+    assert "disabled" not in button
