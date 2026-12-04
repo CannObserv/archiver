@@ -140,6 +140,16 @@
         {% endif %}
         {% if watch.pending_toggle %}
         <span class="badge badge--muted" style="font-size:0.7rem;margin-left:var(--space-1);">{{ 'Resume' if watch.pending_toggle == 'resume' else 'Pause' }} pending</span>
+        {#- archiver#604: re-read the section until Watcher applies it. A 204 while
+            still pending (no swap, nothing re-announced); the answer that isn't
+            replaces the section, carrying this poll again only if it should. Its
+            own element, not the root's hx-trigger: a watcherUpdated read must
+            never be answered 204. Stops when the drift line turns alert. -#}
+        {% if watch.toggle_polls %}<span id="watch-toggle-poll" hidden
+              hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?pending={{ watch.pending_toggle }}"
+              hx-trigger="every {{ toggle_poll_seconds }}s"
+              hx-target="#watcher-section"
+              hx-swap="outerHTML"></span>{% endif %}
         {% endif %}
         {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
       </span>

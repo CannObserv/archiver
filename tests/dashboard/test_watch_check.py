@@ -140,6 +140,11 @@ async def test_switch_off_poll_is_404(client, session, bind_source, check_off):
 # ---------------------------------------------------------------------------
 
 
+def _check_button(html: str) -> str:
+    """The Check now button's opening tag, up to (not including) its ``>``."""
+    return html.split('id="watch-check"')[1].split("<button")[1].split(">")[0]
+
+
 def _header(html: str) -> str:
     """The panel header's markup: from its start to the first status row."""
     start = html.index("watch-panel__header")
@@ -237,6 +242,9 @@ async def test_an_archived_item_keeps_check_now_beside_restore(
 
     assert "/restore" in header
     assert 'id="watch-check"' in header
+    # archiver#603: beside Restore, but disabled - Watcher refuses an archived item.
+    assert _check_button(header).endswith(" disabled")
+    assert "Archived: restore the item to check it." in header
 
 
 @pytest.mark.asyncio
@@ -265,6 +273,8 @@ async def test_a_suspended_host_keeps_check_now_beside_its_note(
 
     assert "is suspended" in header
     assert 'id="watch-check"' in header
+    assert _check_button(header).endswith(" disabled")
+    assert "Host suspended" in header
 
 
 @pytest.mark.asyncio
@@ -535,3 +545,78 @@ async def test_not_offered_outside_the_announced_set(client, session, check_on):
 
     assert "Not watching" in r.text
     assert 'id="watch-check"' not in r.text
+
+
+# ---------------------------------------------------------------------------
+# archiver#603 - not offered where Watcher can only refuse it
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("watch_active", "applied_active", "reason"),
+    [
+        (False, False, "Paused: resume watching to check it."),
+        (False, True, "Paused: resume watching to check it."),
+        (True, False, "Resume pending: Watcher hasn't applied it yet."),
+    ],
+)
+async def test_check_now_is_disabled_and_says_why_while_paused(
+    client, session, bind_source, check_on, watch_active, applied_active, reason
+):
+    item = await _watched(session, bind_source, applied_active=applied_active)
+    item.watch_active = watch_active
+    await session.flush()
+
+    header = _header((await _section(client, item)).text)
+
+    button = _check_button(header)
+    assert button.endswith(" disabled")
+    assert 'aria-describedby="watch-check-blocked"' in button
+    assert f'<span id="watch-check-blocked" class="text-sm text-muted">{reason}</span>' in (
+        header.replace("&#39;", "'")
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_running_item_offers_check_now_enabled(client, session, bind_source, check_on):
+    item = await _watched(session, bind_source)
+
+    header = _header((await _section(client, item)).text)
+
+    assert "disabled" not in _check_button(header)
+    assert "watch-check-blocked" not in header
+
+
+@pytest.mark.asyncio
+async def test_post_while_paused_sends_nothing_and_says_why(client, session, bind_source, check_on):
+    """A stale tab or a script: the server refuses too, before any command exists."""
+    item = await _watched(session, bind_source, applied_active=False)
+    item.watch_active = False
+    await session.flush()
+
+    r = await _check_now(client, item)
+
+    assert r.status_code == 200
+    assert await _count(session, WatchCheckCommand.command_id) == 0
+    assert await _count(session, ChangesOutboxRow.id) == 0
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "warning"
+    assert flash["body"] == "Paused: resume watching to check it."
+    assert "watcherUpdated" in json.loads(r.headers["HX-Trigger"])
+
+
+@pytest.mark.asyncio
+async def test_the_controls_own_poll_renders_it_disabled_while_paused(
+    client, session, bind_source, check_on
+):
+    """The poll re-renders the control alone: it must not re-enable a blocked button."""
+    item = await _watched(session, bind_source, applied_active=False)
+    item.watch_active = False
+    session.add(_command(item, rejected_reason="paused", rejected_at=datetime.now(UTC)))
+    await session.flush()
+
+    r = await _block(client, item)
+
+    assert r.status_code == 200, "an unparameterised read always answers the control"
+    assert _check_button(r.text).endswith(" disabled")

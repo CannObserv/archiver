@@ -4,7 +4,7 @@
   switch, in the `watching` and `no_status` branches. Also the response of its
   own poll, GET /dashboard/info-items/{id}/watch-check.
 
-  Requires `item_id`, `check_enabled` and `check`, from `_check_context` (the
+  Requires `item_id`, `check_enabled`, `check` and `check_blocked`, from `_check_context` (the
   section's builder spreads it too): a site that omits `check` renders a control
   that never polls. `check` is None for an item never checked, else
   `src/dashboard/watch_check_view.py`'s fields for the latest command's rung:
@@ -14,7 +14,10 @@
   The button follows the Watcher-POST contract (docs/INFO_ITEM_ACTIONS.md):
   hx-swap="none", an empty body, `watcherUpdated` re-renders the section, the
   request and a refusal ride `showFlash`, and focus moves to #watcher-heading.
-  Disabled while pending - one open command per item (D4).
+  Disabled while pending - one open command per item (D4) - and while
+  `check_blocked` (archiver#603): Watcher refuses a paused item, so the control
+  says why instead of sending a check that can only be rejected. The POST
+  refuses with the same reason, for a stale tab.
 
   The poll (docs/HTMX.md § Blocks that share a section): while `check.polls` -
   pending, or no answer within two hours (D5) - the control re-reads itself,
@@ -24,15 +27,17 @@
   a poll never beats a click (archiver#220).
 #}
 {% if check_enabled %}
-<div id="watch-check"
+<div id="watch-check" class="watch-check"
      {% if check and check.polls %}hx-get="/dashboard/info-items/{{ item_id }}/watch-check?command={{ check.command_id }}&amp;shown={{ check.kind }}"
      hx-trigger="every {{ check.poll_seconds }}s" hx-swap="outerHTML"
      hx-sync="this:abort" hx-disinherit="hx-sync"{% endif %}>
+  {#- The reason reads as the disabled button's label, to its left (#603). -#}
+  {% if check_blocked %}<span id="watch-check-blocked" class="text-sm text-muted">{{ check_blocked }}</span>{% endif %}
   <form hx-post="/dashboard/info-items/{{ item_id }}/check-now"
         hx-swap="none"
         hx-sync="closest #watch-check:drop"
         hx-on::after-request="var h=document.getElementById('watcher-heading'); if (h) { h.focus(); }">
-    <button type="submit" class="btn btn--secondary btn--sm"{% if check and check.open %} disabled{% endif %}>Check now</button>
+    <button type="submit" class="btn btn--secondary btn--sm"{% if check_blocked %} aria-describedby="watch-check-blocked"{% endif %}{% if (check and check.open) or check_blocked %} disabled{% endif %}>Check now</button>
   </form>
 </div>
 {% endif %}

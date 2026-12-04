@@ -142,7 +142,11 @@ from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
 from src.dashboard.watch_check_view import REQUESTED_FLASH, check_view, poll_answer
-from src.dashboard.watch_panel import build_watch_context
+from src.dashboard.watch_panel import (
+    TOGGLE_POLL_SECONDS,
+    WatchPanelContext,
+    build_watch_context,
+)
 
 router = APIRouter(prefix="/dashboard/info-items")
 
@@ -1928,6 +1932,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         "state": watch["state"],
         "watch": watch,
         "has_active_source": has_active_source,
+        "toggle_poll_seconds": TOGGLE_POLL_SECONDS,
         # Cadence is Archiver's own policy (archiver#158), gated only on
         # announceability. It renders wherever the panel shows an announced item
         # — ``watching`` and ``no_status`` — because those are the states in
@@ -1944,16 +1949,20 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         # The Temporal profile row (archiver#365), on the cadence editor's gate.
         "profile": profile_view(profile),
         # The check-now control (archiver#370, #485), on the same gate plus the F4
-        # switch, and the Health cell's pending badge.
-        **await _check_context(session, item, now=now),
+        # switch, and the Health cell's pending badge; blocked while paused (#603).
+        **await _check_context(session, item, now=now, watch=watch),
     }
 
 
-async def _check_context(session: AsyncSession, item: InfoItem, *, now: datetime) -> dict:
-    """``check_enabled`` and ``check``: read only while F4's switch is on.
+async def _check_context(
+    session: AsyncSession, item: InfoItem, *, now: datetime, watch: WatchPanelContext
+) -> dict:
+    """``check_enabled``, ``check`` and ``check_blocked``: read only while F4's switch is on.
 
     Every render site of the section and of the control's poll reads these from
-    here: a site without ``check`` would render a control that never polls.
+    here: a site without ``check`` would render a control that never polls, and
+    one without ``check_blocked`` would re-enable a check Watcher can only
+    refuse (archiver#603).
     """
     enabled = check_enabled()
     check = None
@@ -1961,7 +1970,12 @@ async def _check_context(session: AsyncSession, item: InfoItem, *, now: datetime
         timeout = check_timeout()
         state = await current_state(session, item.info_item_id, now=now, timeout=timeout)
         check = check_view(state, now=now, timeout=timeout)
-    return {"item_id": str(item.info_item_id), "check_enabled": enabled, "check": check}
+    return {
+        "item_id": str(item.info_item_id),
+        "check_enabled": enabled,
+        "check": check,
+        "check_blocked": watch["check_blocked"],
+    }
 
 
 async def _render_watcher_section(
@@ -2009,12 +2023,24 @@ def _watcher_response(flash: tuple[str, str] | None = None) -> Response:
 async def watcher_section(
     item_id: str,
     request: Request,
+    pending: str | None = Query(default=None),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
-) -> HTMLResponse:
-    """HTMX partial: detailed Watcher panel for Section 3 of the detail page."""
+) -> Response:
+    """HTMX partial: detailed Watcher panel for Section 3 of the detail page.
+
+    ``pending`` is the toggle poll's (archiver#604): the pending direction the
+    page shows. While Watcher still hasn't applied it, and the poll's window is
+    open, the answer is a 204 - no swap, nothing re-announced. Anything else
+    (applied, the other direction, the window closed) answers the section,
+    which carries the poll again only if it should.
+    """
     item = await _resolve_item(item_id, session)
-    return await _render_watcher_section(request, session=session, item=item)
+    context = await _watch_template_context(session, item)
+    watch = context["watch"]
+    if pending is not None and pending == watch["pending_toggle"] and watch["toggle_polls"]:
+        return Response(status_code=204)
+    return _templates.TemplateResponse(request, "info_items/_watcher_section.html", context)
 
 
 # ---------------------------------------------------------------------------
@@ -2111,7 +2137,7 @@ async def watch_check_block(
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
-    context = await _check_context(session, item, now=datetime.now(UTC))
+    context = await _watch_template_context(session, item)
     answer = poll_answer(context["check"], command=command, shown=shown)
     if not answer.changed:
         return Response(status_code=204)
@@ -2136,9 +2162,16 @@ async def check_now(
     click while the item's latest command is pending writes nothing (D4). Not
     gated on announceability: Watcher's pre-flight is the authority on what it
     will run, and its ``check_rejected`` reason is the toast the poll fires.
+    The one exception is a pause (archiver#603), a refusal known before asking:
+    ``check_blocked`` writes nothing and toasts its reason.
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
+    # archiver#603: the control is disabled where Watcher can only refuse; a
+    # stale tab or a script gets the same reason, and no command is written.
+    blocked = (await _watch_template_context(session, item))["check_blocked"]
+    if blocked is not None:
+        return _watcher_response(("warning", blocked))
     try:
         await request_check(session, item.info_item_id, requested_by=user.id)
         await session.commit()
