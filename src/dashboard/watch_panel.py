@@ -42,6 +42,14 @@ wire: it moves every cycle and would have made the stream activity-rate-scaled.
 **Drift.** ``info_items.announcement_generation`` against
 ``applied_generation``, aged from ``info_items.announced_at``; past
 ``DRIFT_ALERT_THRESHOLD`` it is an alert, not a curiosity.
+
+**A pending toggle polls** (archiver#604): ``toggle_polls`` while
+``pending_toggle`` is set and the announcement is younger than
+``DRIFT_ALERT_THRESHOLD``. Past it the drift line is an alert, which says the
+path is stuck better than a timer re-asking would.
+
+**Check now is blocked** (archiver#603) wherever Watcher can only refuse it as
+``paused``: ``check_blocked`` names why, else None (``check_block_reason``).
 """
 
 from __future__ import annotations
@@ -67,6 +75,11 @@ if TYPE_CHECKING:
 # to an alert. Delta propagation is seconds and the snapshot repair is hourly,
 # so 15 minutes of lag means the announcement path is genuinely stuck, not slow.
 DRIFT_ALERT_THRESHOLD = timedelta(minutes=15)
+
+# The toggle poll's tick (archiver#604). Watcher applies an announcement in
+# seconds (2026-12-04: a resume applied and fetched within ~45 s), so 5 s shows
+# it promptly, and the window (DRIFT_ALERT_THRESHOLD) caps a tab at 180 reads.
+TOGGLE_POLL_SECONDS = 5
 
 # One fetch cycle stamps ``last_full_fetch_at`` when the bytes arrive and
 # ``last_observed_at`` after extraction, so a plain 200 leaves the full fetch a
@@ -174,6 +187,8 @@ class WatchPanelContext(TypedDict):
     archived: bool
     suspended_by: str | None
     pending_toggle: str | None
+    toggle_polls: bool
+    check_blocked: str | None
     cadence: str
     cadence_tier: str | None
     own_cadence: str
@@ -218,6 +233,41 @@ def _drift(item: InfoItem, status: WatchStatus, *, now: datetime) -> DriftContex
         and age_seconds > DRIFT_ALERT_THRESHOLD.total_seconds(),
         age=_format_span(age_seconds) if age_seconds is not None else None,
     )
+
+
+def _toggle_polls(item: InfoItem, pending_toggle: str | None, *, now: datetime) -> bool:
+    """Poll for Watcher catching up, until the drift line would turn alert (#604)."""
+    if pending_toggle is None or item.announced_at is None:
+        return False
+    return now - item.announced_at <= DRIFT_ALERT_THRESHOLD
+
+
+def check_block_reason(
+    *,
+    archived: bool,
+    suspended_by: str | None,
+    desired_active: bool | None,
+    applied_active: bool | None,
+) -> str | None:
+    """Why Check now can't succeed, or None when it can (archiver#603).
+
+    Watcher refuses a check on an item it holds paused. Announced paused
+    (archived, a suspended host, or the item's own pause) blocks, a pause
+    still in flight included. Applied paused blocks too, while a resume is
+    in flight. ``None`` either side is no opinion: an item Watcher has never
+    reported on stays checkable, as a check is how a first report is had.
+    """
+    if archived:
+        return "Archived: restore the item to check it."
+    if suspended_by is not None:
+        return "Host suspended: resume the host to check it."
+    if desired_active is False:
+        return "Paused: resume watching to check it."
+    if applied_active is False:
+        if desired_active is True:
+            return "Resume pending: Watcher hasn't applied it yet."
+        return "Paused: resume watching to check it."
+    return None
 
 
 def _full_fetch_behind(status: WatchStatus, *, now: datetime) -> str | None:
@@ -324,6 +374,13 @@ def build_watch_context(
             archived=archived,
             suspended_by=suspended_by,
             pending_toggle=None,
+            toggle_polls=False,
+            check_blocked=check_block_reason(
+                archived=archived,
+                suspended_by=suspended_by,
+                desired_active=desired_active,
+                applied_active=None,
+            ),
             cadence=cadence,
             cadence_tier=resolved.tier,
             own_cadence=own_cadence,
@@ -377,6 +434,13 @@ def build_watch_context(
         archived=archived,
         suspended_by=suspended_by,
         pending_toggle=pending_toggle,
+        toggle_polls=_toggle_polls(item, pending_toggle, now=now),
+        check_blocked=check_block_reason(
+            archived=archived,
+            suspended_by=suspended_by,
+            desired_active=desired_active,
+            applied_active=status.applied_active,
+        ),
         cadence=cadence,
         cadence_tier=resolved.tier,
         own_cadence=own_cadence,

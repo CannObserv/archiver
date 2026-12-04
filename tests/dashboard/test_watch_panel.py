@@ -353,6 +353,90 @@ class TestPendingToggle:
         assert no_opinion["pending_toggle"] is None
 
 
+def _ctx(*, item=None, status=None, host=None, is_announceable=True):
+    return build_watch_context(
+        host=host,
+        profile=None,
+        is_announceable=is_announceable,
+        item=item if item is not None else make_item(),
+        status=status,
+        last_changed_at=None,
+        now=NOW,
+    )
+
+
+class TestCheckBlocked:
+    """archiver#603: Check now is blocked, with a reason, when Watcher can only refuse it."""
+
+    def test_a_running_item_is_not_blocked(self):
+        assert _ctx(status=make_status())["check_blocked"] is None
+
+    def test_an_item_watcher_has_never_reported_is_not_blocked(self):
+        """no_status: a check is how a first report is had (#485)."""
+        assert _ctx(status=None)["check_blocked"] is None
+
+    @pytest.mark.parametrize(
+        ("watch_active", "applied_active", "want"),
+        [
+            # Paused and applied: Watcher refuses `paused`.
+            (False, False, "Paused"),
+            # Pause announced, not yet applied: the operator just paused.
+            (False, True, "Paused"),
+            # Resume announced, not yet applied: Watcher still refuses.
+            (True, False, "Resume pending"),
+            # No opinion here, but Watcher reports paused: it still refuses.
+            (None, False, "Paused"),
+        ],
+    )
+    def test_a_paused_or_pending_item_is_blocked(self, watch_active, applied_active, want):
+        ctx = _ctx(
+            item=make_item(watch_active=watch_active),
+            status=make_status(applied_active=applied_active),
+        )
+        assert ctx["check_blocked"] is not None
+        assert ctx["check_blocked"].startswith(want)
+
+    def test_a_registered_paused_item_is_blocked_before_any_report(self):
+        """Registered with "Watch active immediately" off: no status yet, announced paused."""
+        ctx = _ctx(item=make_item(watch_active=False), status=None)
+        assert ctx["check_blocked"].startswith("Paused")
+
+    def test_an_archived_item_says_restore(self):
+        ctx = _ctx(item=make_item(archived_at=NOW), status=make_status(applied_active=False))
+        assert ctx["check_blocked"].startswith("Archived")
+
+    def test_a_suspended_host_says_so(self):
+        host = Domain(name="blocked.example.test", is_active=False)
+        ctx = _ctx(host=host, status=make_status(applied_active=False))
+        assert ctx["check_blocked"].startswith("Host suspended")
+
+
+class TestTogglePoll:
+    """archiver#604: a pending toggle polls until applied, or until drift alerts."""
+
+    def test_a_pending_resume_polls(self):
+        ctx = _ctx(item=make_item(watch_active=True), status=make_status(applied_active=False))
+        assert ctx["toggle_polls"] is True
+
+    def test_nothing_pending_does_not_poll(self):
+        assert _ctx(status=make_status())["toggle_polls"] is False
+
+    def test_a_pending_toggle_past_the_drift_alert_stops_polling(self):
+        """The drift line turns alert at 15 min: the panel then says it is stuck."""
+        item = make_item(watch_active=True, announced_at=NOW - timedelta(minutes=16))
+        ctx = _ctx(item=item, status=make_status(applied_active=False))
+        assert ctx["pending_toggle"] == "resume"
+        assert ctx["toggle_polls"] is False
+
+    def test_a_pending_toggle_just_inside_the_window_polls(self):
+        item = make_item(watch_active=False, announced_at=NOW - timedelta(minutes=14))
+        assert _ctx(item=item, status=make_status(applied_active=True))["toggle_polls"] is True
+
+    def test_never_announced_does_not_poll(self):
+        item = make_item(watch_active=True, announced_at=None)
+        assert _ctx(item=item, status=make_status(applied_active=False))["toggle_polls"] is False
+
+
 class TestDrift:
     def test_in_sync(self):
         ctx = build_watch_context(

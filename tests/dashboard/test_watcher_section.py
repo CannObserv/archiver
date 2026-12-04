@@ -27,6 +27,7 @@ from src.core.models import (
     WatchStatus,
 )
 from src.dashboard.routes import info_items as info_items_routes
+from tests.dashboard.conftest import read_flash
 
 _HEADERS = {"X-ExeDev-UserID": "ext-section", "X-ExeDev-Email": "section@example.com"}
 _STATUS_TS = datetime(2026, 6, 11, 11, 0, tzinfo=UTC)
@@ -1007,3 +1008,159 @@ async def test_full_fetch_from_the_same_cycle_adds_nothing(client, session, bind
 async def test_full_fetch_null_adds_nothing(client, session, bind_source):
     r = await _watching_with(client, session, bind_source, "fetch-null")
     assert "304s since" not in _observed_cell(r.text)
+
+
+# ---------------------------------------------------------------------------
+# archiver#603 - `unknown` is "not checked yet", not a failure
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_unknown_health_reads_not_checked_yet_without_a_reason(client, session, bind_source):
+    """co-core's `unknown` is the pre-first-check state (#328) and forbids a reason,
+    so "reason not reported" could never be resolved, and red claims a failure."""
+    r = await _watching_with(
+        client, session, bind_source, "health-unknown", health="unknown", applied_active=False
+    )
+    cell = _health_cell(r.text)
+    assert "NOT CHECKED YET" in cell
+    assert "UNKNOWN" not in cell
+    assert "badge--danger" not in cell
+    assert "not reported" not in cell
+    assert "Paused" in cell
+
+
+# ---------------------------------------------------------------------------
+# archiver#604 - a pending toggle polls until Watcher applies it
+# ---------------------------------------------------------------------------
+
+
+async def _pending_resume(session, bind_source, slug: str, *, announced_ago=timedelta(seconds=30)):
+    """Resume announced ``announced_ago``; Watcher still reports the item paused."""
+    item = InfoItem(name=slug, watch_active=True)
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=slug)
+    item.announced_at = datetime.now(UTC) - announced_ago
+    _seed_status(session, item, applied_active=False)
+    await session.flush()
+    return item
+
+
+async def _toggle_poll(client, item: InfoItem, pending: str):
+    return await client.get(
+        f"/dashboard/info-items/{item.info_item_id}/watcher-section?pending={pending}",
+        headers=_HEADERS,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_pending_resume_renders_a_poll_aimed_at_the_section(client, session, bind_source):
+    item = await _pending_resume(session, bind_source, "poll-rendered")
+
+    r = await _section(client, item)
+
+    assert "Resume pending" in r.text
+    poll = r.text.split('id="watch-toggle-poll"')[1].split(">")[0]
+    url = f"/dashboard/info-items/{item.info_item_id}/watcher-section?pending=resume"
+    assert f'hx-get="{url}"' in poll
+    assert 'hx-trigger="every ' in poll
+    assert 'hx-target="#watcher-section"' in poll
+    assert 'hx-swap="outerHTML"' in poll
+
+
+@pytest.mark.asyncio
+async def test_no_poll_without_a_pending_toggle(client, session, bind_source):
+    r = await _watching_with(client, session, bind_source, "poll-none")
+    assert "watch-toggle-poll" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_poll_once_the_drift_alert_has_taken_over(client, session, bind_source):
+    item = await _pending_resume(
+        session, bind_source, "poll-stale", announced_ago=timedelta(minutes=20)
+    )
+    r = await _section(client, item)
+    assert "Resume pending" in r.text
+    assert "watch-toggle-poll" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_the_poll_is_a_204_while_the_toggle_is_still_pending(client, session, bind_source):
+    """No swap and no re-announcement of an unchanged panel (the #485 rung rule)."""
+    item = await _pending_resume(session, bind_source, "poll-still")
+
+    r = await _toggle_poll(client, item, "resume")
+
+    assert r.status_code == 204
+    assert r.text == ""
+
+
+@pytest.mark.asyncio
+async def test_the_poll_answers_the_section_once_watcher_applies(client, session, bind_source):
+    item = await _pending_resume(session, bind_source, "poll-landed")
+    status = await session.get(WatchStatus, item.info_item_id)
+    status.applied_active = True
+    await session.flush()
+
+    r = await _toggle_poll(client, item, "resume")
+
+    assert r.status_code == 200
+    assert 'id="watcher-section"' in r.text
+    assert "Resume pending" not in r.text
+    assert "watch-toggle-poll" not in r.text
+    # HTMX.md: a polled outcome toasts once, from the poll's response alone - the
+    # swap replaces the section's live region, which isn't reliably announced.
+    # The swap is the refresh: no watcherUpdated, or the section reads twice.
+    assert read_flash(r) == {
+        "showFlash": {"level": "success", "body": "Watcher resumed this item."}
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_poll_toasts_a_landed_pause(client, session, bind_source):
+    item = InfoItem(name="poll-paused", watch_active=False)
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug="poll-paused")
+    item.announced_at = datetime.now(UTC)
+    _seed_status(session, item, applied_active=False)
+    await session.flush()
+
+    r = await _toggle_poll(client, item, "pause")
+
+    assert read_flash(r)["showFlash"]["body"] == "Watcher paused this item."
+
+
+@pytest.mark.asyncio
+async def test_a_plain_section_read_never_toasts(client, session, bind_source):
+    """Only the poll saw the transition; a reload or a watcherUpdated read merely shows it."""
+    r = await _watching_with(client, session, bind_source, "poll-plain-read")
+    assert "HX-Trigger" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_a_resume_cleared_by_a_second_pause_does_not_toast(client, session, bind_source):
+    """Another tab paused again before Watcher resumed: nothing landed, so no toast."""
+    item = await _pending_resume(session, bind_source, "poll-undone")
+    item.watch_active = False
+    await session.flush()
+
+    r = await _toggle_poll(client, item, "resume")
+
+    assert r.status_code == 200
+    assert "HX-Trigger" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_the_poll_answers_the_section_when_the_pending_direction_changed(
+    client, session, bind_source
+):
+    """Another tab paused again: the page shows a stale direction, so it re-renders."""
+    item = await _pending_resume(session, bind_source, "poll-flipped")
+
+    r = await _toggle_poll(client, item, "pause")
+
+    assert r.status_code == 200
+    assert "Resume pending" in r.text
+    assert "HX-Trigger" not in r.headers
