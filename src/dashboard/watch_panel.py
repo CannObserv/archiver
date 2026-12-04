@@ -260,7 +260,7 @@ def check_block_reason(
     if archived:
         return "Archived: restore the item to check it."
     if suspended_by is not None:
-        return "Host suspended: nothing on it is checked until it is resumed."
+        return "Host suspended: resume the host to check it."
     if desired_active is False:
         return "Paused: resume watching to check it."
     if applied_active is False:
