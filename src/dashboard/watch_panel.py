@@ -76,8 +76,9 @@ if TYPE_CHECKING:
 # so 15 minutes of lag means the announcement path is genuinely stuck, not slow.
 DRIFT_ALERT_THRESHOLD = timedelta(minutes=15)
 
-# The toggle poll's tick (archiver#604): check-now's, as a resume lands in the
-# same few seconds a check does.
+# The toggle poll's tick (archiver#604). Watcher applies an announcement in
+# seconds (2026-12-04: a resume applied and fetched within ~45 s), so 5 s shows
+# it promptly, and the window (DRIFT_ALERT_THRESHOLD) caps a tab at 180 reads.
 TOGGLE_POLL_SECONDS = 5
 
 # One fetch cycle stamps ``last_full_fetch_at`` when the bytes arrive and
