@@ -2013,6 +2013,7 @@ async def watcher_section(
     item_id: str,
     request: Request,
     pending: str | None = Query(default=None),
+    awaiting: str | None = Query(default=None),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
@@ -2030,11 +2031,18 @@ async def watcher_section(
     applied state is the one the page waited on - a resume undone by a second
     pause clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
     the swap is the refresh.
+
+    ``awaiting=report`` is ``no_status``'s poll for Watcher's first report
+    (archiver#613), on the same terms: a 204 while the item is still unreported
+    and the window open, else the section - which no longer carries the poll.
+    It toasts nothing: a first report is not an outcome the operator asked for.
     """
     item = await _resolve_item(item_id, session)
     context = await _watch_template_context(session, item)
     watch = context["watch"]
     if pending is not None and pending == watch["pending_toggle"] and watch["toggle_polls"]:
+        return Response(status_code=204)
+    if awaiting == "report" and watch["report_polls"]:
         return Response(status_code=204)
     response = _templates.TemplateResponse(request, "info_items/_watcher_section.html", context)
     landed = _TOGGLE_LANDED.get(pending or "")

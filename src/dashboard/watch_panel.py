@@ -50,6 +50,17 @@ path is stuck better than a timer re-asking would.
 
 **Check now is blocked** (archiver#603) wherever Watcher can only refuse it as
 ``paused``: ``check_blocked`` names why, else None (``check_block_reason``).
+
+**The toggle's direction** (archiver#613): ``toggle_offer`` is ``"pause"``,
+``"resume"`` or None for no toggle (``_toggle_offer``). ``watching`` names it by
+Watcher's applied state. ``no_status`` names it by the announced one: the toggle
+writes the desired state, so a paused-at-registration item's Resume is no guess.
+Only an item with no announced opinion either way gets none there (#151).
+
+**The first report polls** (archiver#613): ``report_polls`` while ``no_status``
+and the announcement is younger than ``DRIFT_ALERT_THRESHOLD``, so the panel
+reaches ``watching`` without a reload. Past it, an item Watcher never reports
+on stops asking, as a stuck toggle does.
 """
 
 from __future__ import annotations
@@ -188,6 +199,8 @@ class WatchPanelContext(TypedDict):
     suspended_by: str | None
     pending_toggle: str | None
     toggle_polls: bool
+    toggle_offer: str | None
+    report_polls: bool
     check_blocked: str | None
     cadence: str
     cadence_tier: str | None
@@ -235,11 +248,27 @@ def _drift(item: InfoItem, status: WatchStatus, *, now: datetime) -> DriftContex
     )
 
 
+def _within_drift_window(item: InfoItem, *, now: datetime) -> bool:
+    """The announcement is younger than the drift alert: a poll may still wait on it."""
+    return item.announced_at is not None and now - item.announced_at <= DRIFT_ALERT_THRESHOLD
+
+
 def _toggle_polls(item: InfoItem, pending_toggle: str | None, *, now: datetime) -> bool:
     """Poll for Watcher catching up, until the drift line would turn alert (#604)."""
-    if pending_toggle is None or item.announced_at is None:
-        return False
-    return now - item.announced_at <= DRIFT_ALERT_THRESHOLD
+    return pending_toggle is not None and _within_drift_window(item, now=now)
+
+
+def _toggle_offer(*, archived: bool, suspended_by: str | None, active: bool | None) -> str | None:
+    """Which way the Pause/Resume toggle writes, or None for no toggle (archiver#613).
+
+    ``active`` is the state the label is named from: Watcher's applied one in
+    ``watching``, the announced one in ``no_status``. Archived (Restore stands in,
+    #361) and a suspended host (the wire ignores the item's own state, #360)
+    offer none.
+    """
+    if archived or suspended_by is not None:
+        return None
+    return "pause" if active else "resume"
 
 
 def check_block_reason(
@@ -375,6 +404,12 @@ def build_watch_context(
             suspended_by=suspended_by,
             pending_toggle=None,
             toggle_polls=False,
+            toggle_offer=(
+                _toggle_offer(archived=archived, suspended_by=suspended_by, active=desired_active)
+                if is_announceable and desired_active is not None
+                else None
+            ),
+            report_polls=is_announceable and _within_drift_window(item, now=now),
             check_blocked=check_block_reason(
                 archived=archived,
                 suspended_by=suspended_by,
@@ -435,6 +470,10 @@ def build_watch_context(
         suspended_by=suspended_by,
         pending_toggle=pending_toggle,
         toggle_polls=_toggle_polls(item, pending_toggle, now=now),
+        toggle_offer=_toggle_offer(
+            archived=archived, suspended_by=suspended_by, active=status.applied_active
+        ),
+        report_polls=False,
         check_blocked=check_block_reason(
             archived=archived,
             suspended_by=suspended_by,
