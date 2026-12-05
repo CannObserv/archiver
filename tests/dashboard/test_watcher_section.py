@@ -190,6 +190,183 @@ async def test_watcher_section_no_status_yet(client, session, bind_source):
     assert "Not watching" not in r.text
 
 
+async def _no_status(
+    session, bind_source, slug: str, *, watch_active, announced_ago=None, host=None
+):
+    """Announced ``announced_ago`` (None: never stamped); Watcher has never reported."""
+    item = InfoItem(name=slug, watch_active=watch_active)
+    session.add(item)
+    await session.flush()
+    src = await bind_source(session, item, slug=slug)
+    if host is not None:
+        src.domain_name = host
+    item.announced_at = None if announced_ago is None else datetime.now(UTC) - announced_ago
+    await session.flush()
+    return item
+
+
+def _header(html: str) -> str:
+    return html.split('class="watch-panel__header"')[1].split("</div>")[0]
+
+
+@pytest.mark.asyncio
+async def test_a_registered_paused_item_offers_resume_before_any_report(
+    client, session, bind_source
+):
+    """archiver#613: the wizard's redirect renders before Watcher's first frame. A
+    paused registration was a dead end - no toggle, and Check now said to resume."""
+    item = await _no_status(session, bind_source, "nostatus-paused", watch_active=False)
+
+    r = await _section(client, item)
+
+    assert "NO STATUS YET" in r.text
+    header = _header(r.text)
+    assert "toggle-watch-active" in header
+    assert 'name="active" value="true"' in header
+    assert ">Resume<" in header
+
+
+@pytest.mark.asyncio
+async def test_an_announced_active_item_offers_pause_before_any_report(
+    client, session, bind_source
+):
+    item = await _no_status(session, bind_source, "nostatus-active", watch_active=True)
+
+    header = _header((await _section(client, item)).text)
+
+    assert 'name="active" value="false"' in header
+    assert ">Pause<" in header
+
+
+@pytest.mark.asyncio
+async def test_no_toggle_before_any_report_when_nothing_was_chosen(client, session, bind_source):
+    """#151's rule where it still holds: with no announced opinion, neither label is true."""
+    item = await _no_status(session, bind_source, "nostatus-none", watch_active=None)
+
+    r = await _section(client, item)
+
+    assert "NO STATUS YET" in r.text
+    assert "toggle-watch-active" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_toggle_before_any_report_on_a_suspended_host(client, session, bind_source):
+    host = "suspended-nostatus-toggle.example.test"
+    session.add(Domain(name=host, is_active=False))
+    item = await _no_status(
+        session, bind_source, "nostatus-suspended", watch_active=True, host=host
+    )
+
+    r = await _section(client, item)
+
+    assert "toggle-watch-active" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_toggle_before_any_report_on_an_archived_item(client, session, bind_source):
+    item = await _no_status(session, bind_source, "nostatus-archived", watch_active=False)
+    item.archived_at = _STATUS_TS
+    await session.flush()
+
+    r = await _section(client, item)
+
+    assert "toggle-watch-active" not in r.text
+
+
+async def _report_poll(client, item: InfoItem):
+    return await client.get(
+        f"/dashboard/info-items/{item.info_item_id}/watcher-section?awaiting=report",
+        headers=_HEADERS,
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_status_renders_a_poll_for_the_first_report(client, session, bind_source):
+    """archiver#613: the panel moves to `watching` without a reload."""
+    item = await _no_status(
+        session, bind_source, "report-poll", watch_active=False, announced_ago=timedelta(seconds=5)
+    )
+
+    r = await _section(client, item)
+
+    poll = r.text.split('id="watch-report-poll"')[1].split(">")[0]
+    url = f"/dashboard/info-items/{item.info_item_id}/watcher-section?awaiting=report"
+    assert f'hx-get="{url}"' in poll
+    assert 'hx-trigger="every ' in poll
+    assert 'hx-target="#watcher-section"' in poll
+    assert 'hx-swap="outerHTML"' in poll
+
+
+@pytest.mark.asyncio
+async def test_no_report_poll_past_the_drift_window(client, session, bind_source):
+    """An item Watcher never reports on (a dormant bus, a lost frame) mustn't poll forever."""
+    item = await _no_status(
+        session,
+        bind_source,
+        "report-stale",
+        watch_active=False,
+        announced_ago=timedelta(minutes=20),
+    )
+    assert "watch-report-poll" not in (await _section(client, item)).text
+
+
+@pytest.mark.asyncio
+async def test_the_report_poll_is_a_204_until_watcher_reports(client, session, bind_source):
+    item = await _no_status(
+        session, bind_source, "report-204", watch_active=False, announced_ago=timedelta(seconds=5)
+    )
+
+    r = await _report_poll(client, item)
+
+    assert r.status_code == 204
+    assert r.text == ""
+
+
+@pytest.mark.asyncio
+async def test_the_report_poll_answers_the_section_once_watcher_reports(
+    client, session, bind_source
+):
+    item = await _no_status(
+        session,
+        bind_source,
+        "report-landed",
+        watch_active=False,
+        announced_ago=timedelta(seconds=5),
+    )
+    _seed_status(session, item, applied_active=False, health="unknown")
+    await session.flush()
+
+    r = await _report_poll(client, item)
+
+    assert r.status_code == 200
+    assert 'id="watcher-section"' in r.text
+    assert "NO STATUS YET" not in r.text
+    assert "watch-report-poll" not in r.text
+    assert ">Resume<" in _header(r.text)
+    # Not an outcome the operator asked for: the swap shows it, nothing toasts.
+    assert "HX-Trigger" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_the_report_poll_answers_the_section_once_its_window_closes(
+    client, session, bind_source
+):
+    """Past the window the answer carries no poll, so the page stops asking."""
+    item = await _no_status(
+        session,
+        bind_source,
+        "report-closed",
+        watch_active=False,
+        announced_ago=timedelta(minutes=20),
+    )
+
+    r = await _report_poll(client, item)
+
+    assert r.status_code == 200
+    assert "NO STATUS YET" in r.text
+    assert "watch-report-poll" not in r.text
+
+
 @pytest.mark.asyncio
 async def test_watcher_section_omits_spec_row(client, session, bind_source):
     """Spec now lives in the Information Sources section, not here (#62)."""

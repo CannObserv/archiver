@@ -437,6 +437,69 @@ class TestTogglePoll:
         assert _ctx(item=item, status=make_status(applied_active=False))["toggle_polls"] is False
 
 
+class TestToggleOffer:
+    """archiver#613: which way the Pause/Resume toggle writes, or None for no toggle.
+
+    ``watching`` names it by Watcher's applied state, as it always has. ``no_status``
+    names it by the *announced* state: the toggle writes the desired state, so a
+    paused-at-registration item's Resume is not a guess (#151's rule held only
+    where nothing was announced either way).
+    """
+
+    def test_no_status_announced_paused_offers_resume(self):
+        assert _ctx(item=make_item(watch_active=False), status=None)["toggle_offer"] == "resume"
+
+    def test_no_status_announced_active_offers_pause(self):
+        assert _ctx(item=make_item(watch_active=True), status=None)["toggle_offer"] == "pause"
+
+    def test_no_status_with_no_opinion_offers_nothing(self):
+        """#151's rule, where it still holds: neither label could name its effect."""
+        assert _ctx(item=make_item(watch_active=None), status=None)["toggle_offer"] is None
+
+    def test_watching_running_offers_pause(self):
+        assert _ctx(status=make_status(applied_active=True))["toggle_offer"] == "pause"
+
+    def test_watching_paused_offers_resume(self):
+        assert _ctx(status=make_status(applied_active=False))["toggle_offer"] == "resume"
+
+    @pytest.mark.parametrize("status", [None, make_status(applied_active=False)])
+    def test_archived_offers_nothing(self, status):
+        """Restore takes the toggle's place (#361)."""
+        item = make_item(watch_active=False, archived_at=NOW)
+        assert _ctx(item=item, status=status)["toggle_offer"] is None
+
+    @pytest.mark.parametrize("status", [None, make_status(applied_active=False)])
+    def test_a_suspended_host_offers_nothing(self, status):
+        """The host's suspension overrides the item's own state on the wire (#360)."""
+        host = Domain(name="offer.example.test", is_active=False)
+        item = make_item(watch_active=True)
+        assert _ctx(item=item, host=host, status=status)["toggle_offer"] is None
+
+    def test_not_watching_offers_nothing(self):
+        item = make_item(watch_active=False)
+        assert _ctx(item=item, status=None, is_announceable=False)["toggle_offer"] is None
+
+
+class TestReportPoll:
+    """archiver#613: ``no_status`` polls for Watcher's first report, inside the drift window."""
+
+    def test_a_freshly_announced_item_polls(self):
+        assert _ctx(status=None)["report_polls"] is True
+
+    def test_past_the_drift_alert_it_stops(self):
+        item = make_item(announced_at=NOW - timedelta(minutes=16))
+        assert _ctx(item=item, status=None)["report_polls"] is False
+
+    def test_never_announced_does_not_poll(self):
+        assert _ctx(item=make_item(announced_at=None), status=None)["report_polls"] is False
+
+    def test_a_reported_item_does_not_poll(self):
+        assert _ctx(status=make_status())["report_polls"] is False
+
+    def test_not_watching_does_not_poll(self):
+        assert _ctx(status=None, is_announceable=False)["report_polls"] is False
+
+
 class TestDrift:
     def test_in_sync(self):
         ctx = build_watch_context(

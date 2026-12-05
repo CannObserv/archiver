@@ -1,0 +1,18 @@
+{# Pause/Resume, in `watching` and `no_status` (archiver#613). `watch.toggle_offer`
+   is the direction it writes - named by Watcher's applied state in `watching`, by
+   the announced one in `no_status` (src/dashboard/watch_panel.py); the caller
+   renders this only when it is set.
+   Focus the section heading: this button is about to be destroyed by the
+   refresh its own response triggers, dropping keyboard focus to <body>.
+   Done here rather than in the response body, which hx-swap="none"
+   discards (docs/SCREENS.md HTMX mutations). #}
+<form hx-post="/dashboard/info-items/{{ item_id }}/toggle-watch-active"
+      hx-swap="none"
+      hx-on::after-request="var h=document.getElementById('watcher-heading'); if (h) { h.focus(); }">
+  <input type="hidden" name="active" value="{{ 'false' if watch.toggle_offer == 'pause' else 'true' }}">
+  {#- While a toggle is in flight (the poll's window, #604) the button says so
+      and waits; past it the drift line alerts and the button is offered again,
+      to retry or undo. -#}
+  {%- set in_flight = watch.pending_toggle and watch.toggle_polls %}
+  <button type="submit" class="btn btn--secondary btn--sm"{% if in_flight %} disabled{% endif %}>{{ 'Pause' if watch.toggle_offer == 'pause' else 'Resume' }}{% if in_flight %} (pending){% endif %}</button>
+</form>

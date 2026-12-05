@@ -38,17 +38,32 @@
 {% elif state == "no_status" %}
   {# Announced, never reported. Every provenance field is empty by construction,
      so this state gets the status row alone rather than a second row of dashes.
-     No pause toggle either: `applied_active` is None here, so the button could
-     not name its own effect - "Pause" and "Resume" would both be guesses. Check
-     now stands alone in the header (#485): a check is how to get a first report. #}
-  {% if has_active_source and check_enabled %}
-  <div class="watch-panel__header">{% include "info_items/_watch_check.html" %}</div>
+     The toggle is named by the *announced* state here (archiver#613): it writes
+     the desired state, so an item registered paused offers Resume - without it
+     the wizard's redirect, which always lands before Watcher's first frame, was a
+     dead end. With no announced opinion (`toggle_offer` None) there is none,
+     #151's rule: "Pause" and "Resume" would both be guesses. Check now beside it
+     (#485): a check is how to get a first report. #}
+  {% if has_active_source and (watch.toggle_offer or check_enabled) %}
+  <div class="watch-panel__header">
+    {% if watch.toggle_offer %}{% include "info_items/_watch_toggle.html" %}{% endif %}
+    {% if check_enabled %}{% include "info_items/_watch_check.html" %}{% endif %}
+  </div>
   {% endif %}
   <div class="detail-row">
     <div class="detail-grid__item">
       <span class="detail-grid__label">Health</span>
       <span class="detail-grid__value">
         <span class="badge badge--muted" style="font-size:0.7rem;">NO STATUS YET</span>
+        {#- archiver#613: re-read the section until Watcher's first report, on #604's
+            pattern - a 204 until then, then the `watching` section. No toast: not an
+            outcome the operator asked for. Waits while an editor is open (#604 CR 2),
+            and stops at the drift window, so a never-reported item doesn't poll forever. -#}
+        {% if watch.report_polls %}<span id="watch-report-poll" hidden
+              hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?awaiting=report"
+              hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
+              hx-target="#watcher-section"
+              hx-swap="outerHTML"></span>{% endif %}
         {#- archiver#485: a check in flight - badge--info, replication_state's in-flight colour. -#}
         {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
       </span>
@@ -109,20 +124,7 @@
     <span class="text-muted text-sm">Paused: host
       <a href="/dashboard/domains/{{ watch.suspended_by }}">{{ watch.suspended_by }}</a> is suspended</span>
   {% else %}
-    {# Focus the section heading: this button is about to be destroyed by the
-       refresh its own response triggers, dropping keyboard focus to <body>.
-       Done here rather than in the response body, which hx-swap="none"
-       discards (docs/SCREENS.md HTMX mutations). #}
-    <form hx-post="/dashboard/info-items/{{ item_id }}/toggle-watch-active"
-          hx-swap="none"
-          hx-on::after-request="var h=document.getElementById('watcher-heading'); if (h) { h.focus(); }">
-      <input type="hidden" name="active" value="{{ 'false' if watch.applied_active else 'true' }}">
-      {#- While a toggle is in flight (the poll's window, #604) the button says so
-          and waits; past it the drift line alerts and the button is offered again,
-          to retry or undo. -#}
-      {%- set in_flight = watch.pending_toggle and watch.toggle_polls %}
-      <button type="submit" class="btn btn--secondary btn--sm"{% if in_flight %} disabled{% endif %}>{{ 'Pause' if watch.applied_active else 'Resume' }}{% if in_flight %} (pending){% endif %}</button>
-    </form>
+    {% include "info_items/_watch_toggle.html" %}
   {% endif %}
     {# archiver#485: check-now beside it, on #370's gates (nothing while off). #}
     {% if has_active_source %}{% include "info_items/_watch_check.html" %}{% endif %}
