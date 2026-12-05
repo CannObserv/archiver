@@ -120,7 +120,7 @@ Every 15 minutes `15m` / Every 30 minutes `30m` / Hourly `1h` / Every 6 hours
 `cadence_labels` / `default_cadence` Jinja globals and rendered by the shared
 `cadence_choice` macro (archiver#614): Other… shows a `cadence_other` text field.
 On submit `resolve_cadence` parses the pair - a listed value, or Other… held to
-the schema grammar and a one-minute floor ([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)
+the schema grammar, a one-minute floor and a 366-day ceiling ([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)
 § `watch-cadence`) - and the server writes `{"schema_version": 1, "interval":
 <value>}` to `info_items.watch_spec`. A refusal re-renders step 3 with the reason
 (`#reg-cadence-error`, the invalid control `aria-invalid`) and the `<details>`

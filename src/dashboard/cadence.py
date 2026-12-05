@@ -19,11 +19,12 @@ archiver#151.
 that offers it (the wizard, the item's cadence editor, the domain default) ends
 in an Other… option revealing a text field. ``resolve_cadence`` is the one
 parser all three post through: a listed value, blank, or a typed interval held
-to the schema's grammar and to a one-minute floor - Watcher's ``schedule_tick``
-runs once a minute, so ``30s`` would be accepted and quietly behave as ``1m``.
+to the schema's grammar, a one-minute floor - Watcher's ``schedule_tick`` runs
+once a minute, so ``30s`` would be accepted and quietly behave as ``1m`` - and a
+366-day ceiling, past which Watcher's scheduler overflows (CR 1).
 ``Domain.min_interval_seconds`` is request spacing, not a cadence floor, and
 plays no part. The value already stored passes back unfloored, so an imported
-or API-set interval never strands a re-save.
+or API-set interval never strands a re-save; the ceiling holds for it too.
 """
 
 from __future__ import annotations
@@ -55,6 +56,13 @@ OTHER = "other"
 
 #: Watcher's ``schedule_tick`` runs every minute: nothing finer is real.
 MIN_CADENCE_SECONDS = 60
+
+#: A year and a day. Watcher's ``schedule_tick`` adds the interval to
+#: ``last_checked_at`` unguarded: past year 9999 that raises ``OverflowError``
+#: and stops the tick for every item (#614 CR 1). Held even for the stored
+#: interval - a value this large is a hazard, not policy to protect.
+MAX_CADENCE_SECONDS = 366 * 86400
+_TOO_LONG = "“{}” is over a year: Watcher would barely ever check it."
 
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 _INTERVAL_RE = re.compile(r"^(\d+)([smhd])$")
@@ -90,6 +98,8 @@ def resolve_cadence(choice: str, other: str, *, stored: str | None = None) -> st
         if choice in CADENCE_OPTIONS:
             return choice
         if choice == stored and _in_grammar(choice):
+            if _seconds(choice) > MAX_CADENCE_SECONDS:
+                raise CadenceRefused(_TOO_LONG.format(choice))
             return choice
         raise CadenceRefused(f"“{choice}” is not one of the offered cadences.")
     typed = other.strip()
@@ -97,6 +107,8 @@ def resolve_cadence(choice: str, other: str, *, stored: str | None = None) -> st
         raise CadenceRefused("Type an interval for Other…, e.g. 45m.")
     if not _in_grammar(typed):
         raise CadenceRefused(f"“{typed}” is not an interval: a number then s, m, h or d, e.g. 45m.")
+    if _seconds(typed) > MAX_CADENCE_SECONDS:
+        raise CadenceRefused(_TOO_LONG.format(typed))
     if typed != stored and _seconds(typed) < MIN_CADENCE_SECONDS:
         raise CadenceRefused(f"“{typed}” is under a minute: Watcher checks at most once a minute.")
     return typed

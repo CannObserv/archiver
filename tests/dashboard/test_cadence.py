@@ -87,3 +87,23 @@ def test_the_stored_interval_is_still_held_to_the_grammar() -> None:
     """A hand-edited row holding garbage is refused, not announced."""
     with pytest.raises(CadenceRefused):
         resolve_cadence(OTHER, "garbage", stored="garbage")
+
+
+def test_other_at_the_ceiling_passes() -> None:
+    assert resolve_cadence(OTHER, "366d") == "366d"
+
+
+@pytest.mark.parametrize("typed", ["367d", "2932896d", "99999999999m", "9" * 40 + "s"])
+def test_other_over_a_year_is_refused(typed: str) -> None:
+    """CR 1: Watcher's schedule_tick adds the interval to last_checked_at, unguarded;
+    past year 9999 that raises OverflowError and stops the tick for every item."""
+    with pytest.raises(CadenceRefused, match="over a year"):
+        resolve_cadence(OTHER, typed)
+
+
+def test_the_ceiling_holds_even_for_the_stored_interval() -> None:
+    """Unlike the floor: a stored interval this large is a hazard, not policy to protect."""
+    with pytest.raises(CadenceRefused, match="over a year"):
+        resolve_cadence(OTHER, "2932896d", stored="2932896d")
+    with pytest.raises(CadenceRefused, match="over a year"):
+        resolve_cadence("2932896d", "", stored="2932896d")

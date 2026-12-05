@@ -55,7 +55,7 @@ document; the dashboard's Registry badge reports the count
     - `schema_version` (required, const 1); `interval` (optional) — a Watcher interval string.
       **Absent means "inherit"** the host's default, else Watcher's (archiver#364): a real state,
       never a value to fill in. The column is intent; the announcement carries the resolved one. The schema validates the grammar `^[0-9]+[smhd]$`; the dashboard's
-      list, its Other… field and one-minute floor live in `src/dashboard/cadence.py`.
+      list, its Other… field, floor and ceiling live in `src/dashboard/cadence.py`.
     - Server default `{"schema_version": 1}` — deliberately no interval, so the migration cannot
       fabricate a cadence for rows that never had one.
   - **`watch_active`** is per-item pause state, written via `PUT /info-items/{id}/watch-active`.
