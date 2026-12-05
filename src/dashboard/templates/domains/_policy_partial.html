@@ -8,12 +8,16 @@
    dev or test process says it does not publish. The cadence is live in every
    process (#364): it rides info.registry, which has no producer flag.
 
-   The cadence select offers the dashboard's vocabulary (src/dashboard/cadence.py)
-   plus the stored interval when it is outside it (an import or an API write),
-   so re-saving never refuses the value already there. `stored_interval` comes
+   The cadence is the shared `cadence_choice` control (archiver#614): the
+   dashboard's list (src/dashboard/cadence.py), then Other… and its field. A
+   stored interval outside the list (an import or an API write) renders as
+   Other… filled in, and `resolve_cadence` passes it back unfloored, so
+   re-saving never refuses the value already there. Other… needs JS to show its
+   field; the no-JS fallback still posts the listed values. `stored_interval` comes
    from the route (`_stored_interval`), which tolerates a malformed stored row.
 
    Progressive enhancement: method/action fallback posts the same form. #}
+{% from "_macros.html" import cadence_choice %}
 <div id="policy-section" style="margin-top:var(--space-4);">
   <h2 id="domain-policy-heading" tabindex="-1" class="notes-heading">Fetch policy</h2>
   <p class="text-muted text-sm" style="margin:0 0 var(--space-2);">
@@ -40,15 +44,9 @@
     </div>
     <div>
       <label class="form-label" for="policy-cadence">Default cadence</label>
-      <select id="policy-cadence" name="default_interval" class="form-select form-select--sm">
-        <option value=""{% if not stored_interval %} selected{% endif %}>None (no domain default)</option>
-        {% for value, label in cadence_labels.items() %}
-        <option value="{{ value }}"{% if value == stored_interval %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-        {% if stored_interval and stored_interval not in cadence_labels %}
-        <option value="{{ stored_interval }}" selected>{{ stored_interval }}</option>
-        {% endif %}
-      </select>
+      {{ cadence_choice("default_interval", "policy-cadence", stored_interval or "", cadence_labels,
+                        blank_label="None (no domain default)",
+                        select_class="form-select form-select--sm") }}
     </div>
     <div class="field-row__actions">
       <button type="submit" class="btn btn--sm btn--primary">Save</button>

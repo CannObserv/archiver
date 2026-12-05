@@ -71,7 +71,12 @@ from src.core.tools.update_info_source_specs import (
 from src.core.tools.update_info_source_specs import update_info_source_specs
 from src.core.url_canonicalization import canonicalize_url, source_hostname
 from src.core.watch_spec_schema.validator import DEFAULT_WATCH_SPEC
-from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS, DEFAULT_CADENCE
+from src.dashboard.cadence import (
+    CADENCE_LABELS,
+    DEFAULT_CADENCE,
+    CadenceRefused,
+    resolve_cadence,
+)
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.org_row import OrgOption, domain_org_options
 from src.dashboard.templating import dashboard_templates
@@ -492,6 +497,7 @@ async def _rerender(
         "name_value": form["name"],
         "description_value": form["description"],
         "cadence_value": form["cadence"],
+        "cadence_other_value": form["cadence_other"],
         "watch_active_value": bool(form["watch_active"]),
         "org_value": form["pm_org_id"],
         "org_label_value": form["q"],
@@ -521,6 +527,7 @@ async def register_submit(
     name: str = Form(default=""),
     description: str = Form(default=""),
     cadence: str = Form(default=""),
+    cadence_other: str = Form(default=""),
     watch_active: str = Form(default=""),
     source_choice: str = Form(default=""),
     pm_org_id: str = Form(default=""),
@@ -539,6 +546,7 @@ async def register_submit(
         "name": name,
         "description": description,
         "cadence": cadence,
+        "cadence_other": cadence_other,
         "watch_active": watch_active,
         "source_choice": source_choice,
         "pm_org_id": pm_org_id,
@@ -572,9 +580,15 @@ async def register_submit(
     except (json.JSONDecodeError, ValueError) as exc:
         return await rerender(422, 2, "source_specs", f"Invalid source_specs: {exc}", canonical_url)
 
-    # 3. Validate name
+    # 3. Validate name, then the cadence (archiver#614): a listed value, or
+    # Other… held to the grammar and a one-minute floor. Blank (no field) leaves
+    # the column default, "delegate to the consumer's own default".
     if not name.strip():
         return await rerender(422, 3, "name", "Name is required.", canonical_url)
+    try:
+        interval = resolve_cadence(cadence, cadence_other)
+    except CadenceRefused as e:
+        return await rerender(422, 3, "cadence", str(e), canonical_url)
 
     # 4. Case B: which source? The server re-derives the case rather than trust
     # the card the client last saw (archiver#51).
@@ -629,13 +643,11 @@ async def register_submit(
         name=name.strip(),
         description=description.strip() or None,
         owner=owner_id,
-        # Only a recognised selection becomes an interval. Anything else leaves
-        # the column default standing, which spells "delegate to the consumer's
-        # own default" — never fabricate a cadence the operator did not pick.
+        # No interval leaves the column default standing, which spells
+        # "delegate to the consumer's own default" — never fabricate a cadence
+        # the operator did not pick. An unrecognised one was refused above.
         watch_spec=(
-            {"schema_version": 1, "interval": cadence}
-            if cadence in CADENCE_OPTIONS
-            else dict(DEFAULT_WATCH_SPEC)
+            {"schema_version": 1, "interval": interval} if interval else dict(DEFAULT_WATCH_SPEC)
         ),
         watch_active=bool(watch_active),
     )

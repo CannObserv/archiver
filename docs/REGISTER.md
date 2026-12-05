@@ -115,16 +115,24 @@ block exposes two controls.
 A **Fetch cadence** `<select.form-select>` (`name="cadence"`,
 `x-model="cadence"`, `x-ref="cadenceInput"`). Options and default are rendered
 server-side from the shared cadence vocabulary (`src/dashboard/cadence.py`:
-Hourly `1h` / Every 6 hours `6h` / Daily `1d` (default) / Weekly `7d`), injected
-as the `cadence_labels` / `default_cadence` Jinja globals. The value is a Watcher
-interval string; on submit the server writes `{"schema_version": 1, "interval":
-<value>}` to `info_items.watch_spec` **only when the value is a recognised
-option**, otherwise leaving the column default standing, which spells "the
-consumer applies its own default" - the handler never fabricates a cadence. That
+Every 15 minutes `15m` / Every 30 minutes `30m` / Hourly `1h` / Every 6 hours
+`6h` / Daily `1d` (default) / Weekly `7d`, then **Other…**), injected as the
+`cadence_labels` / `default_cadence` Jinja globals and rendered by the shared
+`cadence_choice` macro (archiver#614): Other… shows a `cadence_other` text field.
+On submit `resolve_cadence` parses the pair - a listed value, or Other… held to
+the schema grammar and a one-minute floor ([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)
+§ `watch-cadence`) - and the server writes `{"schema_version": 1, "interval":
+<value>}` to `info_items.watch_spec`. A refusal re-renders step 3 with the reason
+(`#reg-cadence-error`, the invalid control `aria-invalid`) and the `<details>`
+opened, so it is seen. No field at all leaves the column default standing,
+which spells "the consumer applies its own default" - the handler never
+fabricates a cadence. That
 column is what the `info.registry` announcement carries, and since archiver#142
 the announcement is the only path to Watcher. The
 selection is sticky across validation re-renders (`cadence_value` → `selected`
-attribute). Step 4 review shows the label via `cadenceLabel`. The same vocabulary
+attribute; `cadence_other_value` → the field). Step 4 review shows the label via
+`cadenceLabel`, or the typed interval for Other…; `init()` syncs `cadenceOther`
+from the field, or `x-model` would wipe it (#53). The same vocabulary
 backs `_format_cadence` on the InfoItem Watcher section, so recognised cadences
 display with the same friendly labels in both places.
 

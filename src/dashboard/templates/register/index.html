@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import cadence_choice %}
 
 {% block title %}Register Information Item{% endblock %}
 
@@ -239,18 +240,22 @@
           </p>
         </div>
 
-        <details style="margin-top:var(--space-2);">
+        {# Opened by a cadence refusal (archiver#614): collapsed, its message would be unseen. #}
+        <details style="margin-top:var(--space-2);"{% if errors.cadence %} open{% endif %}>
           <summary class="text-sm" style="cursor:pointer;">Watcher settings (advanced)</summary>
           <div style="margin-top:var(--space-2);">
             <label for="reg-cadence" class="form-label">Fetch cadence</label>
-            <select id="reg-cadence" name="cadence" x-model="cadence" x-ref="cadenceInput"
-                    class="form-select" style="max-width:14rem;">
-              {# cadence_labels / default_cadence are Jinja globals set in
-                 src/dashboard/routes/register.py from src/dashboard/cadence.py. #}
-              {% for value, label in cadence_labels.items() %}
-              <option value="{{ value }}"{% if (cadence_value or default_cadence) == value %} selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
+            {% if errors.cadence %}
+            <p id="reg-cadence-error" class="text-danger text-sm" role="alert" style="margin-bottom:var(--space-2);">{{ errors.cadence }}</p>
+            {% endif %}
+            {# cadence_labels / default_cadence are Jinja globals set in
+               src/dashboard/routes/register.py from src/dashboard/cadence.py;
+               cadence_choice adds Other… and its field (archiver#614). #}
+            {{ cadence_choice("cadence", "reg-cadence", cadence_value or default_cadence, cadence_labels,
+                              other=cadence_other_value|default(""),
+                              select_attrs='x-model="cadence" x-ref="cadenceInput" style="max-width:14rem;"',
+                              other_attrs='x-model="cadenceOther" x-ref="cadenceOtherInput"',
+                              error_id="reg-cadence-error" if errors.cadence else none) }}
             <p class="text-sm text-muted" style="margin-top:var(--space-1);">
               How often Watcher checks this source for changes. Defaults to daily.
             </p>

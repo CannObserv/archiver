@@ -824,9 +824,31 @@ async def test_the_select_carries_an_out_of_vocabulary_interval_as_its_selection
         watch_spec={"schema_version": 1, "interval": _OUT_OF_VOCABULARY},
     )
     assert r.status_code == 200
-    assert '<option value="45m" selected>~45 min</option>' in r.text
+    # archiver#614: shown as Other… with its field filled, not as a one-off option.
+    assert '<option value="other" selected>Other…</option>' in r.text
+    assert 'name="interval_other"' in r.text
+    assert 'value="45m"' in r.text.split('name="interval_other"')[1].split(">")[0]
+    assert '<option value="45m"' not in r.text
     # Delegate must NOT be the selection: that is the clobber this guards.
     assert '<option value="" selected>' not in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_listed_interval_leaves_the_other_field_hidden_and_empty(
+    client, session, bind_source
+):
+    """archiver#614: the field exists in every editor, hidden until Other… is chosen."""
+    r = await _watching(
+        client,
+        session,
+        bind_source,
+        "cadence-listed-other",
+        watch_spec={"schema_version": 1, "interval": "15m"},
+    )
+    assert '<option value="15m" selected>Every 15 minutes</option>' in r.text
+    wrap = r.text.split('-other"')[1].split(">")[0]
+    assert "hidden" in wrap
+    assert 'value=""' in r.text.split('name="interval_other"')[1].split(">")[0]
 
 
 @pytest.mark.asyncio
@@ -918,6 +940,67 @@ async def test_an_unoffered_interval_the_item_does_not_hold_is_still_refused(
     )
     assert r.status_code == 200
     assert "showFlash" in r.headers.get("HX-Trigger", "")
+
+    await session.refresh(item)
+    assert item.watch_spec == {"schema_version": 1, "interval": "6h"}
+
+
+async def _post_cadence(client, item, **data):
+    return await client.post(
+        f"/dashboard/info-items/{item.info_item_id}/watch-cadence", headers=_HEADERS, data=data
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_sub_hourly_step_is_stored_and_announced(client, session, bind_source):
+    """archiver#614: the reason the list grew - #612's WSL XML item wants 15m."""
+    item = await _seed_for_post(session, bind_source, "post-15m", "1h")
+    generation = item.announcement_generation
+
+    r = await _post_cadence(client, item, interval="15m")
+
+    assert "showFlash" not in r.headers.get("HX-Trigger", "")
+    await session.refresh(item)
+    assert item.watch_spec == {"schema_version": 1, "interval": "15m"}
+    assert item.announcement_generation > generation
+
+
+@pytest.mark.asyncio
+async def test_other_stores_the_typed_interval(client, session, bind_source):
+    item = await _seed_for_post(session, bind_source, "post-other", "1h")
+
+    r = await _post_cadence(client, item, interval="other", interval_other=" 45m ")
+
+    assert "showFlash" not in r.headers.get("HX-Trigger", "")
+    await session.refresh(item)
+    assert item.watch_spec == {"schema_version": 1, "interval": "45m"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("typed", "reason"),
+    [("30s", "at most once a minute"), ("abc", "e.g. 45m"), ("", "Type an interval")],
+)
+async def test_other_refuses_without_writing(client, session, bind_source, typed, reason):
+    item = await _seed_for_post(session, bind_source, f"post-other-bad-{typed or 'blank'}", "1h")
+    generation = item.announcement_generation
+
+    r = await _post_cadence(client, item, interval="other", interval_other=typed)
+
+    flash = read_flash(r)["showFlash"]
+    assert flash["level"] == "error"
+    assert reason in flash["body"]
+    await session.refresh(item)
+    assert item.watch_spec == {"schema_version": 1, "interval": "1h"}
+    assert item.announcement_generation == generation
+
+
+@pytest.mark.asyncio
+async def test_a_listed_choice_ignores_a_stale_other_field(client, session, bind_source):
+    """The hidden field still posts what was typed before the operator changed their mind."""
+    item = await _seed_for_post(session, bind_source, "post-stale-other", "1h")
+
+    await _post_cadence(client, item, interval="6h", interval_other="45m")
 
     await session.refresh(item)
     assert item.watch_spec == {"schema_version": 1, "interval": "6h"}

@@ -50,8 +50,10 @@
   route replaces the document instead of merging into it.
 
   Vocabulary comes from src/dashboard/cadence.py via the route context, not a
-  literal list here; the schema admits more intervals than the dropdown offers.
+  literal list here; Other… (archiver#614) takes any interval the schema
+  admits from a minute up, through `resolve_cadence`.
 #}
+{% from "_macros.html" import cadence_choice %}
 {# One value, three renderings to keep in step: the readout, the option the
    select carries, and row one's cell. `watch.own_cadence` is the first two;
    row one is the resolved interval, the same value whenever the item sets one.
@@ -88,24 +90,14 @@
         hx-post="/dashboard/info-items/{{ item_id }}/watch-cadence"
         hx-swap="none"
         hx-on::after-request="var h=document.getElementById('watcher-heading'); if (h) { h.focus(); }">
-    <select id="cadence-{{ item_id }}"
-            name="interval"
-            x-ref="field"
-            class="form-select form-select--sm">
-      <option value=""{% if not cadence_value %} selected{% endif %}>{{ watch.inherit_label }}</option>
-      {# An announced interval the dropdown does not offer is still stored policy,
-         and a control that cannot show its own value destroys it (CR round 1,
-         finding 2): with no option matching, the browser selects index 0 -
-         inherit - so Edit then Save, touching nothing, replaced the policy with
-         inherit and announced it. The route accepts this value back
-         for the same reason it is offered. #}
-      {% if cadence_value and cadence_value not in cadence_options %}
-      <option value="{{ cadence_value }}" selected>{{ cadence_display }}</option>
-      {% endif %}
-      {% for value, label in cadence_options.items() %}
-      <option value="{{ value }}"{% if cadence_value == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
+    {# archiver#614: the shared control - the list, then Other… and its field.
+       An announced interval the list does not offer renders as Other… with the
+       field filled: a control that cannot show its own value destroys it (CR
+       round 1, finding 2 - Edit then Save once replaced such a policy with
+       inherit). Cancel restores the field with the select (editableField). #}
+    {{ cadence_choice("interval", "cadence-" ~ item_id, cadence_value or "", cadence_options,
+                      blank_label=watch.inherit_label, select_class="form-select form-select--sm",
+                      select_attrs='x-ref="field"') }}
     <div class="field-row__actions">
       <button type="button" class="btn btn--sm btn--secondary" @click="cancelEdit()">Cancel</button>
       <button type="submit" class="btn btn--sm btn--primary">Save</button>

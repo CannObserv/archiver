@@ -126,3 +126,37 @@
 <span class="text-sm text-muted">-</span>
 {%- endif -%}
 {%- endmacro %}
+
+{# The cadence control every cadence form shares (archiver#614): the list from
+   src/dashboard/cadence.py, then Other…, whose text field `<name>_other` shows
+   only while Other… is chosen (main.js `syncCadenceOther`). The server parses
+   both through `resolve_cadence`.
+
+   `choice` is the stored interval or the posted choice; `other` the posted
+   field. A value outside the list - a stored off-list interval, or a
+   hand-posted one - renders as Other… with the field filled, so a control
+   never drops its own value (archiver#158 CR round 1, finding 2).
+   `blank_label` adds the blank option (inherit / no default) when given.
+   `select_attrs` / `other_attrs` are template-literal attributes (x-model,
+   x-ref), never data. `error_id` names the message the invalid control is
+   described by: the field when Other… shows, else the select. #}
+{% macro cadence_choice(name, id, choice, labels, other="", blank_label=none, select_class="form-select", select_attrs="", other_attrs="", error_id=none) -%}
+{%- set is_other = choice == "other" or (choice and choice not in labels) -%}
+{%- set other_value = other if choice == "other" else (choice if is_other else "") -%}
+{%- set invalid -%}{% if error_id %} aria-invalid="true" aria-describedby="{{ error_id }}"{% endif %}{%- endset -%}
+<select id="{{ id }}" name="{{ name }}" class="{{ select_class }}" data-cadence-choice {{ select_attrs|safe }}{% if not is_other %}{{ invalid }}{% endif %}>
+  {%- if blank_label is not none %}
+  <option value=""{% if not choice %} selected{% endif %}>{{ blank_label }}</option>
+  {%- endif %}
+  {%- for value, label in labels.items() %}
+  <option value="{{ value }}"{% if choice == value %} selected{% endif %}>{{ label }}</option>
+  {%- endfor %}
+  <option value="other"{% if is_other %} selected{% endif %}>Other…</option>
+</select>
+<span id="{{ id }}-other" style="margin-left:var(--space-2);"{% if not is_other %} hidden{% endif %}>
+  <input id="{{ id }}-other-input" name="{{ name }}_other" type="text" value="{{ other_value }}"
+         class="form-input form-input--inline{% if error_id and is_other %} form-input--error{% endif %}"
+         aria-label="Other cadence" placeholder="e.g. 45m" autocomplete="off" spellcheck="false"
+         {{ other_attrs|safe }}{% if is_other %}{{ invalid }}{% endif %}>
+</span>
+{%- endmacro %}

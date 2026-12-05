@@ -548,23 +548,72 @@ async def test_register_omits_cadence_when_absent(client, session):
     assert item.watch_spec.get("interval") is None
 
 
-@pytest.mark.asyncio
-async def test_register_invalid_cadence_records_none(client, session):
-    """An unrecognised value is never fabricated into a default."""
-    resp = await client.post(
+async def _register_with_cadence(client, slug: str, **cadence):
+    return await client.post(
         "/dashboard/register",
         headers=_HEADERS,
         data={
-            "url": "https://cadencebad.example.com/page",
+            "url": f"https://{slug}.example.com/page",
             "source_specs": _VALID_SPEC,
-            "name": "Cadence Bad Item",
+            "name": f"Cadence {slug}",
             "description": "",
-            "cadence": "banana",
+            **cadence,
         },
     )
+
+
+async def _no_item(session, name: str) -> bool:
+    return (
+        await session.execute(select(InfoItem).where(InfoItem.name == name))
+    ).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_register_refuses_an_unoffered_cadence(client, session):
+    """An unrecognised value is never fabricated into a default - nor, since
+    archiver#614, silently dropped: the wizard says so at step 3."""
+    resp = await _register_with_cadence(client, "cadencebad", cadence="banana")
+
+    assert resp.status_code == 422
+    assert "not one of the offered cadences" in resp.text
+    assert await _no_item(session, "Cadence cadencebad")
+
+
+@pytest.mark.asyncio
+async def test_register_records_a_sub_hourly_step(client, session):
+    """archiver#614: #612's WSL XML item wanted 15m at registration."""
+    resp = await _register_with_cadence(client, "cadence15m", cadence="15m")
+
     assert resp.status_code == 303
-    item = await _item_after_register(session, "Cadence Bad Item")
-    assert item.watch_spec.get("interval") is None
+    item = await _item_after_register(session, "Cadence cadence15m")
+    assert item.watch_spec["interval"] == "15m"
+
+
+@pytest.mark.asyncio
+async def test_register_records_a_typed_other_interval(client, session):
+    resp = await _register_with_cadence(
+        client, "cadenceother", cadence="other", cadence_other="45m"
+    )
+
+    assert resp.status_code == 303
+    item = await _item_after_register(session, "Cadence cadenceother")
+    assert item.watch_spec["interval"] == "45m"
+
+
+@pytest.mark.asyncio
+async def test_register_refuses_other_under_a_minute_at_step_3(client, session):
+    resp = await _register_with_cadence(client, "cadencefast", cadence="other", cadence_other="30s")
+
+    assert resp.status_code == 422
+    assert await _no_item(session, "Cadence cadencefast")
+    assert "at most once a minute" in resp.text
+    assert 'x-data="registerWizard(3)"' in resp.text
+    # The field lives in a collapsed <details>: an error there must open it.
+    assert re.search(r"<details[^>]*\sopen>", resp.text)
+    assert '<option value="other" selected>Other…</option>' in resp.text
+    other = resp.text.split('name="cadence_other"')[1].split(">")[0]
+    assert 'value="30s"' in other
+    assert 'aria-invalid="true"' in other
 
 
 @pytest.mark.asyncio
@@ -650,6 +699,26 @@ async def test_register_preserves_cadence_on_validation_error(client):
     )
     assert resp.status_code == 422
     assert '<option value="6h" selected>' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_register_preserves_an_other_cadence_on_validation_error(client):
+    """A blank name re-renders step 3; Other… and what was typed stay put."""
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data={
+            "url": "https://cadencestickyother.example.com/page",
+            "source_specs": _VALID_SPEC,
+            "name": "",
+            "description": "",
+            "cadence": "other",
+            "cadence_other": "45m",
+        },
+    )
+    assert resp.status_code == 422
+    assert '<option value="other" selected>Other…</option>' in resp.text
+    assert 'value="45m"' in resp.text.split('name="cadence_other"')[1].split(">")[0]
 
 
 # ---------------------------------------------------------------------------
