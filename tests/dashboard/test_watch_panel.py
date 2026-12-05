@@ -81,7 +81,8 @@ class TestIntervals:
         """`_UNIT_LABELS` carries s/m/h/d; the minute and second arms had no
         test after the SDK-era cadence tests were retired."""
         assert format_interval("30s") == "~30 sec"
-        assert format_interval("15m") == "~15 min"
+        assert format_interval("45m") == "~45 min"
+        assert format_interval("15m") == "Every 15 minutes"  # offered since #614
         assert format_interval("1d") == "Daily"
 
 

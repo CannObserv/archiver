@@ -763,12 +763,13 @@ async def test_cadence_row_hides_its_edit_half_before_alpine_runs(client, sessio
 # CR round 1 - the editor must be able to represent what it is editing
 #
 # `watch_spec.interval` accepts the whole `^[0-9]+[smhd]$` grammar through
-# `PUT /api/v1/info-items/{id}/watch-spec`; the dashboard offers four values of
-# it. An interval outside that subset is legitimate stored policy, and both
-# halves of the row have to survive contact with one.
+# `PUT /api/v1/info-items/{id}/watch-spec`; the dashboard lists six values of
+# it (15m and 30m since archiver#614). An interval outside that subset is
+# legitimate stored policy, and both halves of the row have to survive contact
+# with one.
 # ---------------------------------------------------------------------------
 
-_OUT_OF_VOCABULARY = "30m"
+_OUT_OF_VOCABULARY = "45m"
 
 
 def _readout(html: str) -> str:
@@ -788,8 +789,8 @@ async def test_readout_and_row_one_agree_on_an_out_of_vocabulary_interval(
     """CR finding 1: one interval, one label.
 
     The readout used to build its own label from `CADENCE_LABELS`, which has no
-    entry for `30m` and fell back to the raw string - so the same value rendered
-    `~30 min` in row one and `30m` here. Both now read `format_interval`, the
+    entry for `45m` and fell back to the raw string - so the same value rendered
+    `~45 min` in row one and `45m` here. Both now read `format_interval`, the
     function that already owned this.
     """
     r = await _watching(
@@ -800,9 +801,9 @@ async def test_readout_and_row_one_agree_on_an_out_of_vocabulary_interval(
         watch_spec={"schema_version": 1, "interval": _OUT_OF_VOCABULARY},
     )
     assert r.status_code == 200
-    assert "~30 min" in _readout(r.text)
-    assert "~30 min" in _row_one_cadence(r.text)
-    assert "30m" not in _readout(r.text)
+    assert "~45 min" in _readout(r.text)
+    assert "~45 min" in _row_one_cadence(r.text)
+    assert "45m" not in _readout(r.text)
 
 
 @pytest.mark.asyncio
@@ -823,7 +824,7 @@ async def test_the_select_carries_an_out_of_vocabulary_interval_as_its_selection
         watch_spec={"schema_version": 1, "interval": _OUT_OF_VOCABULARY},
     )
     assert r.status_code == 200
-    assert '<option value="30m" selected>~30 min</option>' in r.text
+    assert '<option value="45m" selected>~45 min</option>' in r.text
     # Delegate must NOT be the selection: that is the clobber this guards.
     assert '<option value="" selected>' not in r.text
 
