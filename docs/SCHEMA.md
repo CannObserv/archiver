@@ -54,8 +54,8 @@ document; the dashboard's Registry badge reports the count
     a future reusable-policy table stays an Archiver-internal change.
     - `schema_version` (required, const 1); `interval` (optional) — a Watcher interval string.
       **Absent means "inherit"** the host's default, else Watcher's (archiver#364): a real state,
-      never a value to fill in. The column is intent; the announcement carries the resolved one. The schema validates the grammar `^[0-9]+[smhd]$`; the narrower
-      set the dashboard offers lives in `src/dashboard/cadence.py`.
+      never a value to fill in. The column is intent; the announcement carries the resolved one. The schema validates the grammar `^[0-9]+[smhd]$`; the dashboard's
+      list, its Other… field, floor and ceiling live in `src/dashboard/cadence.py`.
     - Server default `{"schema_version": 1}` — deliberately no interval, so the migration cannot
       fabricate a cadence for rows that never had one.
   - **`watch_active`** is per-item pause state, written via `PUT /info-items/{id}/watch-active`.

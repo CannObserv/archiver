@@ -21,6 +21,33 @@ function configureHtmx() {
     window.htmx.config.attributesToSettle = [];
 }
 
+/**
+ * Show a cadence select's Other… field (`#<id>-other`) only while "other" is
+ * chosen (archiver#614). Not a nested Alpine component: its `x-ref` scope would
+ * hide the cadence editor's `$refs.field` from editableField. Focus stays on
+ * the select (WCAG 3.2.2): a closed select fires `change` on each arrow key in
+ * some browsers, and Other… is last. The field is next in tab order.
+ * @param {HTMLSelectElement} select  A `select[data-cadence-choice]`.
+ */
+function syncCadenceOther(select) {
+    var wrap = document.getElementById(select.id + "-other");
+    if (wrap) { wrap.hidden = select.value !== "other"; }
+}
+
+document.addEventListener("change", function (event) {
+    var target = event.target;
+    if (target && target.matches && target.matches("select[data-cadence-choice]")) {
+        syncCadenceOther(target);
+    }
+});
+
+// The browser can restore a select's value with no `change` (Firefox on
+// reload, any browser on back/forward), leaving Other… chosen with its field
+// hidden (#614 CR 2). `pageshow` fires on both, after the restore.
+window.addEventListener("pageshow", function () {
+    document.querySelectorAll("select[data-cadence-choice]").forEach(syncCadenceOther);
+});
+
 // Register Alpine components via alpine:init so they are present before the
 // DOM walk. The CDN build fires alpine:init during Alpine.start(); registering
 // here (rather than after start()) ensures x-data components in the initial
@@ -141,6 +168,15 @@ document.addEventListener("alpine:init", function () {
                     i += 1;
                 }
                 el.selectedIndex = restored;
+                // A cadence select's Other… field (archiver#614) is restored
+                // with it: its typed value, then its visibility, which follows
+                // the restored choice.
+                if (el.hasAttribute("data-cadence-choice")) {
+                    var other = document.getElementById(el.id + "-other");
+                    var input = other && other.querySelector("input");
+                    if (input) { input.value = input.defaultValue; }
+                    syncCadenceOther(el);
+                }
             }
         };
     });
@@ -737,6 +773,8 @@ document.addEventListener("alpine:init", function () {
             itemName: "",
             description: "",
             cadence: "1d",
+            // The Other… field's text (archiver#614), read when cadence is "other".
+            cadenceOther: "",
             // "Watch active immediately" — when false, the item is provisioned
             // paused in Watcher. Defaults on; synced from the checkbox in init().
             watchActive: true,
@@ -761,6 +799,9 @@ document.addEventListener("alpine:init", function () {
             // in the Step 4 review summary. Reads the label off the server-rendered
             // <option> so the vocabulary stays single-sourced (no hardcoded map).
             get cadenceLabel() {
+                if (this.cadence === "other") {
+                    return this.cadenceOther.trim() || "Other (not set)";
+                }
                 var el = this.$refs.cadenceInput;
                 if (el) {
                     var opt = el.querySelector('option[value="' + this.cadence + '"]');
@@ -855,6 +896,8 @@ document.addEventListener("alpine:init", function () {
                 if (descEl && descEl.value) { this.description = descEl.value; }
                 var cadEl = this.$refs.cadenceInput;
                 if (cadEl && cadEl.value) { this.cadence = cadEl.value; }
+                var cadOtherEl = this.$refs.cadenceOtherInput;
+                if (cadOtherEl) { this.cadenceOther = cadOtherEl.value; }
                 var waEl = this.$refs.watchActiveInput;
                 if (waEl) { this.watchActive = waEl.checked; }
             },

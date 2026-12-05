@@ -18,7 +18,7 @@ from src.core.services.domain_policy import update_domain
 from src.core.services.fetch_policy import producer_enabled
 from src.core.services.registry_announcement import domain_suspended
 from src.core.watch_spec_schema.validator import validate_domain_watch_spec
-from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS
+from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, clamp_pagination, pagination
@@ -303,30 +303,35 @@ def _stored_interval(domain: Domain) -> str | None:
     return interval if isinstance(interval, str) else None
 
 
-def _policy_refusal(domain: Domain, min_interval_seconds: str, default_interval: str) -> str | None:
-    """Why the posted policy is refused, or ``None`` when it may be stored.
+def _policy_refusal(
+    domain: Domain, min_interval_seconds: str, default_interval: str, default_interval_other: str
+) -> tuple[str | None, str]:
+    """``(refusal, interval)``: why the posted policy is refused (``None`` when
+    it may be stored), and the cadence to store (``""`` clears it).
 
-    The cadence is held to the dashboard's vocabulary, like the item cadence
-    editor, except that the interval already stored passes: an imported or
-    API-set value must not strand the operator on re-save. The API takes the
-    full grammar.
+    The cadence goes through ``resolve_cadence`` like the item cadence editor
+    (archiver#614): a listed value, or Other… held to the grammar and a
+    one-minute floor, except that the interval already stored passes back
+    unfloored - an imported or API-set value must not strand the operator on
+    re-save. The API takes the full grammar.
     """
     try:
         seconds = float(min_interval_seconds)
     except ValueError:
-        return "The minimum interval must be a number of seconds."
+        return "The minimum interval must be a number of seconds.", ""
     if not math.isfinite(seconds) or seconds < 0:
-        return "The minimum interval must be a finite number of seconds, 0 or more."
-    stored = _stored_interval(domain)
-    if default_interval and default_interval not in CADENCE_OPTIONS and default_interval != stored:
-        return f"“{default_interval}” is not one of the offered cadences."
-    if default_interval:
-        ok, _errors = validate_domain_watch_spec(
-            {"schema_version": 1, "interval": default_interval}
+        return "The minimum interval must be a finite number of seconds, 0 or more.", ""
+    try:
+        interval = resolve_cadence(
+            default_interval, default_interval_other, stored=_stored_interval(domain)
         )
+    except CadenceRefused as e:
+        return str(e), ""
+    if interval:
+        ok, _errors = validate_domain_watch_spec({"schema_version": 1, "interval": interval})
         if not ok:
-            return f"“{default_interval}” is not a valid interval."
-    return None
+            return f"“{interval}” is not a valid interval.", ""
+    return None, interval
 
 
 @router.post("/{name}/fetch-policy")
@@ -335,6 +340,7 @@ async def update_fetch_policy(
     request: Request,
     min_interval_seconds: str = Form(default=""),
     default_interval: str = Form(default=""),
+    default_interval_other: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
@@ -347,9 +353,10 @@ async def update_fetch_policy(
     values), the price of a no-JS path on an operator screen.
     """
     domain = await _get_domain_or_404(name, session)
-    refusal = _policy_refusal(domain, min_interval_seconds.strip(), default_interval.strip())
+    refusal, interval = _policy_refusal(
+        domain, min_interval_seconds.strip(), default_interval.strip(), default_interval_other
+    )
     if refusal is None:
-        interval = default_interval.strip()
         domain = await update_domain(
             session,
             name,

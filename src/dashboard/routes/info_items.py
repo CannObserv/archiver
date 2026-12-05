@@ -116,7 +116,7 @@ from src.core.tools.swap_primary_source import (
 )
 from src.core.url_canonicalization import canonicalize_url
 from src.core.watch_spec_schema.validator import validate_watch_spec
-from src.dashboard.cadence import CADENCE_LABELS, CADENCE_OPTIONS
+from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.notification_form import event_labels
@@ -2323,6 +2323,7 @@ async def set_watch_cadence(
     item_id: str,
     request: Request,
     interval: str = Form(default=""),
+    interval_other: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
@@ -2339,11 +2340,11 @@ async def set_watch_cadence(
     "inherit" unreachable once an interval had ever been set, the same
     reasoning the API's whole-document ``PUT /watch-spec`` gives.
 
-    ``interval`` is validated against the dashboard's offered vocabulary, not
-    just the schema. The schema admits any ``^[0-9]+[smhd]$``; the dropdown is a
-    deliberately narrower UI subset, and a hand-posted value outside it is a
-    mistake worth refusing rather than a power-user feature — the API route is
-    the escape hatch for the full grammar.
+    ``interval`` is the select's choice and ``interval_other`` the Other…
+    field's (archiver#614), parsed by ``resolve_cadence``: a listed value,
+    blank, or a typed interval held to the grammar and a one-minute floor. A
+    hand-posted choice outside the list is still refused - Other… is how an
+    unlisted interval is asked for.
     """
     item = await _resolve_item(item_id, session)
 
@@ -2352,16 +2353,15 @@ async def set_watch_cadence(
     if not await is_announceable(session, item.info_item_id):
         return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))
 
-    # The item's *own* stored interval passes even when the dropdown does not
-    # offer it (CR round 1, finding 2). The guard is aimed at a hand-posted value
-    # the dashboard never offered; re-submitting the item's own interval
-    # is a no-op, and refusing it would strand the operator on every item the API
-    # configured through the full grammar. Nothing is loosened by this: an
-    # interval that reaches the write still has to satisfy the schema below, so a
-    # hand-edited row holding garbage is refused there rather than announced.
+    # The item's *own* stored interval passes back unfloored (CR round 1,
+    # finding 2): re-submitting it is a no-op, and refusing it would strand the
+    # operator on every item the API configured through the full grammar. It is
+    # still held to the grammar, so a hand-edited row holding garbage is refused.
     own_interval = (item.watch_spec or {}).get("interval") or ""
-    if interval and interval not in CADENCE_OPTIONS and interval != own_interval:
-        return _watcher_response(("error", f"“{interval}” is not one of the offered cadences."))
+    try:
+        interval = resolve_cadence(interval, interval_other, stored=own_interval or None)
+    except CadenceRefused as e:
+        return _watcher_response(("error", str(e)))
 
     document: dict[str, object] = {"schema_version": 1}
     if interval:
@@ -2369,7 +2369,7 @@ async def set_watch_cadence(
 
     ok, errors = validate_watch_spec(document)
     if not ok:
-        # Belt and braces: the vocabulary check above should make this
+        # Belt and braces: resolve_cadence above should make this
         # unreachable. If the two ever disagree, refuse rather than announce a
         # document the consumer will fail to parse.
         logger.error("Dashboard built an invalid watch_spec for InfoItem %s: %s", item_id, errors)

@@ -777,6 +777,10 @@ async def test_fetch_policy_empty_interval_clears_the_cadence(client, session):
         {"min_interval_seconds": "fast", "default_interval": ""},
         {"min_interval_seconds": "", "default_interval": ""},
         {"min_interval_seconds": "1", "default_interval": "13h"},  # not offered
+        # archiver#614: Other… is held to the grammar and a one-minute floor.
+        {"min_interval_seconds": "1", "default_interval": "other", "default_interval_other": "30s"},
+        {"min_interval_seconds": "1", "default_interval": "other", "default_interval_other": "x"},
+        {"min_interval_seconds": "1", "default_interval": "other", "default_interval_other": ""},
     ],
 )
 async def test_fetch_policy_refuses_bad_input_and_writes_nothing(client, session, data):
@@ -807,14 +811,71 @@ async def test_fetch_policy_keeps_a_stored_interval_the_dropdown_does_not_offer(
     await session.flush()
 
     page = await client.get("/dashboard/domains/policy-odd.example.com", headers=_HEADERS)
-    assert re.search(r'<option value="13h"\s+selected', page.text)
+    # archiver#614: shown as Other… with its field filled.
+    assert '<option value="other" selected>Other…</option>' in page.text
+    other = page.text.split('name="default_interval_other"')[1].split(">")[0]
+    assert 'value="13h"' in other
 
     r = await client.post(
         "/dashboard/domains/policy-odd.example.com/fetch-policy",
         headers={**_HEADERS, "HX-Request": "true"},
-        data={"min_interval_seconds": "2", "default_interval": "13h"},
+        data={
+            "min_interval_seconds": "2",
+            "default_interval": "other",
+            "default_interval_other": "13h",
+        },
     )
     assert '"level": "success"' in r.headers["HX-Trigger"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_policy_keeps_a_stored_interval_under_the_floor(client, session):
+    """An imported 30s default must not block saving the minimum interval beside it."""
+    session.add(
+        _make_domain(
+            "policy-fast.example.com", default_watch_spec={"schema_version": 1, "interval": "30s"}
+        )
+    )
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/policy-fast.example.com/fetch-policy",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={
+            "min_interval_seconds": "2",
+            "default_interval": "other",
+            "default_interval_other": "30s",
+        },
+    )
+
+    assert '"level": "success"' in r.headers["HX-Trigger"]
+    domain = (await session.execute(_domain_q("policy-fast.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.min_interval_seconds == 2.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("posted", "stored"),
+    [
+        ({"default_interval": "15m"}, "15m"),
+        ({"default_interval": "other", "default_interval_other": "45m"}, "45m"),
+    ],
+)
+async def test_fetch_policy_stores_a_sub_hourly_default(client, session, posted, stored):
+    session.add(_make_domain("policy-subhourly.example.com"))
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/policy-subhourly.example.com/fetch-policy",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"min_interval_seconds": "1", **posted},
+    )
+
+    assert '"level": "success"' in r.headers["HX-Trigger"]
+    domain = (await session.execute(_domain_q("policy-subhourly.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.default_watch_spec == {"schema_version": 1, "interval": stored}
 
 
 @pytest.mark.asyncio
