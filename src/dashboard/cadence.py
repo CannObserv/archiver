@@ -10,8 +10,8 @@ module is the UI subset, not the vocabulary.
 Cadence became Archiver-owned in archiver#150 (``info_items.watch_spec``), and
 the control-plane cutover (archiver#158) made this vocabulary the *editor's* as
 well as the registration form's: the InfoItem detail panel's cadence selector is
-built from ``CADENCE_LABELS``, and ``POST /watch-cadence`` validates against
-``CADENCE_OPTIONS`` rather than the schema alone. Nothing reads Watcher's
+built from ``CADENCE_LABELS``, and ``POST /watch-cadence`` parses through
+``resolve_cadence`` below rather than the schema alone. Nothing reads Watcher's
 ``default_schedule_config`` any more — that display moved to ``watch_spec`` in
 archiver#151.
 
