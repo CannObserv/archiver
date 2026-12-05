@@ -490,8 +490,8 @@ async def test_dashboard_register_announces_the_chosen_cadence_and_pause_state(c
 
 @pytest.mark.asyncio
 async def test_dashboard_register_falls_back_to_the_default_spec(client, session):
-    """An unrecognised cadence must not fabricate an interval — the column
-    default stands, which spells 'delegate to the consumer's own default'."""
+    """No cadence must not fabricate an interval — the column default stands,
+    which spells 'delegate to the consumer's own default'."""
     resp = await client.post(
         "/dashboard/register",
         headers=DASH_HEADERS,
@@ -500,7 +500,6 @@ async def test_dashboard_register_falls_back_to_the_default_spec(client, session
             "source_specs": _FULL_PAGE_SPECS_JSON,
             "name": "Default Cadence",
             "description": "",
-            "cadence": "not-an-option",
             "watch_active": "on",
         },
         follow_redirects=False,
@@ -511,6 +510,28 @@ async def test_dashboard_register_falls_back_to_the_default_spec(client, session
     assert len(rows) == 1
     assert rows[0]["watch_spec"] == DEFAULT_WATCH_SPEC
     assert rows[0]["active"] is True
+
+
+@pytest.mark.asyncio
+async def test_dashboard_register_refuses_an_unrecognised_cadence_unannounced(client, session):
+    """archiver#614: an unrecognised cadence is refused at step 3, not silently
+    dropped to the default - and nothing is announced."""
+    resp = await client.post(
+        "/dashboard/register",
+        headers=DASH_HEADERS,
+        data={
+            "url": "https://example.com/register-bad-cadence",
+            "source_specs": _FULL_PAGE_SPECS_JSON,
+            "name": "Bad Cadence",
+            "description": "",
+            "cadence": "not-an-option",
+            "watch_active": "on",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 422
+
+    assert await _registry_rows(session) == []
 
 
 @pytest.mark.asyncio
