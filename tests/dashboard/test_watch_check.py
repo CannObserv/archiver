@@ -217,6 +217,28 @@ async def test_no_status_has_a_header_holding_check_now_alone(
 
 
 @pytest.mark.asyncio
+async def test_a_check_in_flight_holds_the_first_report_poll_back(
+    client, session, bind_source, check_on
+):
+    """archiver#613 CR 1: both polls wait on Watcher's first frame. Had the report
+    poll's swap landed first, Check now would re-render already done and its
+    "Checked" toast - the outcome the operator asked for - would never fire."""
+    item = InfoItem(name="check-now beside the report poll", watch_active=True)
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=f"check-report-poll-{item.info_item_id}")
+    item.announced_at = datetime.now(UTC) - timedelta(seconds=5)
+    session.add(_command(item))
+    await session.flush()
+
+    html = (await _section(client, item)).text
+
+    assert "NO STATUS YET" in html
+    assert "Check pending" in html
+    assert 'id="watch-report-poll"' not in html
+
+
+@pytest.mark.asyncio
 async def test_no_status_with_the_switch_off_renders_no_empty_header(
     client, session, bind_source, check_off
 ):

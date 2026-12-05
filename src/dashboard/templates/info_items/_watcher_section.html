@@ -58,8 +58,11 @@
         {#- archiver#613: re-read the section until Watcher's first report, on #604's
             pattern - a 204 until then, then the `watching` section. No toast: not an
             outcome the operator asked for. Waits while an editor is open (#604 CR 2),
-            and stops at the drift window, so a never-reported item doesn't poll forever. -#}
-        {% if watch.report_polls %}<span id="watch-report-poll" hidden
+            and stops at the drift window, so a never-reported item doesn't poll forever.
+            Held back while Check now polls (#613 CR 1): both wait on the same first frame,
+            and this swap landing first would cost the check its "Checked" toast. The
+            check's own watcherUpdated refresh renders this poll again if still unreported. -#}
+        {% if watch.report_polls and not (check and check.polls) %}<span id="watch-report-poll" hidden
               hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?awaiting=report"
               hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
               hx-target="#watcher-section"
