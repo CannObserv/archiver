@@ -13,6 +13,8 @@ here, which is the intent. Run::
 - ``browser`` (session): one headless Chromium (the pinned headless shell).
 - ``open_page``: a fresh context per call, with the dashboard's ``X-ExeDev-*``
   identity, a viewport, touch, and reduced-motion and color-scheme emulation.
+- ``htmx_bound(page, selector)``: wait until htmx has bound every form under
+  ``selector``. Call it before a keyboard submit on content just swapped in.
 
 Rows a test commits are its own to delete. The one row the server writes itself,
 the ``AppUser`` an authed dashboard GET upserts, ``open_page`` deletes after each
@@ -68,6 +70,24 @@ async def browser() -> AsyncIterator[Browser]:
 
 
 OpenPage = Callable[..., Awaitable[Page]]
+
+
+async def htmx_bound(page: Page, selector: str) -> None:
+    """Wait until htmx has processed every form under ``selector``, and there is one.
+
+    htmx binds swapped-in content in a settle task, ~20 ms *after* the swap that
+    makes it visible. An Enter inside that window submits the form natively and
+    reloads the page (PR #570's first CI run; #606). The marker is htmx 2.0.8's
+    own per-element init flag.
+    """
+    await page.wait_for_function(
+        """(selector) => {
+            const forms = [...document.querySelectorAll(selector + ' form')];
+            return forms.length > 0 && forms.every(
+                (f) => f['htmx-internal-data'] && f['htmx-internal-data'].firstInitCompleted);
+        }""",
+        arg=selector,
+    )
 
 
 @pytest.fixture

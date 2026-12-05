@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.core.models import CaptureCommand, ChangesOutboxRow, InfoSource
 from src.dashboard.capture_view import POLL_SECONDS
-from tests.browser.conftest import OpenPage
+from tests.browser.conftest import OpenPage, htmx_bound
 
 CARD = "#capture-card"
 #: Long enough for one poll tick to land, and for a second to show a duplicate.
@@ -76,23 +76,13 @@ async def _count(page: Page, log: str, needle: str) -> int:
     return await page.evaluate(f"window.{log}.filter((b) => b.includes({needle!r})).length")
 
 
-async def _bound(page: Page) -> None:
-    """Wait until htmx has processed the card's form (see test_watch_check_header)."""
-    await page.wait_for_function(
-        f"""() => {{
-            const f = document.querySelector('{CARD} form');
-            return f && f['htmx-internal-data'] && f['htmx-internal-data'].firstInitCompleted;
-        }}"""
-    )
-
-
 async def test_a_capture_that_closes_is_announced_once(
     open_page: OpenPage, test_engine, source_id: str
 ) -> None:
     page = await open_page(f"/dashboard/info-sources/{source_id}")
     button = page.locator(f"{CARD} button", has_text="Capture now")
     await button.wait_for()
-    await _bound(page)
+    await htmx_bound(page, CARD)
     await _record(page)
     navigations: list[str] = []
     page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)

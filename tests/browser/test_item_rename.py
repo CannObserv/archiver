@@ -22,7 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from src.core.models import InfoItem
-from tests.browser.conftest import DESKTOP, PHONE, OpenPage
+from tests.browser.conftest import DESKTOP, PHONE, OpenPage, htmx_bound
 
 _NAME = "WSLCB - Rules"
 _SUFFIX = " - Cannabis Observer"
@@ -57,16 +57,6 @@ async def _focused_on(page: Page, element_id: str) -> None:
     )
 
 
-async def _bound(page: Page) -> None:
-    """Wait until htmx has processed the row's form (#485: it binds ~20 ms late)."""
-    await page.wait_for_function(
-        """() => {
-            const f = document.querySelector('#ii-name form');
-            return f && f['htmx-internal-data'] && f['htmx-internal-data'].firstInitCompleted;
-        }"""
-    )
-
-
 async def _open_editor(page: Page) -> None:
     await page.get_by_role("button", name="Edit name").focus()
     await page.keyboard.press("Enter")
@@ -77,7 +67,7 @@ async def test_rename_by_keyboard_cancel_then_save(
     open_page: OpenPage, test_engine, item_id: str
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
-    await _bound(page)
+    await htmx_bound(page, "#ii-name")
     navigations: list[str] = []
     page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)
     assert await page.title() == _NAME + _SUFFIX
@@ -116,7 +106,7 @@ async def test_a_blank_save_is_refused_inline(
     open_page: OpenPage, test_engine, item_id: str
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
-    await _bound(page)
+    await htmx_bound(page, "#ii-name")
 
     await _open_editor(page)
     await page.keyboard.press("ControlOrMeta+A")
