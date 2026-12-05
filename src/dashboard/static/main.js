@@ -41,6 +41,13 @@ document.addEventListener("change", function (event) {
     }
 });
 
+// The browser can restore a select's value with no `change` (Firefox on
+// reload, any browser on back/forward), leaving Other… chosen with its field
+// hidden (#614 CR 2). `pageshow` fires on both, after the restore.
+window.addEventListener("pageshow", function () {
+    document.querySelectorAll("select[data-cadence-choice]").forEach(syncCadenceOther);
+});
+
 // Register Alpine components via alpine:init so they are present before the
 // DOM walk. The CDN build fires alpine:init during Alpine.start(); registering
 // here (rather than after start()) ensures x-data components in the initial

@@ -142,3 +142,22 @@ describe("registerWizard with Other…", function () {
         expect(data.cadenceLabel).toBe("Daily");
     });
 });
+
+describe("restored form state (#614 CR 2)", function () {
+    beforeEach(function () {
+        document.body.innerHTML = "";
+    });
+
+    it("re-syncs on pageshow, when the browser restored the select without a change", async function () {
+        // Firefox restores form values on reload, and back/forward does in any
+        // browser, without firing `change`: Other… shown, its field hidden.
+        await boot(listed);
+        const select = document.getElementById("c");
+        select.value = "other";
+        expect(document.getElementById("c-other").hidden).toBe(true);
+
+        window.dispatchEvent(new Event("pageshow"));
+
+        expect(document.getElementById("c-other").hidden).toBe(false);
+    });
+});
