@@ -125,3 +125,8 @@ def test_validate_wait_reports_in_the_sweep_shape():
 )
 def test_wait_summary_phrases_a_stored_text(text, phrase):
     assert wait_summary(text) == phrase
+
+
+def test_wait_text_spells_an_invalid_map_as_stored():
+    """CR 1: a stored map the grammar refuses still has a history text."""
+    assert wait_text({"seconds": 45, "kind": "delay"}) == '{"kind":"delay","seconds":45}'

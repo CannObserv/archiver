@@ -24,8 +24,9 @@ parse CSS: a selector the browser can't parse still comes back
 strict, and ``canonical_wait`` drops the fields a kind doesn't use. The Emit's
 dump carries explicit nulls (``{"kind": "networkidle", "selector": null,
 "seconds": null}``), so a stored map is never compared with an Emit dump.
-``wait_text`` spells the canonical map as compact JSON with sorted keys, which
-is the ``fetch_discontinuities`` before and after text.
+``wait_text`` spells a map as compact JSON with sorted keys, which is the
+``fetch_discontinuities`` before and after text; it does not validate, so an
+invalid stored map can still be replaced.
 """
 
 from __future__ import annotations
@@ -109,11 +110,18 @@ def canonical_wait(document: Any) -> dict[str, Any] | None:
 
 
 def wait_text(document: Any) -> str | None:
-    """The canonical map as compact, key-sorted JSON; ``None`` for no condition."""
-    canonical = canonical_wait(document)
-    if canonical is None:
+    """The map as compact, key-sorted JSON, null fields dropped; ``None`` for no condition.
+
+    Not validated: it spells history, and a stored map the grammar now refuses
+    (written by hand, or under an older bound) is recorded as it was stored, so
+    replacing it is never blocked by it (CR 1). A map that passes the grammar
+    spells the same as its canonical form.
+    """
+    if document is None:
         return None
-    return json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    if isinstance(document, dict):
+        document = {k: v for k, v in document.items() if v is not None}
+    return json.dumps(document, sort_keys=True, separators=(",", ":"))
 
 
 def wait_summary(text: str | None) -> str:

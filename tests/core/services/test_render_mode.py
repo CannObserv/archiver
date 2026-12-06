@@ -658,3 +658,34 @@ async def test_a_wait_change_logs_both_texts(session, caplog):
 
     (record,) = [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
     assert (record.wait_before, record.wait_after) == (None, PREFILED_TEXT)
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_stored_wait_can_be_replaced_and_is_recorded_as_stored(session):
+    """CR 1: the audit's remedy for a flagged wait is to set it again. The
+    "before" is history, recorded as stored, never re-judged by the grammar."""
+    source = await _bound_source(session, render="browser")
+    source.wait = {"kind": "delay", "seconds": 45}  # over the bound: hand-written
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity, match='"seconds":45'):
+        await set_render(
+            session,
+            source.info_source_id,
+            "browser",
+            wait=PREFILED,
+            acknowledge_discontinuity=False,
+            actor=ACTOR,
+        )
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait=PREFILED,
+        acknowledge_discontinuity=True,
+        actor=ACTOR,
+    )
+
+    assert result.source.wait == PREFILED
+    (row,) = await _discontinuities(session)
+    assert (row.before_value, row.after_value) == ('{"kind":"delay","seconds":45}', PREFILED_TEXT)
