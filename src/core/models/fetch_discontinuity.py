@@ -6,10 +6,12 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 from ulid import ULID
 
+from src.core.browser_wait import wait_summary
 from src.core.models.base import Base, ULIDType, generate_ulid
 
-#: What moved. ``render`` is #379's mode; ``user_agent`` is #376 D3's resolved UA.
-DISCONTINUITY_FIELDS: tuple[str, ...] = ("render", "user_agent")
+#: What moved. ``render`` is #379's mode; ``user_agent`` is #376 D3's resolved UA;
+#: ``wait`` is #615's browser wait condition, as ``browser_wait.wait_text``.
+DISCONTINUITY_FIELDS: tuple[str, ...] = ("render", "user_agent", "wait")
 #: How the change was made. ``backfill`` is a row written by hand from the
 #: WARNING, for a change made before this table existed (D8).
 DISCONTINUITY_SURFACES: tuple[str, ...] = ("api", "dashboard", "backfill")
@@ -45,7 +47,8 @@ class FetchDiscontinuityRow(Base):
     )
     field: Mapped[str] = mapped_column(Text, nullable=False)
     before_value: Mapped[str | None] = mapped_column(Text, nullable=True)
-    """For ``user_agent``, ``NULL`` is Watcher's pin (no override)."""
+    """For ``user_agent``, ``NULL`` is Watcher's pin (no override); for ``wait``,
+    no condition."""
     after_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     domain_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     """The host whose Domain save moved this source (#376); ``NULL`` for a source save."""
@@ -73,6 +76,8 @@ class FetchDiscontinuityRow(Base):
             before = self.before_value or "Watcher's default"
             after = self.after_value or "Watcher's default"
             return f"user agent {before} → {after}"
+        if self.field == "wait":
+            return f"wait {wait_summary(self.before_value)} → {wait_summary(self.after_value)}"
         return f"{self.field} {self.before_value} → {self.after_value}"
 
     __mapper_args__ = {"eager_defaults": True}

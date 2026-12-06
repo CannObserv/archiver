@@ -54,6 +54,13 @@ class InfoSource(Base):
     Announced on ``info.registry`` beside ``active``, ``http`` as ``null``
     (``src.core.services.registry_announcement.wire_render``). Changed only through
     ``set_render``: a change is a fingerprint discontinuity."""
+    wait: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    """What a ``browser`` fetch waits for after ``load`` before Replicator stores
+    the DOM (archiver#615, cannobserv#820): a ``src.core.browser_wait.BrowserWait``
+    map, stored canonical. ``NULL`` = no condition: store at ``load``. Only under
+    ``render = 'browser'`` (``ck_info_sources_wait_browser``; co-core's Emit refuses
+    any other pairing). Announced beside ``render``; changed only through
+    ``set_render``, where a change is a fingerprint discontinuity."""
     last_observed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -83,5 +90,7 @@ class InfoSource(Base):
         Index("ix_info_sources_domain_name", "domain_name"),
         # co-core's RenderMode exactly (tests/core/services/test_render_mode.py).
         CheckConstraint("render IN ('http', 'browser')", name="ck_info_sources_render"),
+        # A wait beside http makes every announcement of the source raise (#615).
+        CheckConstraint("wait IS NULL OR render = 'browser'", name="ck_info_sources_wait_browser"),
         {"schema": "information"},
     )

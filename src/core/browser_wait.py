@@ -109,6 +109,24 @@ def wait_text(document: Any) -> str | None:
     return json.dumps(canonical, sort_keys=True, separators=(",", ":"))
 
 
+def wait_summary(text: str | None) -> str:
+    """A ``wait_text`` value in a phrase: ``none``, ``networkidle``,
+    ``selector <css>`` or ``delay <n> s``. A text that no longer parses is shown
+    as stored rather than raising: the row is history."""
+    if text is None:
+        return "none"
+    try:
+        wait = json.loads(text)
+        kind = wait["kind"]
+    except (ValueError, TypeError, KeyError):
+        return text
+    if kind == "selector":
+        return f"selector {wait.get('selector')}"
+    if kind == "delay":
+        return f"delay {wait.get('seconds'):g} s"
+    return str(kind)
+
+
 def wait_emit(wait: BrowserWait | None) -> Any:
     """co-core's producer variant for ``wait``, or ``None``."""
     if wait is None:

@@ -15,6 +15,7 @@ from src.core.browser_wait import (
     canonical_wait,
     validate_wait,
     wait_emit,
+    wait_summary,
     wait_text,
 )
 
@@ -110,3 +111,17 @@ def test_validate_wait_reports_in_the_sweep_shape():
     ok, errors = validate_wait({"kind": "delay", "seconds": 0})
     assert ok is False
     assert errors and all(set(e) == {"path", "message"} for e in errors)
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        (None, "none"),
+        ('{"kind":"networkidle"}', "networkidle"),
+        ('{"kind":"selector","selector":"#a, #b"}', "selector #a, #b"),
+        ('{"kind":"delay","seconds":2.5}', "delay 2.5 s"),
+        ("not json", "not json"),
+    ],
+)
+def test_wait_summary_phrases_a_stored_text(text, phrase):
+    assert wait_summary(text) == phrase

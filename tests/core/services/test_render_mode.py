@@ -11,6 +11,9 @@ Replicator carries it out (replicator#63). Covers:
    stored, re-announced (each item's generation bumped) and logged at WARNING.
 4. The change names the latest revision's media type when it is not HTML,
    since Replicator closes a non-HTML document ``not_fetchable`` under browser.
+5. The browser wait condition (archiver#615): stored canonical beside
+   ``render``, only under ``browser`` (a CHECK), announced, gated and recorded
+   like a flip, and cleared by a flip to ``http``.
 """
 
 import logging
@@ -20,6 +23,7 @@ from typing import get_args
 import pytest
 from co_core.pure.adapters.bus.envelope import payload_from_dict
 from co_core.pure.models.changes import RenderMode
+from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from ulid import ULID
@@ -40,6 +44,7 @@ from src.core.services.render_mode import (
     DEFAULT_RENDER,
     RENDER_MODES,
     RenderDiscontinuity,
+    WaitNeedsBrowser,
     non_html_media_type,
     set_render,
 )
@@ -411,3 +416,245 @@ async def test_a_change_back_to_http_never_flags_the_media_type(session):
         )
 
     assert caught.value.change.not_fetchable_media_type is None
+
+
+# --- 5. The wait condition (archiver#615) -----------------------------------
+
+PREFILED = {
+    "kind": "selector",
+    "selector": "#prefiledBillsTable tbody tr, #prefiledBillsTable #no-data",
+}
+PREFILED_TEXT = (
+    '{"kind":"selector","selector":"#prefiledBillsTable tbody tr, #prefiledBillsTable #no-data"}'
+)
+
+
+@pytest.mark.asyncio
+async def test_a_new_source_has_no_wait(session):
+    source = await _bound_source(session)
+    await session.refresh(source)
+
+    assert source.wait is None
+
+
+@pytest.mark.asyncio
+async def test_the_column_refuses_a_wait_beside_http(session):
+    """The invariant co-core's Emit enforces: a stored one would fail every announcement."""
+    source = InfoSource(url="https://example.test/w", source_specs=_SPECS, wait=PREFILED)
+    session.add(source)
+    with pytest.raises(IntegrityError, match="ck_info_sources_wait_browser"):
+        await session.flush()
+    await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_a_browser_source_stores_a_wait_and_a_cleared_one_is_sql_null(session):
+    source = await _bound_source(session, render="browser")
+    source.wait = PREFILED
+    await session.flush()
+    source.wait = None
+    await session.flush()
+
+    stored = await session.execute(
+        text("SELECT wait IS NULL FROM information.info_sources WHERE info_source_id = :id"),
+        {"id": str(source.info_source_id)},
+    )
+    assert stored.scalar_one() is True
+
+
+@pytest.mark.asyncio
+async def test_a_wait_change_without_the_acknowledgement_is_refused(session):
+    source = await _bound_source(session, render="browser")
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(
+            session,
+            source.info_source_id,
+            "browser",
+            wait=PREFILED,
+            acknowledge_discontinuity=False,
+            actor=ACTOR,
+        )
+
+    change = caught.value.change
+    assert (change.before, change.after) == ("browser", "browser")
+    assert (change.wait_before, change.wait_after) == (None, PREFILED)
+    assert change.as_data()["wait_after"] == PREFILED
+    await session.refresh(source)
+    assert source.wait is None
+    assert await _registry_payloads(session) == []
+
+
+@pytest.mark.asyncio
+async def test_an_acknowledged_wait_is_stored_announced_and_recorded(session):
+    source = await _bound_source(session, items=2, render="browser")
+
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait={**PREFILED, "seconds": None},
+        acknowledge_discontinuity=True,
+        actor=ACTOR,
+    )
+
+    assert result.source.wait == PREFILED  # canonical: the explicit null is dropped
+    assert result.announced == 2
+    payloads = await _registry_payloads(session)
+    assert len(payloads) == 2
+    for payload in payloads:
+        assert payload["render"] == "browser"
+        assert payload["wait"]["kind"] == "selector"
+        assert payload["wait"]["selector"] == PREFILED["selector"]
+        assert payload_from_dict(payload).wait["selector"] == PREFILED["selector"]
+    (row,) = await _discontinuities(session)
+    assert (row.field, row.before_value, row.after_value) == ("wait", None, PREFILED_TEXT)
+    assert result.discontinuities == (row,)
+
+
+@pytest.mark.asyncio
+async def test_a_flip_to_browser_with_a_wait_is_one_save_two_records(session):
+    source = await _bound_source(session)
+
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait={"kind": "networkidle"},
+        acknowledge_discontinuity=True,
+        actor=ACTOR,
+    )
+
+    assert result.announced == 1
+    assert await _generations(session, source) == [1]
+    rows = {r.field: (r.before_value, r.after_value) for r in await _discontinuities(session)}
+    assert rows == {
+        "render": ("http", "browser"),
+        "wait": (None, '{"kind":"networkidle"}'),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_flip_to_http_clears_the_wait(session):
+    """The kinder default (#615 decision 3): the card owns both fields."""
+    source = await _bound_source(session, render="browser")
+    source.wait = PREFILED
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(
+            session, source.info_source_id, "http", acknowledge_discontinuity=False, actor=ACTOR
+        )
+    assert caught.value.change.wait_after is None
+
+    await set_render(
+        session, source.info_source_id, "http", acknowledge_discontinuity=True, actor=ACTOR
+    )
+
+    await session.refresh(source)
+    assert (source.render, source.wait) == ("http", None)
+    (payload,) = await _registry_payloads(session)
+    assert payload["render"] is None
+    assert payload["wait"] is None
+    rows = {r.field: (r.before_value, r.after_value) for r in await _discontinuities(session)}
+    assert rows == {"render": ("browser", "http"), "wait": (PREFILED_TEXT, None)}
+
+
+@pytest.mark.asyncio
+async def test_a_wait_beside_http_is_refused_before_anything_is_stored(session):
+    source = await _bound_source(session)
+
+    with pytest.raises(WaitNeedsBrowser):
+        await set_render(
+            session,
+            source.info_source_id,
+            "http",
+            wait={"kind": "networkidle"},
+            acknowledge_discontinuity=True,
+            actor=ACTOR,
+        )
+
+    assert await _registry_payloads(session) == []
+    assert await _discontinuities(session) == []
+
+
+@pytest.mark.asyncio
+async def test_a_wait_over_replicators_bound_is_refused(session):
+    """co-core's registry Emit would announce it; Replicator would refuse every fetch."""
+    source = await _bound_source(session, render="browser")
+
+    with pytest.raises(ValidationError):
+        await set_render(
+            session,
+            source.info_source_id,
+            "browser",
+            wait={"kind": "delay", "seconds": 31},
+            acknowledge_discontinuity=True,
+            actor=ACTOR,
+        )
+
+
+@pytest.mark.asyncio
+async def test_omitting_the_wait_keeps_it_and_saving_it_again_is_a_no_op(session):
+    source = await _bound_source(session, render="browser")
+    source.wait = PREFILED
+    await session.flush()
+
+    kept = await set_render(
+        session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+    )
+    same = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait={"selector": PREFILED["selector"], "kind": "selector"},
+        acknowledge_discontinuity=False,
+        actor=ACTOR,
+    )
+
+    assert kept.change is None and same.change is None
+    assert kept.source.wait == PREFILED
+    assert await _registry_payloads(session) == []
+
+
+@pytest.mark.asyncio
+async def test_clearing_the_wait_records_it(session):
+    source = await _bound_source(session, render="browser")
+    source.wait = {"kind": "networkidle"}
+    await session.flush()
+
+    result = await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait=None,
+        acknowledge_discontinuity=True,
+        actor=ACTOR,
+    )
+
+    assert result.source.wait is None
+    (row,) = await _discontinuities(session)
+    assert (row.field, row.before_value, row.after_value) == (
+        "wait",
+        '{"kind":"networkidle"}',
+        None,
+    )
+    assert row.summary == "wait networkidle → none"
+
+
+@pytest.mark.asyncio
+async def test_a_wait_change_logs_both_texts(session, caplog):
+    source = await _bound_source(session, render="browser")
+    caplog.set_level(logging.WARNING, logger="src.core.services.render_mode")
+
+    await set_render(
+        session,
+        source.info_source_id,
+        "browser",
+        wait=PREFILED,
+        acknowledge_discontinuity=True,
+        actor=ACTOR,
+    )
+
+    (record,) = [r for r in caplog.records if r.getMessage() == "fetch render mode changed"]
+    assert (record.wait_before, record.wait_after) == (None, PREFILED_TEXT)
