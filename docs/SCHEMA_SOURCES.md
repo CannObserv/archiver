@@ -65,12 +65,31 @@ and here.
   is for HTML only: Replicator closes a download or a non-HTML document `not_fetchable`. Once
   #376 stores fetch headers, its D5 refusal (a change to `browser` while the source carries any
   header but `user-agent`, or a credential) belongs in `set_render`.
+  `wait JSONB NULL` (archiver#615, cannobserv#820) — what a `browser` fetch waits for after
+  `load` before Replicator stores the DOM: `{"kind": "networkidle"}`, `{"kind": "selector",
+  "selector": "<non-blank CSS>"}` or `{"kind": "delay", "seconds": <0 < s <= 30>}`
+  (`src.core.browser_wait`, capture's grammar). **`NULL` = no condition**, store at `load`, as SQL
+  `NULL` (`none_as_null`). Stored **canonical** (only the kind's own fields), so it never equals
+  an Emit's dump, which carries explicit nulls. **`ck_info_sources_wait_browser`** (`wait IS
+  NULL OR render = 'browser'`): co-core's Emit refuses any other pairing, and the full-set
+  snapshot builds every event before its per-entry `try`, so one such row would abort the whole
+  republish. **Archiver holds the 30 s delay bound**: the registry Emit accepts a longer one and
+  Replicator would refuse every fetch `invalid_request_options`. Announced beside `render`
+  (`null` for none), on the delta and the snapshot alike; Watcher passes it onto `content.fetch`
+  (watcher#486) and Replicator waits for it (replicator#285), failing the check `wait_timeout`
+  and storing nothing when it isn't met within its bound. Written only by `set_render`, beside
+  the mode: omitted keeps it, `null` clears it, a map sets it; **a flip to `http` clears it**
+  (recorded), and a map beside `http` is a 422 `wait_needs_browser`. A change is a fingerprint
+  discontinuity like a flip (same acknowledgement, one re-announcement, its own
+  `fetch_discontinuities` row); the 409's `data` gains `wait_before` / `wait_after`. Swept by
+  `audit_stored_documents` as kind `wait`. The motivating case: #621.
 - **`FetchDiscontinuityRow`** (`fetch_discontinuities`, archiver#567) — one acknowledged change
   to how a source is fetched, written by `record_fetch_discontinuities` in the save's own
   transaction: `set_render` now, #376's resolved `user-agent` when built. One row per source a
   save moves (a Domain save sets `domain_name`); immutable, kept forever, cascades with its
-  source. `field` is `render` or `user_agent`; `before_value`/`after_value` (a `render` row holds
-  both modes; a `user_agent` `NULL` is Watcher's pin); `ck_fetch_discontinuities_moved` refuses
+  source. `field` is `render`, `wait` (#615) or `user_agent`; `before_value`/`after_value` (a `render` row holds
+  both modes; a `wait` value is `browser_wait.wait_text`'s compact, key-sorted JSON, `NULL` for
+  none; a `user_agent` `NULL` is Watcher's pin); `ck_fetch_discontinuities_moved` refuses
   a row whose before equals its after. `changed_at` defaults to `now()`, the transaction's
   start, before Watcher can issue a fetch under the new settings. `surface` is `api`,
   `dashboard` or `backfill` (by hand, from the WARNING); `changed_by` (`app_users`) and

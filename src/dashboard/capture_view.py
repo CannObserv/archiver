@@ -34,6 +34,7 @@ from src.core.services.capture import (
     STATE_REQUESTED,
     STATE_STORED,
 )
+from src.dashboard.wait_form import WaitFormError, error_line, wait_document
 from src.dashboard.watch_panel import format_age
 
 #: How often the card re-reads itself while its command is open.
@@ -296,23 +297,14 @@ def parse_policy_form(form: PolicyForm) -> CapturePolicy:
     try:
         return CapturePolicy.model_validate(document)
     except ValidationError as e:
-        raise PolicyFormError("; ".join(_error_line(err) for err in e.errors())) from e
+        raise PolicyFormError("; ".join(error_line(err) for err in e.errors())) from e
 
 
 def _wait(form: PolicyForm) -> dict[str, Any] | None:
-    kind = form["wait_kind"]
-    if kind == "":
-        return None
-    if kind == "selector":
-        return {"kind": "selector", "selector": form["wait_selector"]}
-    if kind == "delay":
-        raw = form["wait_seconds"].strip()
-        try:
-            seconds = float(raw)
-        except ValueError as e:
-            raise PolicyFormError("delay seconds must be a number") from e
-        return {"kind": "delay", "seconds": seconds}
-    return {"kind": kind}
+    try:
+        return wait_document(form["wait_kind"], form["wait_selector"], form["wait_seconds"])
+    except WaitFormError as e:
+        raise PolicyFormError(str(e)) from e
 
 
 def _whole(raw: str, name: str) -> int:
@@ -320,12 +312,6 @@ def _whole(raw: str, name: str) -> int:
         return int(raw.strip())
     except ValueError as e:
         raise PolicyFormError(f"{name} must be a whole number of pixels") from e
-
-
-def _error_line(err: Mapping[str, Any]) -> str:
-    where = ".".join(str(part) for part in err["loc"] if not isinstance(part, int))
-    message = str(err["msg"]).removeprefix("Value error, ")
-    return f"{where}: {message}" if where else message
 
 
 def _profile(policy: CapturePolicy) -> str:
