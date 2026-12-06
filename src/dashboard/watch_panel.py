@@ -201,6 +201,7 @@ class WatchPanelContext(TypedDict):
     toggle_polls: bool
     toggle_offer: str | None
     report_polls: bool
+    adoption_polls: bool
     check_blocked: str | None
     cadence: str
     cadence_tier: str | None
@@ -256,6 +257,18 @@ def _within_drift_window(item: InfoItem, *, now: datetime) -> bool:
 def _toggle_polls(item: InfoItem, pending_toggle: str | None, *, now: datetime) -> bool:
     """Poll for Watcher catching up, until the drift line would turn alert (#604)."""
     return pending_toggle is not None and _within_drift_window(item, now=now)
+
+
+def _adoption_polls(
+    item: InfoItem, drift: DriftContext | None, pending_toggle: str | None, *, now: datetime
+) -> bool:
+    """Poll for Watcher adopting a re-announcement, inside the same window (#618)."""
+    return (
+        drift is not None
+        and drift["in_drift"]
+        and pending_toggle is None
+        and _within_drift_window(item, now=now)
+    )
 
 
 def _toggle_offer(*, archived: bool, suspended_by: str | None, active: bool | None) -> str | None:
@@ -410,6 +423,7 @@ def build_watch_context(
                 else None
             ),
             report_polls=is_announceable and _within_drift_window(item, now=now),
+            adoption_polls=False,
             check_blocked=check_block_reason(
                 archived=archived,
                 suspended_by=suspended_by,
@@ -457,6 +471,7 @@ def build_watch_context(
     if desired_active is not None and status.applied_active is not None:
         if desired_active != status.applied_active:
             pending_toggle = "resume" if desired_active else "pause"
+    drift = _drift(item, status, now=now)
 
     return WatchPanelContext(
         state="watching",
@@ -474,6 +489,7 @@ def build_watch_context(
             archived=archived, suspended_by=suspended_by, active=status.applied_active
         ),
         report_polls=False,
+        adoption_polls=_adoption_polls(item, drift, pending_toggle, now=now),
         check_blocked=check_block_reason(
             archived=archived,
             suspended_by=suspended_by,
@@ -492,5 +508,5 @@ def build_watch_context(
         last_changed_ago=format_age(last_changed_at, now=now),
         next_due=next_due,
         overdue=overdue,
-        drift=_drift(item, status, now=now),
+        drift=drift,
     )

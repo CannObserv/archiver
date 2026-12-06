@@ -367,6 +367,101 @@ async def test_the_report_poll_answers_the_section_once_its_window_closes(
     assert "watch-report-poll" not in r.text
 
 
+# ---------------------------------------------------------------------------
+# archiver#618 - a re-announcement polls until Watcher adopts it
+# ---------------------------------------------------------------------------
+
+
+async def _lagging(session, bind_source, slug: str, *, announced_ago=timedelta(seconds=1)):
+    """Re-announced ``announced_ago`` (a cadence edit); Watcher still reports the last one."""
+    item = InfoItem(name=slug, watch_spec={"schema_version": 1, "interval": "45m"})
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=slug)
+    item.announcement_generation, item.announced_at = 2, datetime.now(UTC) - announced_ago
+    _seed_status(session, item, applied_generation=1, applied_interval="1h")
+    await session.flush()
+    return item
+
+
+async def _adoption_poll(client, item: InfoItem):
+    return await client.get(
+        f"/dashboard/info-items/{item.info_item_id}/watcher-section?awaiting=adoption",
+        headers=_HEADERS,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_lagging_announcement_renders_a_poll_aimed_at_the_section(
+    client, session, bind_source
+):
+    item = await _lagging(session, bind_source, "adopt-rendered")
+
+    r = await _section(client, item)
+
+    poll = r.text.split('id="watch-adoption-poll"')[1].split(">")[0]
+    url = f"/dashboard/info-items/{item.info_item_id}/watcher-section?awaiting=adoption"
+    assert f'hx-get="{url}"' in poll
+    assert 'hx-trigger="every ' in poll
+    assert "[x-show=editing]" in poll
+    assert 'hx-target="#watcher-section"' in poll
+    assert 'hx-swap="outerHTML"' in poll
+
+
+@pytest.mark.asyncio
+async def test_no_adoption_poll_in_sync(client, session, bind_source):
+    r = await _watching_with(client, session, bind_source, "adopt-none")
+    assert "watch-adoption-poll" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_adoption_poll_past_the_drift_window(client, session, bind_source):
+    item = await _lagging(session, bind_source, "adopt-stale", announced_ago=timedelta(minutes=20))
+    assert "watch-adoption-poll" not in (await _section(client, item)).text
+
+
+@pytest.mark.asyncio
+async def test_the_adoption_poll_is_a_204_until_watcher_adopts(client, session, bind_source):
+    item = await _lagging(session, bind_source, "adopt-204")
+
+    r = await _adoption_poll(client, item)
+
+    assert r.status_code == 204
+    assert r.text == ""
+
+
+@pytest.mark.asyncio
+async def test_the_adoption_poll_answers_the_section_once_watcher_adopts(
+    client, session, bind_source
+):
+    item = await _lagging(session, bind_source, "adopt-landed")
+    status = await session.get(WatchStatus, item.info_item_id)
+    status.applied_generation = item.announcement_generation
+    status.applied_interval = "45m"
+    await session.flush()
+
+    r = await _adoption_poll(client, item)
+
+    assert r.status_code == 200
+    assert 'id="watcher-section"' in r.text
+    assert "watch-adoption-poll" not in r.text
+    assert "~45 min" in r.text
+    # The swap shows it; the save already toasted.
+    assert "HX-Trigger" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_the_adoption_poll_answers_the_section_once_its_window_closes(
+    client, session, bind_source
+):
+    item = await _lagging(session, bind_source, "adopt-closed", announced_ago=timedelta(minutes=20))
+
+    r = await _adoption_poll(client, item)
+
+    assert r.status_code == 200
+    assert "watch-adoption-poll" not in r.text
+
+
 @pytest.mark.asyncio
 async def test_watcher_section_omits_spec_row(client, session, bind_source):
     """Spec now lives in the Information Sources section, not here (#62)."""

@@ -501,6 +501,39 @@ class TestReportPoll:
         assert _ctx(status=None, is_announceable=False)["report_polls"] is False
 
 
+class TestAdoptionPoll:
+    """archiver#618: ``watching`` polls while Watcher lags a re-announcement, inside
+    the drift window. A cadence edit got one ``watcherUpdated`` refresh, which can
+    land before Watcher's report (0.1 s early in production, 2026-12-06)."""
+
+    def test_a_lagging_announcement_polls(self):
+        status = make_status(applied_generation=2)
+        assert _ctx(status=status)["adoption_polls"] is True
+
+    def test_in_sync_does_not_poll(self):
+        assert _ctx(status=make_status())["adoption_polls"] is False
+
+    def test_past_the_drift_alert_it_stops(self):
+        item = make_item(announced_at=NOW - timedelta(minutes=16))
+        status = make_status(applied_generation=2)
+        assert _ctx(item=item, status=status)["adoption_polls"] is False
+
+    def test_a_pending_toggle_leaves_it_to_the_toggle_poll(self):
+        """#604's poll waits on the same frame and toasts its landing."""
+        item = make_item(watch_active=True)
+        status = make_status(applied_generation=2, applied_active=False)
+        ctx = _ctx(item=item, status=status)
+        assert ctx["toggle_polls"] is True
+        assert ctx["adoption_polls"] is False
+
+    def test_applied_ahead_does_not_poll(self):
+        """Not a lag: waiting cannot close it."""
+        assert _ctx(status=make_status(applied_generation=4))["adoption_polls"] is False
+
+    def test_no_status_leaves_it_to_the_report_poll(self):
+        assert _ctx(status=None)["adoption_polls"] is False
+
+
 class TestDrift:
     def test_in_sync(self):
         ctx = build_watch_context(

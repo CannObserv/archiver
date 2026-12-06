@@ -239,6 +239,26 @@ async def test_a_check_in_flight_holds_the_first_report_poll_back(
 
 
 @pytest.mark.asyncio
+async def test_a_check_in_flight_holds_the_adoption_poll_back(
+    client, session, bind_source, check_on
+):
+    """archiver#618, on #613 CR 1's terms: a swap landing as the check's answer
+    does would render the check already done, and its "Checked" toast never fires."""
+    item = await _watched(session, bind_source)
+    item.announcement_generation, item.announced_at = 2, datetime.now(UTC) - timedelta(seconds=5)
+    status = await session.get(WatchStatus, item.info_item_id)
+    status.applied_generation = 1
+    session.add(_command(item))
+    await session.flush()
+
+    html = (await _section(client, item)).text
+
+    assert "Check pending" in html
+    assert "drift" in html
+    assert 'id="watch-adoption-poll"' not in html
+
+
+@pytest.mark.asyncio
 async def test_no_status_with_the_switch_off_renders_no_empty_header(
     client, session, bind_source, check_off
 ):
