@@ -213,6 +213,15 @@
         gen {{ watch.drift.announced }} announced · {{ watch.drift.applied }} applied
         {% if watch.drift.in_drift %}
         <span class="badge badge--{{ 'danger' if watch.drift.alert else 'muted' }}" style="font-size:0.65rem;">drift{% if watch.drift.age %}, {{ watch.drift.age }}{% endif %}</span>
+        {#- archiver#618: re-read the section until Watcher adopts the announcement, on
+            #613's report poll's terms: a 204 until then, no toast (the save toasted),
+            waits while an editor is open, held back while Check now polls, and stops
+            when the drift line turns alert. A pending toggle has its own poll. -#}
+        {% if watch.adoption_polls and not (check and check.polls) %}<span id="watch-adoption-poll" hidden
+              hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?awaiting=adoption"
+              hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
+              hx-target="#watcher-section"
+              hx-swap="outerHTML"></span>{% endif %}
         {% elif watch.drift.ahead %}
         {# Watcher applied a generation this registry no longer knows it published. #}
         <span class="badge badge--danger" style="font-size:0.65rem;">ahead of registry</span>
