@@ -426,3 +426,23 @@ async def test_a_form_without_wait_fields_keeps_the_wait(client, session):
     assert r.status_code == 200
     assert "Fetch mode unchanged" in read_flash(r)["showFlash"]["body"]
     assert await _stored_wait(session, source) == {"kind": "networkidle"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seconds", [None, "5"])
+async def test_a_stored_wait_the_grammar_refuses_still_renders_and_can_be_replaced(
+    client, session, seconds
+):
+    """CR 2: the audit's remedy is this card, so a bad stored wait must not 500 it."""
+    source = await _source(session, render="browser")
+    source.wait = {"kind": "delay"} if seconds is None else {"kind": "delay", "seconds": seconds}
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-sources/{source.info_source_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "s after load" in _card(r.text)
+
+    r = await _post(client, source, {"render": "browser", **_WAIT_FORM, "acknowledge": "1"})
+
+    assert r.status_code == 200
+    assert await _stored_wait(session, source) == {"kind": "selector", "selector": _SELECTOR}

@@ -13,7 +13,7 @@ from typing import Any, TypedDict
 
 from pydantic import ValidationError
 
-from src.core.browser_wait import canonical_wait
+from src.core.browser_wait import canonical_wait, seconds_text
 
 
 class WaitFields(TypedDict):
@@ -34,8 +34,15 @@ def wait_fields(wait: Mapping[str, Any] | None) -> WaitFields:
     return WaitFields(
         wait_kind=str(wait.get("kind") or ""),
         wait_selector=str(wait.get("selector") or ""),
-        wait_seconds="" if seconds is None else f"{seconds:g}",
+        # As stored when not a number: the operator corrects it in place (CR 2).
+        wait_seconds=_seconds_field(seconds),
     )
+
+
+def _seconds_field(seconds: Any) -> str:
+    if seconds is None:
+        return ""
+    return seconds if isinstance(seconds, str) else seconds_text(seconds)
 
 
 def wait_document(kind: str, selector: str, seconds: str) -> dict[str, Any] | None:

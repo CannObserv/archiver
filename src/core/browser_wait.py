@@ -124,6 +124,14 @@ def wait_text(document: Any) -> str | None:
     return json.dumps(document, sort_keys=True, separators=(",", ":"))
 
 
+def seconds_text(seconds: Any) -> str:
+    """A ``delay``'s seconds for display: ``2.5``, ``2``; anything but a number as
+    JSON (``null``, ``"5"``), so a stored map the grammar refuses still reads (CR 2)."""
+    if isinstance(seconds, int | float) and not isinstance(seconds, bool):
+        return f"{seconds:g}"
+    return json.dumps(seconds)
+
+
 def wait_summary(text: str | None) -> str:
     """A ``wait_text`` value in a phrase: ``none``, ``networkidle``,
     ``selector <css>`` or ``delay <n> s``. A text that no longer parses is shown
@@ -138,7 +146,7 @@ def wait_summary(text: str | None) -> str:
     if kind == "selector":
         return f"selector {wait.get('selector')}"
     if kind == "delay":
-        return f"delay {wait.get('seconds'):g} s"
+        return f"delay {seconds_text(wait.get('seconds'))} s"
     return str(kind)
 
 

@@ -23,6 +23,7 @@ from typing import Any, TypedDict
 
 from pydantic import ValidationError
 
+from src.core.browser_wait import seconds_text
 from src.core.capture_policy import CapturePolicy, effective_policy
 from src.core.capture_reader import image_uri
 from src.core.models import CaptureCommand
@@ -214,7 +215,7 @@ def describe_wait(wait: Mapping[str, Any] | None) -> str:
     if kind == "selector":
         return f"once {wait.get('selector')} is visible"
     if kind == "delay":
-        return f"{wait.get('seconds'):g} s after load"
+        return f"{seconds_text(wait.get('seconds'))} s after load"
     return f"after a {kind} wait"
 
 

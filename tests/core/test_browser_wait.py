@@ -130,3 +130,12 @@ def test_wait_summary_phrases_a_stored_text(text, phrase):
 def test_wait_text_spells_an_invalid_map_as_stored():
     """CR 1: a stored map the grammar refuses still has a history text."""
     assert wait_text({"seconds": 45, "kind": "delay"}) == '{"kind":"delay","seconds":45}'
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [('{"kind":"delay"}', "delay null s"), ('{"kind":"delay","seconds":"5"}', 'delay "5" s')],
+)
+def test_wait_summary_shows_a_bad_seconds_as_stored(text, phrase):
+    """CR 2: history the grammar now refuses still reads, never raises."""
+    assert wait_summary(text) == phrase
