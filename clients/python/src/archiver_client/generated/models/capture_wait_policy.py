@@ -13,7 +13,7 @@ T = TypeVar("T", bound="CaptureWaitPolicy")
 
 @_attrs_define
 class CaptureWaitPolicy:
-    """What the page must reach, after ``load``, before it is captured.
+    """What a page must reach after ``load`` before it is captured or its DOM stored.
 
     Attributes:
         kind (CaptureWaitPolicyKind):

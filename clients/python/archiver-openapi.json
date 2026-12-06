@@ -56,7 +56,7 @@
       },
       "CaptureWaitPolicy": {
         "additionalProperties": false,
-        "description": "What the page must reach, after ``load``, before it is captured.",
+        "description": "What a page must reach after ``load`` before it is captured or its DOM stored.",
         "properties": {
           "kind": {
             "enum": [
@@ -866,7 +866,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value after. For user_agent, null is Watcher's default.",
+            "description": "The value after. For user_agent, null is Watcher's default; for wait, null is no condition and a condition is compact JSON with sorted keys.",
             "title": "After Value"
           },
           "before_value": {
@@ -878,7 +878,7 @@
                 "type": "null"
               }
             ],
-            "description": "The value before. For user_agent, null is Watcher's default.",
+            "description": "The value before. For user_agent, null is Watcher's default; for wait, null is no condition and a condition is compact JSON with sorted keys.",
             "title": "Before Value"
           },
           "changed_at": {
@@ -929,7 +929,7 @@
             "type": "string"
           },
           "field": {
-            "description": "What moved: render (the render mode) or user_agent (the resolved user-agent, archiver#376). An open string: a caller tolerates a value it doesn't know.",
+            "description": "What moved: render (the render mode), wait (the browser wait condition, archiver#615) or user_agent (the resolved user-agent, archiver#376). An open string: a caller tolerates a value it doesn't know.",
             "title": "Field",
             "type": "string"
           },
@@ -1788,6 +1788,19 @@
             "description": "URL to fetch.",
             "title": "Url",
             "type": "string"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a browser fetch waits for after the load event before Replicator stores the DOM (archiver#615): networkidle; selector with a non-blank CSS selector; or delay with seconds, over 0 and at most 30. null = no condition: the DOM is stored at load. Only beside render browser. A condition unmet within Replicator's bound fails that check (wait_timeout) and stores nothing, so a slow page reads as a failed check, never a false revision. For a page that renders after load, a selector on an element that exists only once it has rendered is the precise choice.",
+            "title": "Wait"
           }
         },
         "required": [
@@ -1826,7 +1839,7 @@
         "properties": {
           "acknowledge_discontinuity": {
             "default": false,
-            "description": "Required to change the mode. Rendered bytes differ from HTTP bytes for the same URL, so the first revision after a change reads as a content change. Without it a change is a 409 render_discontinuity whose data names the items re-announced and, for a change to browser, a non-HTML latest revision. Saving the current mode is a 200 that changes and announces nothing.",
+            "description": "Required to change the mode or the wait. Rendered bytes differ from HTTP bytes for the same URL, and a wait changes which DOM is stored, so the first revision after a change reads as a content change. Without it a change is a 409 render_discontinuity whose data names the items re-announced, the wait before and after, and, for a change to browser, a non-HTML latest revision. Saving the current mode and wait is a 200 that changes and announces nothing.",
             "title": "Acknowledge Discontinuity",
             "type": "boolean"
           },
@@ -1838,6 +1851,17 @@
             ],
             "title": "Render",
             "type": "string"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureWaitPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a browser fetch waits for after the load event before Replicator stores the DOM (archiver#615): networkidle; selector with a non-blank CSS selector; or delay with seconds, over 0 and at most 30. null = no condition: the DOM is stored at load. Only beside render browser. A condition unmet within Replicator's bound fails that check (wait_timeout) and stores nothing, so a slow page reads as a failed check, never a false revision. For a page that renders after load, a selector on an element that exists only once it has rendered is the precise choice. Omit it to keep the stored condition; send null to clear it. A change to http clears it, and a condition beside http is a 422 wait_needs_browser. A change is a fingerprint discontinuity like a mode change."
           }
         },
         "required": [
@@ -7235,7 +7259,7 @@
     },
     "/api/v1/info-sources/{info_source_id}/render": {
       "patch": {
-        "description": "Set the InfoSource's fetch render mode, http or browser (archiver#379).\n\nA change is a fingerprint discontinuity: rendered bytes differ from HTTP\nbytes for the same URL, so the first revision after it reads as a content\nchange. A change re-announces every item the source actively backs on\ninfo.registry (each generation bumped), is recorded against the calling key\n(listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at\nWARNING.\n\n- **409** ``render_discontinuity``: a change without\n  ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the\n  items it would re-announce, the latest revision's ``source_media_type``,\n  and ``not_fetchable_media_type`` when a change to browser meets a non-HTML\n  one, which Replicator closes ``not_fetchable``. Resend with the flag.\n- Saving the current mode is a 200 that stores and announces nothing.\n\nA browser fetch renders one page at a time, a few seconds each, sharing\nReplicator's one browser with viewport capture: flipping many sources\ndrains much more slowly than HTTP. preview-extraction and fetch-and-render\nfetch over HTTP only; Archiver can't preview a browser fetch.",
+        "description": "Set the InfoSource's fetch render mode, http or browser (archiver#379), and its\nbrowser wait condition (archiver#615).\n\nA change is a fingerprint discontinuity: rendered bytes differ from HTTP\nbytes for the same URL, so the first revision after it reads as a content\nchange. A change re-announces every item the source actively backs on\ninfo.registry (each generation bumped), is recorded against the calling key\n(listed by GET /info-sources/{id}/fetch-discontinuities), and is logged at\nWARNING.\n\n- **409** ``render_discontinuity``: a change without\n  ``acknowledge_discontinuity: true``. Nothing is stored. ``data`` names the\n  items it would re-announce, the latest revision's ``source_media_type``,\n  and ``not_fetchable_media_type`` when a change to browser meets a non-HTML\n  one, which Replicator closes ``not_fetchable``. Resend with the flag.\n- **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to\n  keep the stored one, send ``null`` to clear it; a change to ``http`` clears\n  it. A ``wait`` change is a discontinuity like a mode change: the 409 names\n  ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and\n  ``wait_after``. Each field that moves is recorded.\n- Saving the current mode and wait is a 200 that stores and announces nothing.\n\nA browser fetch renders one page at a time, a few seconds each, sharing\nReplicator's one browser with viewport capture: flipping many sources\ndrains much more slowly than HTTP. preview-extraction and fetch-and-render\nfetch over HTTP only; Archiver can't preview a browser fetch.",
         "operationId": "patch_info_source_render_api_v1_info_sources__info_source_id__render_patch",
         "parameters": [
           {

@@ -59,6 +59,7 @@ from .info_source_create_source_specs_item import InfoSourceCreateSourceSpecsIte
 from .info_source_out import InfoSourceOut
 from .info_source_out_capture_policy_type_0 import InfoSourceOutCapturePolicyType0
 from .info_source_out_source_specs_item import InfoSourceOutSourceSpecsItem
+from .info_source_out_wait_type_0 import InfoSourceOutWaitType0
 from .info_source_patch import InfoSourcePatch
 from .info_source_patch_source_specs_item import InfoSourcePatchSourceSpecsItem
 from .info_source_render_patch import InfoSourceRenderPatch
@@ -194,6 +195,7 @@ __all__ = (
     "InfoSourceOut",
     "InfoSourceOutCapturePolicyType0",
     "InfoSourceOutSourceSpecsItem",
+    "InfoSourceOutWaitType0",
     "InfoSourcePatch",
     "InfoSourcePatchSourceSpecsItem",
     "InfoSourceRenderPatch",

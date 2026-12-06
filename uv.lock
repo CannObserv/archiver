@@ -65,7 +65,7 @@ wheels = [
 
 [[package]]
 name = "archiver"
-version = "4.53.0"
+version = "4.54.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -158,7 +158,7 @@ dev = [
 
 [[package]]
 name = "archiver-client"
-version = "5.21.0"
+version = "5.22.0"
 source = { editable = "clients/python" }
 dependencies = [
     { name = "attrs" },

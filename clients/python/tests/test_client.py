@@ -888,6 +888,45 @@ async def test_set_render_sends_the_mode_and_the_acknowledgement(client):
     assert out.render == "browser"
 
 
+@pytest.mark.asyncio
+async def test_set_render_sends_a_wait_and_reads_it_back(client):
+    """archiver#615: the browser wait condition travels beside the mode."""
+    wait = {"kind": "selector", "selector": "#t tbody tr, #t #no-data"}
+    with respx.mock:
+        route = respx.patch(_RENDER_URL).mock(
+            return_value=httpx.Response(
+                200, json={**_top_info_source_payload(), "render": "browser", "wait": wait}
+            )
+        )
+        out = await client.set_render(
+            "01HZZ00000000000000000000F",
+            "browser",
+            wait=wait,
+            acknowledge_discontinuity=True,
+        )
+    assert json.loads(route.calls.last.request.content) == {
+        "render": "browser",
+        "wait": wait,
+        "acknowledge_discontinuity": True,
+    }
+    assert out.wait.to_dict() == wait
+
+
+@pytest.mark.asyncio
+async def test_set_render_wait_none_clears_it(client):
+    with respx.mock:
+        route = respx.patch(_RENDER_URL).mock(
+            return_value=httpx.Response(
+                200, json={**_top_info_source_payload(), "render": "browser", "wait": None}
+            )
+        )
+        out = await client.set_render(
+            "01HZZ00000000000000000000F", "browser", wait=None, acknowledge_discontinuity=True
+        )
+    assert json.loads(route.calls.last.request.content)["wait"] is None
+    assert out.wait is None
+
+
 _FD_URL = f"{BASE_URL}/api/v1/info-sources/01HZZ00000000000000000000F/fetch-discontinuities"
 
 

@@ -502,6 +502,8 @@ async def test_patch_render_change_without_acknowledgement_is_a_409(client, sess
         "info_item_ids": [],
         "latest_source_media_type": "application/pdf",
         "not_fetchable_media_type": "application/pdf",
+        "wait_before": None,
+        "wait_after": None,
     }
     got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
     assert got.json()["render"] == "http"
@@ -691,3 +693,132 @@ async def test_discontinuities_over_the_max_limit_are_a_422(client):
     )
 
     assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/v1/info-sources/{id}/render: the browser wait (archiver#615)
+# ---------------------------------------------------------------------------
+
+_PREFILED = {
+    "kind": "selector",
+    "selector": "#prefiledBillsTable tbody tr, #prefiledBillsTable #no-data",
+}
+
+
+async def _browser_source(client, url: str) -> str:
+    src_id = await _created(client, url)
+    resp = await _render(client, src_id, "browser", acknowledge_discontinuity=True)
+    assert resp.status_code == 200, resp.text
+    return src_id
+
+
+@pytest.mark.asyncio
+async def test_a_source_reads_no_wait_until_one_is_set(client):
+    src_id = await _created(client, "https://example.com/wait-none")
+    resp = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert resp.json()["wait"] is None
+
+
+@pytest.mark.asyncio
+async def test_patch_render_wait_change_without_acknowledgement_is_a_409(client):
+    src_id = await _browser_source(client, "https://example.com/wait-409")
+
+    resp = await _render(client, src_id, "browser", wait=_PREFILED)
+
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()["detail"]
+    (error,) = detail["errors"]
+    assert (error["path"], error["code"]) == ("/wait", "render_discontinuity")
+    assert (detail["data"]["wait_before"], detail["data"]["wait_after"]) == (None, _PREFILED)
+    got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert got.json()["wait"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_flip_with_a_wait_names_both_fields_in_the_409(client):
+    src_id = await _created(client, "https://example.com/wait-flip-409")
+
+    resp = await _render(client, src_id, "browser", wait={"kind": "networkidle"})
+
+    assert resp.status_code == 409, resp.text
+    paths = [e["path"] for e in resp.json()["detail"]["errors"]]
+    assert paths == ["/render", "/wait"]
+
+
+@pytest.mark.asyncio
+async def test_patch_render_wait_with_acknowledgement_stores_it_canonical(client, session):
+    src_id = await _browser_source(client, "https://example.com/wait-ack")
+
+    resp = await _render(
+        client,
+        src_id,
+        "browser",
+        wait={**_PREFILED, "seconds": None},
+        acknowledge_discontinuity=True,
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["wait"] == _PREFILED
+    got = await client.get(f"/api/v1/info-sources/{src_id}", headers=HEADERS)
+    assert got.json()["wait"] == _PREFILED
+    rows = await client.get(f"/api/v1/info-sources/{src_id}/fetch-discontinuities", headers=HEADERS)
+    fields = [item["field"] for item in rows.json()["items"]]
+    assert fields[0] == "wait"
+
+
+@pytest.mark.asyncio
+async def test_omitting_the_wait_keeps_it_and_null_clears_it(client):
+    src_id = await _browser_source(client, "https://example.com/wait-keep")
+    await _render(client, src_id, "browser", wait=_PREFILED, acknowledge_discontinuity=True)
+
+    kept = await _render(client, src_id, "browser")
+    cleared = await _render(client, src_id, "browser", wait=None, acknowledge_discontinuity=True)
+
+    assert kept.status_code == 200 and kept.json()["wait"] == _PREFILED
+    assert cleared.status_code == 200 and cleared.json()["wait"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_flip_to_http_clears_the_wait(client):
+    src_id = await _browser_source(client, "https://example.com/wait-flip-http")
+    await _render(client, src_id, "browser", wait=_PREFILED, acknowledge_discontinuity=True)
+
+    resp = await _render(client, src_id, "http", acknowledge_discontinuity=True)
+
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["render"], resp.json()["wait"]) == ("http", None)
+
+
+@pytest.mark.asyncio
+async def test_a_wait_beside_http_is_a_422(client):
+    src_id = await _created(client, "https://example.com/wait-http-422")
+
+    resp = await _render(
+        client, src_id, "http", wait={"kind": "networkidle"}, acknowledge_discontinuity=True
+    )
+
+    assert resp.status_code == 422, resp.text
+    (error,) = resp.json()["detail"]["errors"]
+    assert (error["path"], error["code"]) == ("/wait", "wait_needs_browser")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"kind": "delay", "seconds": 31},
+        {"kind": "selector", "selector": " "},
+        {"kind": "networkidle", "seconds": 1},
+        {"kind": "load"},
+        {},
+    ],
+)
+async def test_a_wait_the_grammar_refuses_is_a_422_on_the_body(client, bad):
+    src_id = await _browser_source(client, f"https://example.com/wait-bad-{len(str(bad))}")
+
+    resp = await _render(client, src_id, "browser", wait=bad, acknowledge_discontinuity=True)
+
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    assert detail["kind"] == "body"
+    assert all(e["path"].startswith("/wait") for e in detail["errors"])

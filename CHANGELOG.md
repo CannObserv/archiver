@@ -20,6 +20,20 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.54.0 (2026-12-06)
+
+[both] **A browser-mode source can wait past `load` before its DOM is stored, announced on `info.registry`** (archiver#615, cannobserv#820, co-core 0.54.2). One migration (`382842b2f8d9`). **SDK 5.22.0**: `set_render(..., wait=...)`; `InfoSourceOut.wait`.
+
+- **New column:** `info_sources.wait`, nullable JSONB, the browser wait condition: `{"kind": "networkidle"}`, `{"kind": "selector", "selector": "<css>"}` or `{"kind": "delay", "seconds": <over 0, at most 30>}`. `NULL` = no condition, so every row keeps today's behaviour. A CHECK holds it to `render = 'browser'`.
+  - `fetch_discontinuities.field` gains `wait`: its before and after values are compact JSON with sorted keys, `NULL` meaning no condition.
+  - Expand-only: the previous release's ORM never names the column, and the widened CHECK refuses nothing it wrote.
+- **`PATCH /info-sources/{id}/render` takes `wait`** beside `render`. Omit it to keep the stored condition, send `null` to clear it. A change to `http` clears it.
+  - **422** `wait_needs_browser`: a `wait` beside `http`. A condition outside the grammar (including a `delay` over 30 s, which co-core's registry Emit would accept and Replicator refuse) is a 422 on the body.
+  - A wait change is a fingerprint discontinuity like a mode change: the same 409 `render_discontinuity` without `acknowledge_discontinuity`, whose `errors` name `/render`, `/wait` or both and whose `data` gains `wait_before` and `wait_after`. With it, one re-announcement and one `fetch_discontinuities` row per field that moved.
+- **`InfoSourceOut.wait`**: the stored condition, canonical (only the kind's own fields), or `null`.
+- **`info.registry`**: each live announcement carries `wait` beside `render` (co-core's `RegistryAnnouncementState.wait`; `null` for none), on the delta and the hourly full set alike. Watcher passes it onto `content.fetch` (watcher#486, live `1fdc3cff`), and Replicator waits for it (replicator#285). A condition unmet within Replicator's bound fails that check (`wait_timeout`) and stores nothing.
+- **co-core / co-core-aio 0.54.2** (from 0.53.4). The 0.54.0 MINOR's one break (cannobserv#806's transcript word times) touches nothing Archiver imports.
+
 ## v4.53.0 (2026-11-30)
 
 [both] **An acknowledged change to how a source is fetched is recorded durably, and readers say when a comparison spans one** (archiver#567). One migration (`7d2e4c19a567`). **SDK 5.21.0**: `list_fetch_discontinuities`.

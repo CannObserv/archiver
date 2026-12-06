@@ -80,6 +80,8 @@ BROWSER = "browser"
 
 #: The 409's field-error code, on the API and in the SDK's ``Conflict``.
 CODE_RENDER_DISCONTINUITY = "render_discontinuity"
+#: The 422's field-error code: a wait condition sent beside a mode but browser.
+CODE_WAIT_NEEDS_BROWSER = "wait_needs_browser"
 
 #: What Replicator stores under ``browser`` (its issuer reference, "What the
 #: success fact says"); anything else closes ``not_fetchable``.

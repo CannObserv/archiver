@@ -58,6 +58,7 @@ def info_source_to_out(src: InfoSource) -> InfoSourceOut:
         created_at=src.created_at,
         capture_policy=src.capture_policy,
         render=src.render,
+        wait=src.wait,
     )
 
 

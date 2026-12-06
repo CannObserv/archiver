@@ -55,8 +55,11 @@ WaitKind = Literal["networkidle", "selector", "delay"]
 _WAIT_EMIT = TypeAdapter(CaptureWaitEmit)
 
 
-class BrowserWait(BaseModel):
-    """What the page must reach, after ``load``, before it is captured or stored."""
+# Named for capture, where it began (archiver#380 C), as co-core's own
+# ``CaptureWait`` is. The class name is the OpenAPI component and the SDK model
+# (``archiver_client``'s ``CaptureWaitPolicy``), so it stays; code says ``BrowserWait``.
+class CaptureWaitPolicy(BaseModel):
+    """What a page must reach after ``load`` before it is captured or its DOM stored."""
 
     model_config = {"extra": "forbid"}
 
@@ -67,7 +70,7 @@ class BrowserWait(BaseModel):
     """``delay`` only: how long to wait after ``load``."""
 
     @model_validator(mode="after")
-    def _fields_match_kind(self) -> BrowserWait:
+    def _fields_match_kind(self) -> CaptureWaitPolicy:
         if self.kind == "selector":
             if self.selector is None or not self.selector.strip():
                 raise ValueError("a selector wait needs a non-blank selector")
@@ -85,6 +88,10 @@ class BrowserWait(BaseModel):
     def canonical(self) -> dict[str, Any]:
         """The stored map: the kind and only the fields it uses."""
         return self.model_dump(exclude_none=True)
+
+
+BrowserWait = CaptureWaitPolicy
+"""The one wait grammar, by its role; ``CaptureWaitPolicy`` is its wire name."""
 
 
 def canonical_wait(document: Any) -> dict[str, Any] | None:

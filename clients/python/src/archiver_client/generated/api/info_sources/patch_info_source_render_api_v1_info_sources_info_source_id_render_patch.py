@@ -102,7 +102,8 @@ def sync_detailed(
 ) -> Response[EnvelopeResponse | InfoSourceOut]:
     """Patch Info Source Render
 
-     Set the InfoSource's fetch render mode, http or browser (archiver#379).
+     Set the InfoSource's fetch render mode, http or browser (archiver#379), and its
+    browser wait condition (archiver#615).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
@@ -116,7 +117,12 @@ def sync_detailed(
       items it would re-announce, the latest revision's ``source_media_type``,
       and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
       one, which Replicator closes ``not_fetchable``. Resend with the flag.
-    - Saving the current mode is a 200 that stores and announces nothing.
+    - **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to
+      keep the stored one, send ``null`` to clear it; a change to ``http`` clears
+      it. A ``wait`` change is a discontinuity like a mode change: the 409 names
+      ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and
+      ``wait_after``. Each field that moves is recorded.
+    - Saving the current mode and wait is a 200 that stores and announces nothing.
 
     A browser fetch renders one page at a time, a few seconds each, sharing
     Replicator's one browser with viewport capture: flipping many sources
@@ -155,7 +161,8 @@ def sync(
 ) -> EnvelopeResponse | InfoSourceOut | None:
     """Patch Info Source Render
 
-     Set the InfoSource's fetch render mode, http or browser (archiver#379).
+     Set the InfoSource's fetch render mode, http or browser (archiver#379), and its
+    browser wait condition (archiver#615).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
@@ -169,7 +176,12 @@ def sync(
       items it would re-announce, the latest revision's ``source_media_type``,
       and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
       one, which Replicator closes ``not_fetchable``. Resend with the flag.
-    - Saving the current mode is a 200 that stores and announces nothing.
+    - **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to
+      keep the stored one, send ``null`` to clear it; a change to ``http`` clears
+      it. A ``wait`` change is a discontinuity like a mode change: the 409 names
+      ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and
+      ``wait_after``. Each field that moves is recorded.
+    - Saving the current mode and wait is a 200 that stores and announces nothing.
 
     A browser fetch renders one page at a time, a few seconds each, sharing
     Replicator's one browser with viewport capture: flipping many sources
@@ -203,7 +215,8 @@ async def asyncio_detailed(
 ) -> Response[EnvelopeResponse | InfoSourceOut]:
     """Patch Info Source Render
 
-     Set the InfoSource's fetch render mode, http or browser (archiver#379).
+     Set the InfoSource's fetch render mode, http or browser (archiver#379), and its
+    browser wait condition (archiver#615).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
@@ -217,7 +230,12 @@ async def asyncio_detailed(
       items it would re-announce, the latest revision's ``source_media_type``,
       and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
       one, which Replicator closes ``not_fetchable``. Resend with the flag.
-    - Saving the current mode is a 200 that stores and announces nothing.
+    - **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to
+      keep the stored one, send ``null`` to clear it; a change to ``http`` clears
+      it. A ``wait`` change is a discontinuity like a mode change: the 409 names
+      ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and
+      ``wait_after``. Each field that moves is recorded.
+    - Saving the current mode and wait is a 200 that stores and announces nothing.
 
     A browser fetch renders one page at a time, a few seconds each, sharing
     Replicator's one browser with viewport capture: flipping many sources
@@ -254,7 +272,8 @@ async def asyncio(
 ) -> EnvelopeResponse | InfoSourceOut | None:
     """Patch Info Source Render
 
-     Set the InfoSource's fetch render mode, http or browser (archiver#379).
+     Set the InfoSource's fetch render mode, http or browser (archiver#379), and its
+    browser wait condition (archiver#615).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
@@ -268,7 +287,12 @@ async def asyncio(
       items it would re-announce, the latest revision's ``source_media_type``,
       and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
       one, which Replicator closes ``not_fetchable``. Resend with the flag.
-    - Saving the current mode is a 200 that stores and announces nothing.
+    - **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to
+      keep the stored one, send ``null`` to clear it; a change to ``http`` clears
+      it. A ``wait`` change is a discontinuity like a mode change: the 409 names
+      ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and
+      ``wait_after``. Each field that moves is recorded.
+    - Saving the current mode and wait is a 200 that stores and announces nothing.
 
     A browser fetch renders one page at a time, a few seconds each, sharing
     Replicator's one browser with viewport capture: flipping many sources
