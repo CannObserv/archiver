@@ -101,7 +101,7 @@
       <input id="render-wait-seconds" type="text" name="wait_seconds" value="{{ wait_form.wait_seconds }}"
              class="form-input" inputmode="decimal" autocomplete="off" style="width:8rem;">
     </div>
-    <button type="submit" class="btn btn--sm btn--primary">Save</button>
+    <button type="submit" id="render-save" class="btn btn--sm btn--primary">Save</button>
   </form>
   <p id="render-wait-hint" class="text-sm text-muted" style="margin:var(--space-1) 0 0;">The wait applies only to a browser fetch; choosing HTTP clears it. For a page that fills in after <code>load</code>, a selector that matches only the finished page is the precise choice.</p>
   {% if render_error %}
