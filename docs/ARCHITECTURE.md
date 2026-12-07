@@ -37,6 +37,8 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                watch_check_view.py — check-now, #370;
                                capture_view.py — the capture + policy cards, #380, and
                                InfoItem detail's read-only capture block, #502;
+                               wait_form.py — the browser wait's three fields, shared
+                               by the Capture Policy and Fetch Mode cards, #615;
                                persist_view.py — its Persistence block, #299;
                                replication_actions.py — manual-replication outcome→flash for
                                both screens offering it, and why a refusal is a 200, #171;
@@ -224,6 +226,10 @@ src/core/                      Domain logic
                                consumer can share the rule without either
                                dragging in the ORM.
   capture_policy.py            An InfoSource's capture policy (#380).
+  browser_wait.py              The browser wait grammar (co-core's CaptureWait),
+                               one for viewport capture and browser fetch, with
+                               the 30 s delay bound co-core's registry Emit
+                               leaves to us and the canonical stored map (#615).
   capture_reader.py            Capture images, co-gcs-captures only (#380 D4).
   rep_fields.py                The derived half of an InfoItem's rep_fields bag:
                                <key>_slug companions via co-core's

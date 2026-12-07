@@ -31,6 +31,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from src.core.browser_wait import validate_wait
 from src.core.capture_policy import validate_capture_policy
 from src.core.models import (
     Domain,
@@ -167,15 +168,23 @@ def _capture_policy_findings(row_id: str, document: object) -> list[Finding]:
     return [Finding("capture_policy", row_id, None, errors)] if errors else []
 
 
+def _wait_findings(row_id: str, document: object) -> list[Finding]:
+    errors = _errors(validate_wait, document)
+    return [Finding("wait", row_id, None, errors)] if errors else []
+
+
 def info_source_findings(src: InfoSource) -> list[Finding]:
     """One InfoSource's stored documents, judged as the sweep judges them.
 
-    ``source_specs``, then ``capture_policy`` when set (``NULL`` is "no policy").
+    ``source_specs``, then ``capture_policy`` when set (``NULL`` is "no policy"),
+    then ``wait`` when set (``NULL`` is "no condition").
     """
     row_id = str(src.info_source_id)
     findings = _source_specs_findings(row_id, src.source_specs)
     if src.capture_policy is not None:
         findings += _capture_policy_findings(row_id, src.capture_policy)
+    if src.wait is not None:
+        findings += _wait_findings(row_id, src.wait)
     return findings
 
 
@@ -219,6 +228,10 @@ def _judge_capture_policy(row_id: str, document: object, _flag: bool) -> list[Fi
     return _capture_policy_findings(row_id, document)
 
 
+def _judge_wait(row_id: str, document: object, _flag: bool) -> list[Finding]:
+    return _wait_findings(row_id, document)
+
+
 def _judge_rep_fields(row_id: str, bag: object, linked: bool) -> list[Finding]:
     return _rep_fields_findings(row_id, bag, linked=linked)
 
@@ -249,6 +262,16 @@ KINDS: tuple[DocumentKind, ...] = (
         .where(InfoSource.capture_policy.is_not(None))
         .order_by(InfoSource.info_source_id),
         _judge_capture_policy,
+    ),
+    DocumentKind(
+        "wait",
+        InfoSource.wait,
+        (validate_wait,),
+        # NULL is "no condition": store at load (archiver#615).
+        select(InfoSource.info_source_id, InfoSource.wait, false())
+        .where(InfoSource.wait.is_not(None))
+        .order_by(InfoSource.info_source_id),
+        _judge_wait,
     ),
     DocumentKind(
         "watch_spec",

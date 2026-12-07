@@ -207,6 +207,11 @@ Payload: `co_core.pure.models.changes.RegistryAnnouncementState`
 - **`render`** (archiver#379) sits beside `active`, never in `source_specs`: `http` announces
   `null` (today's frame), `browser` itself; a change fans out like a spec edit
   ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) `render`).
+- **`wait`** (archiver#615, co-core 0.54.2) sits beside `render`: the source's browser wait
+  condition, or `null`. Only beside `render: "browser"` (co-core's Emit refuses any other
+  pairing; `ck_info_sources_wait_browser` makes it unstorable). The frame carries the Emit's
+  dump, all three keys with explicit nulls. Announced after Watcher's support (watcher#486,
+  co-core's MUST) ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) `wait`).
 - **Snapshots** bypass the outbox (`src/core/changes/registry_snapshot.py`): a
   full-set republish direct to the stream at startup and every
   `ARCHIVER_REGISTRY_SNAPSHOT_INTERVAL` (default 3600s), reading generations

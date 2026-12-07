@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -41,9 +42,12 @@ from src.core.services.fetch_discontinuity import (
 )
 from src.core.services.registry_announcement import announce_for_info_source
 from src.core.services.render_mode import (
+    BROWSER,
+    KEEP,
     RENDER_MODES,
     RenderChange,
     RenderDiscontinuity,
+    RenderResult,
     set_render,
 )
 from src.core.tools.audit_stored_documents import info_source_findings
@@ -69,6 +73,7 @@ from src.dashboard.capture_view import (
     PolicyForm,
     PolicyFormError,
     capture_view,
+    describe_wait,
     parse_policy_form,
     policy_form,
     policy_view,
@@ -79,6 +84,7 @@ from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
+from src.dashboard.wait_form import WaitFields, WaitFormError, parse_wait_fields, wait_fields
 
 logger = get_logger(__name__)
 
@@ -311,6 +317,7 @@ async def _render_context(
     *,
     render_change: RenderChange | None = None,
     render_error: str | None = None,
+    wait_input: WaitFields | None = None,
 ) -> dict:
     """Everything ``info_sources/_render_card.html`` reads but ``swapped`` (archiver#379).
 
@@ -319,11 +326,27 @@ async def _render_context(
     operator hasn't acknowledged: the card shows the warning and its Confirm.
     ``fetch_changes`` is the source's recorded changes, newest first (archiver#567),
     so a confirmed save's swap lists its own.
+
+    The browser wait (archiver#615): ``wait_now`` states the stored condition,
+    ``wait_form`` prefills the three fields (``wait_input`` echoes a refused
+    submission), and under a warning ``change_wait`` names the condition before
+    and after and the fields Confirm pins.
     """
+    change_wait = None
+    if render_change is not None:
+        change_wait = {
+            "moved": render_change.wait_moved,
+            "before": describe_wait(render_change.wait_before),
+            "after": describe_wait(render_change.wait_after),
+            "fields": wait_fields(render_change.wait_after),
+        }
     return {
         "src": src,
         "render_change": render_change,
         "render_error": render_error,
+        "wait_now": describe_wait(src.wait),
+        "wait_form": wait_input if wait_input is not None else wait_fields(src.wait),
+        "change_wait": change_wait,
         "fetch_changes": await fetch_change_views(
             session, await changes_for_source(session, src.info_source_id)
         ),
@@ -583,17 +606,24 @@ async def save_render(
     source_id: str,
     request: Request,
     render: str = Form(default=""),
+    wait_kind: str | None = Form(default=None),
+    wait_selector: str = Form(default=""),
+    wait_seconds: str = Form(default=""),
     acknowledge: str | None = Form(default=None),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse | RedirectResponse:
-    """Set the source's fetch render mode; a change re-announces its items.
+    """Set the source's fetch render mode and browser wait; a change re-announces its items.
 
     Warn-then-confirm (docs/HTMX.md): a change without ``acknowledge`` stores
     nothing and swaps the card back with the discontinuity warning and a Confirm
-    that pins the mode, at 200 so htmx swaps it. Saving the current mode is a
-    no-op. Without JS: 303 on success, a full-page 409 for the warning, 422 for
-    an unknown mode.
+    that pins the mode and the wait, at 200 so htmx swaps it. Saving the current
+    mode and wait is a no-op. Without JS: 303 on success, a full-page 409 for the
+    warning, 422 for an unknown mode or a refused wait.
+
+    The wait fields (archiver#615) are read only under ``browser``: choosing
+    ``http`` clears the wait, whatever they hold. A form without ``wait_kind`` (a
+    tab opened before the field existed) keeps the stored wait.
     """
     src = await _resolve_source(source_id, session)
     is_htmx = bool(request.headers.get("HX-Request"))
@@ -616,11 +646,21 @@ async def save_render(
 
     if render not in RENDER_MODES:
         return await _card(422, render_error=_RENDER_UNKNOWN)
+    wait: Any = KEEP
+    if render == BROWSER and wait_kind is not None:
+        submitted = WaitFields(
+            wait_kind=wait_kind, wait_selector=wait_selector, wait_seconds=wait_seconds
+        )
+        try:
+            wait = parse_wait_fields(wait_kind, wait_selector, wait_seconds)
+        except WaitFormError as e:
+            return await _card(422, render_error=f"Wait: {e}", wait_input=submitted)
     try:
         result = await set_render(
             session,
             src.info_source_id,
             render,
+            wait=wait,
             acknowledge_discontinuity=acknowledge == "1",
             actor=Actor.dashboard(user.id),
         )
@@ -633,13 +673,18 @@ async def save_render(
     src = await _resolve_source(source_id, session)
     context = {**await _render_context(src, session), "swapped": True}
     response = _templates.TemplateResponse(request, "info_sources/_render_card.html", context)
-    body = (
-        f"Fetch mode unchanged: {render}."
-        if result.change is None
-        else f"Fetch mode set to {render}; {result.announced} item(s) re-announced."
+    response.headers["HX-Trigger"] = json.dumps(
+        {"showFlash": {"level": "success", "body": _render_flash(render, src.wait, result)}}
     )
-    response.headers["HX-Trigger"] = json.dumps({"showFlash": {"level": "success", "body": body}})
     return response
+
+
+def _render_flash(render: str, wait: dict | None, result: RenderResult) -> str:
+    """The save's toast: what is stored now, and how many items were re-announced."""
+    stored = f"{render}, wait {describe_wait(wait)}" if render == BROWSER else render
+    if result.change is None:
+        return f"Fetch mode unchanged: {stored}."
+    return f"Fetch mode set to {stored}; {result.announced} item(s) re-announced."
 
 
 # ---------------------------------------------------------------------------

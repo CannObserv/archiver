@@ -74,7 +74,7 @@ which calls the same core functions without these routes.
 | Author a top-level InfoSource | `POST /info-sources` | `create_info_source(url, source_specs)` |
 | Update InfoSource specs | `PATCH /info-sources/{id}/source-specs` | `update_info_source_specs(info_source_id, source_specs)` |
 | Set or clear an InfoSource's capture policy | `PATCH /info-sources/{id}/capture-policy` | `set_capture_policy(info_source_id, policy)` (SDK 5.18.0, archiver#380) |
-| Set an InfoSource's fetch render mode | `PATCH /info-sources/{id}/render` | `set_render(info_source_id, render, acknowledge_discontinuity=False)` (SDK 5.20.0, archiver#379) |
+| Set an InfoSource's fetch render mode and browser wait | `PATCH /info-sources/{id}/render` | `set_render(info_source_id, render, wait=UNSET, acknowledge_discontinuity=False)` (SDK 5.20.0, archiver#379; `wait` SDK 5.22.0, archiver#615) |
 | List an InfoSource's fetch discontinuities, newest first | `GET /info-sources/{id}/fetch-discontinuities?limit=&offset=` | `list_fetch_discontinuities(info_source_id, limit=None, offset=None)` (SDK 5.21.0, archiver#567) |
 | Get an InfoSource | `GET /info-sources/{id}` | `get_info_source(id)` |
 | List InfoSources (filter by URL or domain, paginated) | `GET /info-sources?url=…&domain_name=…&limit=&offset=` | `list_info_sources(url=None, domain_name=None, limit=None, offset=None)` |
@@ -102,8 +102,9 @@ which calls the same core functions without these routes.
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.
 
 `PATCH /info-sources/{id}/capture-policy` (archiver#380) and `PATCH /info-sources/{id}/render`
-(archiver#379, a 409 `render_discontinuity` without `acknowledge_discontinuity`): contracts in
-[SCHEMA_SOURCES.md](SCHEMA_SOURCES.md), `capture_policy` and `render`.
+(archiver#379, a 409 `render_discontinuity` without `acknowledge_discontinuity`; `wait`,
+archiver#615, a 422 `wait_needs_browser` beside `http`): contracts in
+[SCHEMA_SOURCES.md](SCHEMA_SOURCES.md), `capture_policy`, `render` and `wait`.
 
 `PUT /info-items/{id}/primary-source` accepts `{info_source_id}` and **is the swap** (archiver#45).
 In one transaction it deactivates the current primary, binds the new one, emits

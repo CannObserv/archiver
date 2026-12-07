@@ -268,6 +268,44 @@ async def test_sweep_judges_capture_policy_as_its_write_path_does(session):
 
 
 @pytest.mark.asyncio
+async def test_sweep_judges_the_browser_wait_as_its_write_path_does(session):
+    """archiver#615: BrowserWait refuses a stray key and a delay over Replicator's bound;
+    NULL is "no condition"."""
+
+    def src(wait):
+        return InfoSource(
+            url=f"https://example.com/{ULID()}",
+            source_specs=[_valid_spec()],
+            render="browser",
+            wait=wait,
+        )
+
+    long = src({"kind": "delay", "seconds": 31})
+    stray = src({"kind": "networkidle", "timeout": 5})
+    good = src({"kind": "selector", "selector": "#t tbody tr, #t #no-data"})
+    unset = src(None)
+    session.add_all([long, stray, good, unset])
+    await session.flush()
+
+    report = await audit_stored_documents(session)
+
+    ids = [s.info_source_id for s in (long, stray, good, unset)]
+    found = {f.row_id: f for f in _mine(report.findings, *ids) if f.kind == "wait"}
+    assert set(found) == {str(long.info_source_id), str(stray.info_source_id)}
+    assert found[str(stray.info_source_id)].errors[0]["path"] == "/timeout"
+
+
+def test_the_row_check_judges_a_stored_wait():
+    src = InfoSource(
+        url="https://example.com/w",
+        source_specs=[_valid_spec()],
+        render="browser",
+        wait={"kind": "delay"},
+    )
+    assert [f.kind for f in info_source_findings(src)] == ["wait"]
+
+
+@pytest.mark.asyncio
 async def test_sweep_finds_off_shape_rep_fields(session):
     item = InfoItem(name="r164", rep_fields={"slug": "flat-key"})
     session.add(item)
@@ -548,6 +586,12 @@ async def _seed_one_invalid_of_each_kind(session) -> None:
                 url="https://example.com/e380",
                 source_specs=[_valid_spec()],
                 capture_policy={"viewport": {"width": 0, "height": 800}},
+            ),
+            InfoSource(
+                url="https://example.com/e615",
+                source_specs=[_valid_spec()],
+                render="browser",
+                wait={"kind": "delay", "seconds": 0},
             ),
             RepSpec(provider="gcs", name="r164", schema_version=1, document={"provider": 5}),
             Domain(name="e164.example.test", default_watch_spec={"schema_version": 1}),

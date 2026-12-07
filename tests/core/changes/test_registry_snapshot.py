@@ -238,6 +238,33 @@ async def test_full_set_replays_each_sources_render(session_factory, publisher, 
 
 
 @pytest.mark.asyncio
+async def test_full_set_replays_each_sources_wait(session_factory, publisher, fake_redis):
+    """archiver#615: the snapshot carries the browser wait the delta announced, and
+    ``null`` where a source has none, so the hourly replay never strips it."""
+    async with session_factory() as s:
+        ids = {}
+        for name, wait in (("none", None), ("idle", {"kind": "networkidle"})):
+            item = InfoItem(name=name, announcement_generation=1)
+            source = InfoSource(
+                url=f"https://example.test/{name}", source_specs=_SPECS, render="browser", wait=wait
+            )
+            s.add_all([item, source])
+            await s.flush()
+            s.add(
+                InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+            )
+            ids[name] = str(item.info_item_id)
+        await s.commit()
+
+    await publish_full_set(session_factory=session_factory, publisher=publisher)
+
+    payloads = {p["info_item_id"]: p for p in await _stream_payloads(fake_redis)}
+    assert payloads[ids["none"]]["wait"] is None
+    assert payloads[ids["idle"]]["wait"]["kind"] == "networkidle"
+    assert payloads[ids["idle"]]["render"] == "browser"
+
+
+@pytest.mark.asyncio
 async def test_full_set_announces_the_resolved_cadence(session_factory, publisher, fake_redis):
     """archiver#364: the snapshot resolves cadence through the same builder.
 

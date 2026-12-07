@@ -26,6 +26,16 @@ from tests.browser.conftest import OpenPage, htmx_bound
 _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}]
 
 
+async def _flip_and_save_by_keyboard(page) -> None:
+    """Pick the other mode, then Tab past the three wait fields (archiver#615) to Save."""
+    await page.locator("#render-mode").focus()
+    await page.keyboard.press("ArrowDown")
+    for _ in range(4):  # wait kind, selector, seconds, Save
+        await page.keyboard.press("Tab")
+    await _focused_on(page, "render-save")
+    await page.keyboard.press("Enter")
+
+
 @pytest.fixture
 async def source_id(test_engine) -> AsyncIterator[str]:
     """One committed http source, deleted afterwards."""
@@ -60,10 +70,7 @@ async def test_the_flip_works_by_keyboard_with_htmx_handling_every_post(
 
     # Save a change: the warning comes back, focus on Confirm.
     await htmx_bound(page, "#render-card")
-    await page.locator("#render-mode").focus()
-    await page.keyboard.press("ArrowDown")
-    await page.keyboard.press("Tab")
-    await page.keyboard.press("Enter")
+    await _flip_and_save_by_keyboard(page)
     await _focused_on(page, "render-confirm")
 
     # Cancel by keyboard: the card re-reads, focus on the heading, nothing stored.
@@ -74,10 +81,7 @@ async def test_the_flip_works_by_keyboard_with_htmx_handling_every_post(
 
     # Warn again, then Confirm the instant it has focus.
     await htmx_bound(page, "#render-card")
-    await page.locator("#render-mode").focus()
-    await page.keyboard.press("ArrowDown")
-    await page.keyboard.press("Tab")
-    await page.keyboard.press("Enter")
+    await _flip_and_save_by_keyboard(page)
     await _focused_on(page, "render-confirm")
     await page.keyboard.press("Enter")
     await _focused_on(page, "render-heading")

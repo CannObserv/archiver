@@ -14,6 +14,9 @@ Covers:
 6. Cancel re-reads the card
 7. No-JS fallback: 303 on success, full-page 409 for the warning
 8. An unknown mode is refused, nothing stored
+9. The browser wait (archiver#615): stated, prefilled, warned with a Confirm
+   that pins it, stored and listed; a refused wait stores nothing; http ignores
+   the fields and clears it; a form without them keeps it
 """
 
 from __future__ import annotations
@@ -290,3 +293,156 @@ async def test_an_unknown_mode_is_refused_and_stores_nothing(client, session, ba
     assert 'role="alert"' in card
     assert "http or browser" in card
     assert await _stored(session, source) == "http"
+
+
+# --- 9. the browser wait (archiver#615) ---
+
+_SELECTOR = "#prefiledBillsTable tbody tr, #prefiledBillsTable #no-data"
+_WAIT_FORM = {"wait_kind": "selector", "wait_selector": _SELECTOR, "wait_seconds": ""}
+
+
+async def _stored_wait(session, source) -> dict | None:
+    await session.refresh(source)
+    return source.wait
+
+
+@pytest.mark.asyncio
+async def test_under_browser_the_card_states_and_prefills_the_wait(client, session):
+    source = await _source(session, render="browser")
+    source.wait = {"kind": "selector", "selector": _SELECTOR}
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-sources/{source.info_source_id}", headers=_HEADERS)
+
+    card = _card(r.text)
+    assert f"once {_SELECTOR} is visible" in card
+    assert 'name="wait_kind"' in card
+    assert '<option value="selector" selected>' in card
+    assert f'value="{_SELECTOR}"' in card
+
+
+@pytest.mark.asyncio
+async def test_without_a_wait_the_browser_card_stores_at_load(client, session):
+    source = await _source(session, render="browser")
+
+    card = _card(
+        (
+            await client.get(f"/dashboard/info-sources/{source.info_source_id}", headers=_HEADERS)
+        ).text
+    )
+
+    assert "at the <code>load</code> event" in card
+    assert '<option value="" selected>' in card
+
+
+@pytest.mark.asyncio
+async def test_a_wait_change_warns_and_confirm_pins_the_wait(client, session):
+    source = await _source(session, render="browser", items=1)
+
+    r = await _post(client, source, {"render": "browser", **_WAIT_FORM})
+
+    assert r.status_code == 200
+    assert await _stored_wait(session, source) is None
+    assert await _registry_count(session) == 0
+    card = _card(r.text)
+    assert "fingerprint discontinuity" in card
+    assert f"once {_SELECTOR} is visible" in card
+    assert 'name="render" value="browser"' in card
+    assert 'name="wait_kind" value="selector"' in card
+    assert 'name="wait_selector" value="#prefiledBillsTable' in card
+    assert 'name="acknowledge" value="1"' in card
+
+
+@pytest.mark.asyncio
+async def test_confirm_stores_the_wait_announces_and_lists_it(client, session):
+    source = await _source(session, render="browser", items=1)
+
+    r = await _post(client, source, {"render": "browser", **_WAIT_FORM, "acknowledge": "1"})
+
+    assert r.status_code == 200
+    assert await _stored_wait(session, source) == {"kind": "selector", "selector": _SELECTOR}
+    assert await _registry_count(session) == 1
+    assert "wait" in read_flash(r)["showFlash"]["body"]
+    card = _card(r.text)
+    assert f"wait none → selector {_SELECTOR}" in card
+
+
+@pytest.mark.asyncio
+async def test_a_wait_the_grammar_refuses_is_an_error_and_stores_nothing(client, session):
+    source = await _source(session, render="browser")
+
+    r = await _post(
+        client,
+        source,
+        {"render": "browser", "wait_kind": "delay", "wait_seconds": "31", "acknowledge": "1"},
+    )
+
+    assert r.status_code == 200
+    card = _card(r.text)
+    assert 'role="alert"' in card
+    assert "30" in card
+    assert await _stored_wait(session, source) is None
+
+
+@pytest.mark.asyncio
+async def test_without_js_a_refused_wait_is_a_full_page_422(client, session):
+    source = await _source(session, render="browser")
+
+    r = await _post(
+        client,
+        source,
+        {"render": "browser", "wait_kind": "delay", "wait_seconds": "soon", "acknowledge": "1"},
+        headers=_HEADERS,
+    )
+
+    assert r.status_code == 422
+    assert "must be a number" in _card(r.text)
+
+
+@pytest.mark.asyncio
+async def test_choosing_http_ignores_the_wait_fields_and_clears_the_wait(client, session):
+    source = await _source(session, render="browser")
+    source.wait = {"kind": "networkidle"}
+    await session.flush()
+
+    warned = _card((await _post(client, source, {"render": "http", **_WAIT_FORM})).text)
+    assert "after load" in warned  # the wait it will be cleared to
+    r = await _post(client, source, {"render": "http", **_WAIT_FORM, "acknowledge": "1"})
+
+    assert r.status_code == 200
+    assert await _stored(session, source) == "http"
+    assert await _stored_wait(session, source) is None
+
+
+@pytest.mark.asyncio
+async def test_a_form_without_wait_fields_keeps_the_wait(client, session):
+    """A tab opened before the wait existed posts only the mode: it keeps the wait."""
+    source = await _source(session, render="browser")
+    source.wait = {"kind": "networkidle"}
+    await session.flush()
+
+    r = await _post(client, source, {"render": "browser"})
+
+    assert r.status_code == 200
+    assert "Fetch mode unchanged" in read_flash(r)["showFlash"]["body"]
+    assert await _stored_wait(session, source) == {"kind": "networkidle"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seconds", [None, "5"])
+async def test_a_stored_wait_the_grammar_refuses_still_renders_and_can_be_replaced(
+    client, session, seconds
+):
+    """CR 2: the audit's remedy is this card, so a bad stored wait must not 500 it."""
+    source = await _source(session, render="browser")
+    source.wait = {"kind": "delay"} if seconds is None else {"kind": "delay", "seconds": seconds}
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-sources/{source.info_source_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "s after load" in _card(r.text)
+
+    r = await _post(client, source, {"render": "browser", **_WAIT_FORM, "acknowledge": "1"})
+
+    assert r.status_code == 200
+    assert await _stored_wait(session, source) == {"kind": "selector", "selector": _SELECTOR}

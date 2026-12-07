@@ -13,6 +13,7 @@ from ..types import UNSET, Unset
 if TYPE_CHECKING:
     from ..models.info_source_out_capture_policy_type_0 import InfoSourceOutCapturePolicyType0
     from ..models.info_source_out_source_specs_item import InfoSourceOutSourceSpecsItem
+    from ..models.info_source_out_wait_type_0 import InfoSourceOutWaitType0
 
 
 T = TypeVar("T", bound="InfoSourceOut")
@@ -37,6 +38,12 @@ class InfoSourceOut:
             only for a source that serves HTML: Replicator closes a download or a non-HTML document not_fetchable. Announced
             on info.registry, http as null. preview-extraction and fetch-and-render fetch over HTTP only, so on a browser
             source they can show the empty shell the mode exists to avoid. Default: 'http'.
+        wait (InfoSourceOutWaitType0 | None | Unset): What a browser fetch waits for after the load event before
+            Replicator stores the DOM (archiver#615): networkidle; selector with a non-blank CSS selector; or delay with
+            seconds, over 0 and at most 30. null = no condition: the DOM is stored at load. Only beside render browser. A
+            condition unmet within Replicator's bound fails that check (wait_timeout) and stores nothing, so a slow page
+            reads as a failed check, never a false revision. For a page that renders after load, a selector on an element
+            that exists only once it has rendered is the precise choice.
     """
 
     created_at: datetime.datetime
@@ -46,10 +53,12 @@ class InfoSourceOut:
     url: str
     capture_policy: InfoSourceOutCapturePolicyType0 | None | Unset = UNSET
     render: str | Unset = "http"
+    wait: InfoSourceOutWaitType0 | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.info_source_out_capture_policy_type_0 import InfoSourceOutCapturePolicyType0
+        from ..models.info_source_out_wait_type_0 import InfoSourceOutWaitType0
 
         created_at = self.created_at.isoformat()
 
@@ -75,6 +84,14 @@ class InfoSourceOut:
 
         render = self.render
 
+        wait: dict[str, Any] | None | Unset
+        if isinstance(self.wait, Unset):
+            wait = UNSET
+        elif isinstance(self.wait, InfoSourceOutWaitType0):
+            wait = self.wait.to_dict()
+        else:
+            wait = self.wait
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -90,6 +107,8 @@ class InfoSourceOut:
             field_dict["capture_policy"] = capture_policy
         if render is not UNSET:
             field_dict["render"] = render
+        if wait is not UNSET:
+            field_dict["wait"] = wait
 
         return field_dict
 
@@ -97,6 +116,7 @@ class InfoSourceOut:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.info_source_out_capture_policy_type_0 import InfoSourceOutCapturePolicyType0
         from ..models.info_source_out_source_specs_item import InfoSourceOutSourceSpecsItem
+        from ..models.info_source_out_wait_type_0 import InfoSourceOutWaitType0
 
         d = dict(src_dict)
         created_at = isoparse(d.pop("created_at"))
@@ -138,6 +158,23 @@ class InfoSourceOut:
 
         render = d.pop("render", UNSET)
 
+        def _parse_wait(data: object) -> InfoSourceOutWaitType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                wait_type_0 = InfoSourceOutWaitType0.from_dict(data)
+
+                return wait_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(InfoSourceOutWaitType0 | None | Unset, data)
+
+        wait = _parse_wait(d.pop("wait", UNSET))
+
         info_source_out = cls(
             created_at=created_at,
             domain_name=domain_name,
@@ -146,6 +183,7 @@ class InfoSourceOut:
             url=url,
             capture_policy=capture_policy,
             render=render,
+            wait=wait,
         )
 
         info_source_out.additional_properties = d

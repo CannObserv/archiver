@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +29,10 @@ from src.core.services.fetch_discontinuity import Actor
 from src.core.services.registry_announcement import announce_for_info_source
 from src.core.services.render_mode import (
     CODE_RENDER_DISCONTINUITY,
+    CODE_WAIT_NEEDS_BROWSER,
+    KEEP,
     RenderDiscontinuity,
+    WaitNeedsBrowser,
     set_render,
 )
 from src.core.tools.create_info_source import (
@@ -136,6 +141,13 @@ async def patch_info_source_capture_policy(
     return info_source_to_out(src)
 
 
+def _requested_wait(body: InfoSourceRenderPatch) -> Any:
+    """``KEEP`` when the body omits ``wait``; ``None`` to clear; else the canonical map."""
+    if "wait" not in body.model_fields_set:
+        return KEEP
+    return None if body.wait is None else body.wait.canonical()
+
+
 @router.patch(
     "/{info_source_id}/render", response_model=InfoSourceOut, openapi_extra=requires("create")
 )
@@ -145,7 +157,8 @@ async def patch_info_source_render(
     session: AsyncSession = Depends(get_db_session),
     principal: ApiPrincipal = Depends(get_api_principal),
 ) -> InfoSourceOut:
-    """Set the InfoSource's fetch render mode, http or browser (archiver#379).
+    """Set the InfoSource's fetch render mode, http or browser (archiver#379), and its
+    browser wait condition (archiver#615).
 
     A change is a fingerprint discontinuity: rendered bytes differ from HTTP
     bytes for the same URL, so the first revision after it reads as a content
@@ -159,7 +172,12 @@ async def patch_info_source_render(
       items it would re-announce, the latest revision's ``source_media_type``,
       and ``not_fetchable_media_type`` when a change to browser meets a non-HTML
       one, which Replicator closes ``not_fetchable``. Resend with the flag.
-    - Saving the current mode is a 200 that stores and announces nothing.
+    - **422** ``wait_needs_browser``: a ``wait`` beside ``http``. Omit ``wait`` to
+      keep the stored one, send ``null`` to clear it; a change to ``http`` clears
+      it. A ``wait`` change is a discontinuity like a mode change: the 409 names
+      ``/render``, ``/wait`` or both, and ``data`` carries ``wait_before`` and
+      ``wait_after``. Each field that moves is recorded.
+    - Saving the current mode and wait is a 200 that stores and announces nothing.
 
     A browser fetch renders one page at a time, a few seconds each, sharing
     Replicator's one browser with viewport capture: flipping many sources
@@ -171,27 +189,35 @@ async def patch_info_source_render(
             session,
             ULID.from_str(info_source_id),
             body.render,
+            wait=_requested_wait(body),
             acknowledge_discontinuity=body.acknowledge_discontinuity,
             actor=Actor.api(principal.user_id, principal.key_id),
         )
     except LookupError as e:
         raise_envelope(404, "lookup", "InfoSource not found", source_exc=e)
+    except WaitNeedsBrowser as e:
+        raise_422(
+            str(e),
+            kind="body",
+            errors=[FieldError(path="/wait", message=str(e), code=CODE_WAIT_NEEDS_BROWSER)],
+            source_exc=e,
+        )
     except RenderDiscontinuity as e:
         change = e.change
+        message = (
+            f"{len(change.info_item_ids)} item(s) re-announced; the first revision "
+            "after the change reads as a content change"
+        )
+        moved = (("/render", change.render_moved), ("/wait", change.wait_moved))
+        paths = [path for path, did_move in moved if did_move]
         raise_envelope(
             409,
             "conflict",
-            f"changing render from {change.before} to {change.after} is a fingerprint "
-            "discontinuity; resend with acknowledge_discontinuity to store it",
+            f"changing {change.describe()} is a fingerprint discontinuity; resend with "
+            "acknowledge_discontinuity to store it",
             errors=[
-                FieldError(
-                    path="/render",
-                    message=(
-                        f"{len(change.info_item_ids)} item(s) re-announced; the first revision "
-                        "after the change reads as a content change"
-                    ),
-                    code=CODE_RENDER_DISCONTINUITY,
-                )
+                FieldError(path=path, message=message, code=CODE_RENDER_DISCONTINUITY)
+                for path in paths
             ],
             data=change.as_data(),
             source_exc=e,

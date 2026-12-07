@@ -153,6 +153,7 @@ from archiver_client.generated.api.source_revisions import (
 )
 from archiver_client.generated.client import AuthenticatedClient
 from archiver_client.generated.models.capture_policy import CapturePolicy
+from archiver_client.generated.models.capture_wait_policy import CaptureWaitPolicy
 from archiver_client.generated.models.domain_out import DomainOut
 from archiver_client.generated.models.domain_patch import DomainPatch
 from archiver_client.generated.models.domain_patch_default_watch_spec_type_0 import (
@@ -235,7 +236,7 @@ from archiver_client.generated.models.source_revision_create import SourceRevisi
 from archiver_client.generated.models.source_revision_out import SourceRevisionOut
 from archiver_client.generated.models.temporal_profile_out import TemporalProfileOut
 from archiver_client.generated.models.temporal_profile_put import TemporalProfilePut
-from archiver_client.generated.types import UNSET
+from archiver_client.generated.types import UNSET, Unset
 
 
 class ArchiverClient:
@@ -774,21 +775,35 @@ class ArchiverClient:
         info_source_id: str,
         render: str,
         *,
+        wait: dict[str, Any] | None | Unset = UNSET,
         acknowledge_discontinuity: bool = False,
     ) -> InfoSourceOut:
-        """Set an InfoSource's fetch render mode, ``"http"`` or ``"browser"`` (archiver#379).
+        """Set an InfoSource's fetch render mode, ``"http"`` or ``"browser"`` (archiver#379),
+        and its browser wait condition (archiver#615).
 
         ``browser`` has Replicator render the page and store its DOM at the
-        ``load`` event; use it only for a source that serves HTML. A change is a
-        fingerprint discontinuity (the first revision after it reads as a content
-        change), so it raises ``Conflict`` (409, ``render_discontinuity``; nothing
-        stored, ``data`` names the items and any non-HTML latest media type)
-        unless ``acknowledge_discontinuity=True``. Saving the current mode
+        ``load`` event; use it only for a source that serves HTML. ``wait`` makes a
+        browser fetch wait past ``load`` first: ``{"kind": "networkidle"}``,
+        ``{"kind": "selector", "selector": "<css>"}`` or ``{"kind": "delay",
+        "seconds": <0 < s <= 30>}``. Omit it to keep the stored condition; ``None``
+        clears it; a change to ``http`` clears it, and one beside ``http`` raises
+        ``ValidationError`` (422 ``wait_needs_browser``).
+
+        A change of mode or wait is a fingerprint discontinuity (the first
+        revision after it reads as a content change), so it raises ``Conflict``
+        (409, ``render_discontinuity``; nothing stored, ``data`` names the items,
+        the wait before and after, and any non-HTML latest media type) unless
+        ``acknowledge_discontinuity=True``. Saving the current mode and wait
         changes nothing. Raises ``NotFound``; a mode outside the two raises
         ``ValueError`` here, before anything is sent.
         """
         body = InfoSourceRenderPatch(
             render=InfoSourceRenderPatchRender(render),
+            wait=(
+                wait
+                if wait is None or isinstance(wait, Unset)
+                else CaptureWaitPolicy.from_dict(wait)
+            ),
             acknowledge_discontinuity=acknowledge_discontinuity,
         )
         response = await _patch_render.asyncio_detailed(

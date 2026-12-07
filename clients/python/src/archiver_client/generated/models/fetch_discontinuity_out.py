@@ -19,16 +19,18 @@ class FetchDiscontinuityOut:
     so the first revision after it may differ because of the change, not the page.
 
         Attributes:
-            after_value (None | str): The value after. For user_agent, null is Watcher's default.
-            before_value (None | str): The value before. For user_agent, null is Watcher's default.
+            after_value (None | str): The value after. For user_agent, null is Watcher's default; for wait, null is no
+                condition and a condition is compact JSON with sorted keys.
+            before_value (None | str): The value before. For user_agent, null is Watcher's default; for wait, null is no
+                condition and a condition is compact JSON with sorted keys.
             changed_at (datetime.datetime): When the change was saved (UTC): the save transaction's start. A fetch issued
                 before it used the old settings.
             changed_by (None | str): ULID of the app user who saved it (a key's owner on the API); null if unknown.
             changed_by_key (None | str): ULID of the API key that saved it; null for a dashboard save.
             domain_name (None | str): The host whose Domain save moved this source; null for a source save.
             fetch_discontinuity_id (str): ULID of this record.
-            field (str): What moved: render (the render mode) or user_agent (the resolved user-agent, archiver#376). An open
-                string: a caller tolerates a value it doesn't know.
+            field (str): What moved: render (the render mode), wait (the browser wait condition, archiver#615) or user_agent
+                (the resolved user-agent, archiver#376). An open string: a caller tolerates a value it doesn't know.
             info_source_id (str): ULID of the InfoSource whose fetch changed.
             surface (str): How it was saved: api, dashboard, or backfill (a row written by hand from the log). An open
                 string: a caller tolerates a value it doesn't know.

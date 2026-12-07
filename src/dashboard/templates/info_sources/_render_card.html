@@ -2,8 +2,9 @@
   Fetch Mode card (archiver#379) - InfoSource detail, after the Source
   Specification card. Also the response of its own POST and GET.
 
-  Requires `src`, `render_change`, `render_error` and `fetch_changes`, all from
-  `_render_context`, the card's one builder. `render_change` is a RenderChange
+  Requires `src`, `render_change`, `render_error`, `wait_now`, `wait_form`,
+  `change_wait` and `fetch_changes`, all from `_render_context`, the card's one
+  builder. `render_change` is a RenderChange
   (src/core/services/render_mode.py) the operator hasn't acknowledged yet, else
   None; `render_error` refuses a mode outside http/browser. `swapped` is the
   caller's: true only for a swap.
@@ -15,6 +16,10 @@
   Cancel re-reads the card. Without JS: Save posts; a change answers a
   full-page 409 with the same Confirm form; Confirm posts -> 303; Cancel links
   back to the page.
+
+  The browser wait (archiver#615) rides the same form and the same warning: its
+  three fields are the Capture Policy card's (src/dashboard/wait_form.py), read
+  only under browser, so choosing HTTP clears it. Confirm pins the wait too.
 #}
 <div class="entity-card" id="render-card" style="margin-top:var(--space-3);">
   <div class="entity-card__header">
@@ -22,7 +27,11 @@
   </div>
 
   {% if src.render == "browser" %}
+  {% if src.wait %}
+  <p style="margin:0;"><strong>Rendered in a browser.</strong> Replicator loads the page and stores its DOM {{ wait_now }}. A check whose condition isn't met within Replicator's bound fails and stores nothing.</p>
+  {% else %}
   <p style="margin:0;"><strong>Rendered in a browser.</strong> Replicator loads the page and stores its DOM at the <code>load</code> event.</p>
+  {% endif %}
   <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;">Spec previews fetch over HTTP only: Archiver has no browser. A preview can show the empty shell this mode exists to avoid, and a selector that previews there may not match the rendered page.</p>
   {% else %}
   <p style="margin:0;"><strong>Fetched over HTTP</strong>, a plain request.</p>
@@ -30,7 +39,14 @@
 
   {% if render_change %}
   <div class="alert alert--warning" role="alert" style="margin-top:var(--space-2);">
+    {% if render_change.render_moved %}
     <p style="margin:0;">Changing to <strong>{{ render_change.after }}</strong> is a fingerprint discontinuity: rendered and HTTP bytes differ for the same URL, so the next revision reads as a content change. It re-announces {{ render_change.info_item_ids | length }} item{{ "" if render_change.info_item_ids | length == 1 else "s" }} to Watcher.</p>
+    {% else %}
+    <p style="margin:0;">Changing the wait is a fingerprint discontinuity: it changes which DOM is stored for the same URL, so the next revision may read as a content change. It re-announces {{ render_change.info_item_ids | length }} item{{ "" if render_change.info_item_ids | length == 1 else "s" }} to Watcher.</p>
+    {% endif %}
+    {% if change_wait and change_wait.moved %}
+    <p style="margin:var(--space-1) 0 0;">The DOM is stored <strong>{{ change_wait.after }}</strong>, not {{ change_wait.before }}.</p>
+    {% endif %}
     {% if render_change.not_fetchable_media_type %}
     <p style="margin:var(--space-1) 0 0;">The latest revision is <code>{{ render_change.not_fetchable_media_type }}</code>, not HTML. Replicator closes a non-HTML document <code>not_fetchable</code> under browser.</p>
     {% endif %}
@@ -42,8 +58,13 @@
           hx-target="#render-card" hx-swap="outerHTML" hx-disabled-elt="find button"
           style="display:flex;gap:var(--space-2);margin-top:var(--space-2);">
       <input type="hidden" name="render" value="{{ render_change.after }}">
+      {% if render_change.after == "browser" %}
+      <input type="hidden" name="wait_kind" value="{{ change_wait.fields.wait_kind }}">
+      <input type="hidden" name="wait_selector" value="{{ change_wait.fields.wait_selector }}">
+      <input type="hidden" name="wait_seconds" value="{{ change_wait.fields.wait_seconds }}">
+      {% endif %}
       <input type="hidden" name="acknowledge" value="1">
-      <button type="submit" id="render-confirm" class="btn btn--sm btn--primary">Confirm change to {{ render_change.after }}</button>
+      <button type="submit" id="render-confirm" class="btn btn--sm btn--primary">{% if render_change.render_moved %}Confirm change to {{ render_change.after }}{% else %}Confirm the wait change{% endif %}</button>
       <a href="/dashboard/info-sources/{{ src.info_source_id }}" class="btn btn--sm btn--secondary"
          hx-get="/dashboard/info-sources/{{ src.info_source_id }}/render"
          hx-target="#render-card" hx-swap="outerHTML">Cancel</a>
@@ -61,8 +82,28 @@
         <option value="browser"{% if src.render == "browser" %} selected{% endif %}>a browser (HTML pages only)</option>
       </select>
     </div>
-    <button type="submit" class="btn btn--sm btn--primary">Save</button>
+    <div>
+      <label for="render-wait-kind" class="form-label">A browser stores the page</label>
+      <select id="render-wait-kind" name="wait_kind" class="form-select" aria-describedby="render-wait-hint">
+        <option value=""{% if wait_form.wait_kind == "" %} selected{% endif %}>after load</option>
+        <option value="networkidle"{% if wait_form.wait_kind == "networkidle" %} selected{% endif %}>once the network is idle</option>
+        <option value="selector"{% if wait_form.wait_kind == "selector" %} selected{% endif %}>once a selector is visible</option>
+        <option value="delay"{% if wait_form.wait_kind == "delay" %} selected{% endif %}>some seconds after load</option>
+      </select>
+    </div>
+    <div>
+      <label for="render-wait-selector" class="form-label">Selector (CSS)</label>
+      <input id="render-wait-selector" type="text" name="wait_selector" value="{{ wait_form.wait_selector }}"
+             class="form-input" autocomplete="off">
+    </div>
+    <div>
+      <label for="render-wait-seconds" class="form-label">Seconds (at most 30)</label>
+      <input id="render-wait-seconds" type="text" name="wait_seconds" value="{{ wait_form.wait_seconds }}"
+             class="form-input" inputmode="decimal" autocomplete="off" style="width:8rem;">
+    </div>
+    <button type="submit" id="render-save" class="btn btn--sm btn--primary">Save</button>
   </form>
+  <p id="render-wait-hint" class="text-sm text-muted" style="margin:var(--space-1) 0 0;">The wait applies only to a browser fetch; choosing HTTP clears it. For a page that fills in after <code>load</code>, a selector that matches only the finished page is the precise choice.</p>
   {% if render_error %}
   <p class="alert alert--error" role="alert">{{ render_error }}</p>
   {% endif %}

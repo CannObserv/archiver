@@ -6,6 +6,7 @@ from typing import Any
 from co_core.pure.models.changes import RenderMode
 from pydantic import BaseModel, Field
 
+from src.core.browser_wait import BrowserWait
 from src.core.capture_policy import CapturePolicy
 
 _CAPTURE_POLICY_DOC = (
@@ -67,20 +68,40 @@ _RENDER_DOC = (
 )
 
 
+_WAIT_DOC = (
+    "What a browser fetch waits for after the load event before Replicator stores the DOM "
+    "(archiver#615): networkidle; selector with a non-blank CSS selector; or delay with "
+    "seconds, over 0 and at most 30. null = no condition: the DOM is stored at load. Only "
+    "beside render browser. A condition unmet within Replicator's bound fails that check "
+    "(wait_timeout) and stores nothing, so a slow page reads as a failed check, never a "
+    "false revision. For a page that renders after load, a selector on an element that "
+    "exists only once it has rendered is the precise choice."
+)
+
+
 class InfoSourceRenderPatch(BaseModel):
     """Request body for PATCH /info-sources/{id}/render."""
 
     model_config = {"extra": "forbid"}
 
     render: RenderMode = Field(description=_RENDER_DOC)
+    wait: BrowserWait | None = Field(
+        default=None,
+        description=(
+            _WAIT_DOC + " Omit it to keep the stored condition; send null to clear it. A "
+            "change to http clears it, and a condition beside http is a 422 "
+            "wait_needs_browser. A change is a fingerprint discontinuity like a mode change."
+        ),
+    )
     acknowledge_discontinuity: bool = Field(
         default=False,
         description=(
-            "Required to change the mode. Rendered bytes differ from HTTP bytes for the same "
-            "URL, so the first revision after a change reads as a content change. Without it "
-            "a change is a 409 render_discontinuity whose data names the items re-announced "
-            "and, for a change to browser, a non-HTML latest revision. Saving the current "
-            "mode is a 200 that changes and announces nothing."
+            "Required to change the mode or the wait. Rendered bytes differ from HTTP bytes "
+            "for the same URL, and a wait changes which DOM is stored, so the first revision "
+            "after a change reads as a content change. Without it a change is a 409 "
+            "render_discontinuity whose data names the items re-announced, the wait before "
+            "and after, and, for a change to browser, a non-HTML latest revision. Saving the "
+            "current mode and wait is a 200 that changes and announces nothing."
         ),
     )
 
@@ -103,6 +124,8 @@ class InfoSourceOut(BaseModel):
     )
     # A plain str on output: the wire-vocabulary rule, consumers tolerate a new mode.
     render: str = Field(default="http", description=_RENDER_DOC)
+    # As stored (canonical: only the kind's own fields), not re-validated.
+    wait: dict[str, Any] | None = Field(default=None, description=_WAIT_DOC)
 
 
 class FetchDiscontinuityOut(BaseModel):
@@ -116,15 +139,22 @@ class FetchDiscontinuityOut(BaseModel):
     info_source_id: str = Field(description="ULID of the InfoSource whose fetch changed.")
     field: str = Field(
         description=(
-            "What moved: render (the render mode) or user_agent (the resolved user-agent, "
-            "archiver#376). An open string: a caller tolerates a value it doesn't know."
+            "What moved: render (the render mode), wait (the browser wait condition, "
+            "archiver#615) or user_agent (the resolved user-agent, archiver#376). An open "
+            "string: a caller tolerates a value it doesn't know."
         )
     )
     before_value: str | None = Field(
-        description="The value before. For user_agent, null is Watcher's default."
+        description=(
+            "The value before. For user_agent, null is Watcher's default; for wait, null is "
+            "no condition and a condition is compact JSON with sorted keys."
+        )
     )
     after_value: str | None = Field(
-        description="The value after. For user_agent, null is Watcher's default."
+        description=(
+            "The value after. For user_agent, null is Watcher's default; for wait, null is "
+            "no condition and a condition is compact JSON with sorted keys."
+        )
     )
     domain_name: str | None = Field(
         description="The host whose Domain save moved this source; null for a source save."

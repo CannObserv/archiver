@@ -178,6 +178,9 @@ def build_live_announcement(
         # Beside ``active``, never inside a spec: co-core's spec_fingerprint
         # hashes each spec dict whole (archiver#379).
         render=wire_render(source.render),
+        # Beside render, and only under browser (ck_info_sources_wait_browser):
+        # the Emit refuses any other pairing (archiver#615).
+        wait=source.wait,
         active=resolved_active(
             item.watch_active,
             archived=item.archived_at is not None,
