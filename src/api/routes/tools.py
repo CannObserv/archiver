@@ -348,16 +348,19 @@ async def propose_selectors_route(
     body: ProposeSelectorsRequest,
     driver: AsyncFetchDriver = Depends(get_fetch_driver),
 ) -> list[SelectorCandidateOut]:
-    """Suggest CSS selector candidates for content matching ``description``.
+    """Suggest selector candidates for content matching ``description``.
 
-    v1 returns CSS selectors only — pair with ``extraction.algorithm: "css"``
-    in the resulting SourceSpec. XPath / JSONPath / regex / full_page proposers
-    are on the roadmap; track via #148.
+    The response's media type picks the algorithm, as ``preview-extraction``
+    dispatches (#2): ``css`` for HTML, ``xpath`` for XML (RSS and Atom included;
+    each step matches by ``local-name()``, so a namespaced feed works), ``jsonpath``
+    for JSON. PDF, CSV and XLSX take ``full_page`` only: one candidate with an empty
+    ``selector`` when the full-page text contains the description. Each candidate's
+    ``algorithm`` is the ``extraction.algorithm`` to pair it with.
 
-    Heuristic v1: substring match + specificity + text-length proximity +
-    volatility penalty (hash-looking class names get demoted). Empty match
-    set returns ``[]``. Operators always verify the chosen selector via
-    ``preview_extraction`` before persisting a SourceSpec.
+    Heuristic: case-insensitive substring match on the text the extractor gives,
+    the tightest element kept, ranked by ``stability_score``. Empty match set, or a
+    body that won't parse, returns ``[]``. Operators always verify the chosen
+    candidate via ``preview_extraction`` before persisting a SourceSpec.
 
     Returns 422 with the standard error envelope, ``kind="domain"``, as
     ``preview-extraction`` does (#473): ``code`` ``target_unreachable`` (the
@@ -374,6 +377,7 @@ async def propose_selectors_route(
     return [
         SelectorCandidateOut(
             selector=c.selector,
+            algorithm=c.algorithm,
             sample_text=c.sample_text,
             stability_score=c.stability_score,
         )

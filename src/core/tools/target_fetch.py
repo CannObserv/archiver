@@ -57,6 +57,15 @@ def _status_line(status_code: int, *, challenge: bool) -> str:
     return f"HTTP {status}{hint}"
 
 
+def content_type(headers: Mapping[str, str]) -> str | None:
+    """The response's ``Content-Type``, whatever the header name's case.
+
+    Preview and propose both resolve the dispatch essence from it, so a body is
+    proposed for the extractor that previews it.
+    """
+    return next((v for k, v in headers.items() if k.lower() == "content-type"), None)
+
+
 def _is_challenge(headers: Mapping[str, str]) -> bool:
     """True when ``cf-mitigated: challenge`` is present, whatever the header name's case."""
     return any(

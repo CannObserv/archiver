@@ -113,6 +113,7 @@ from .resolve_rep_fields_request_bag import ResolveRepFieldsRequestBag
 from .resolve_rep_fields_response import ResolveRepFieldsResponse
 from .resolve_rep_fields_response_bag import ResolveRepFieldsResponseBag
 from .selector_candidate_out import SelectorCandidateOut
+from .selector_candidate_out_algorithm import SelectorCandidateOutAlgorithm
 from .source_revision_cache_patch import SourceRevisionCachePatch
 from .source_revision_create import SourceRevisionCreate
 from .source_revision_out import SourceRevisionOut
@@ -243,6 +244,7 @@ __all__ = (
     "ResolveRepFieldsResponse",
     "ResolveRepFieldsResponseBag",
     "SelectorCandidateOut",
+    "SelectorCandidateOutAlgorithm",
     "SourceRevisionCachePatch",
     "SourceRevisionCreate",
     "SourceRevisionOut",

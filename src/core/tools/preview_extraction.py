@@ -32,7 +32,7 @@ from co_core.pure.extract.xml_feed import XmlExtractor
 from co_core_aio.fetch import AsyncFetchDriver
 
 from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
-from src.core.tools.target_fetch import fetch_2xx
+from src.core.tools.target_fetch import content_type, fetch_2xx
 
 
 @dataclass(frozen=True)
@@ -69,11 +69,6 @@ class SourceSpecValidationError(Exception):
         self.errors = errors
 
 
-def _content_type(headers: Mapping[str, str]) -> str | None:
-    """The response's ``Content-Type``, whatever the header name's case."""
-    return next((v for k, v in headers.items() if k.lower() == "content-type"), None)
-
-
 def _page_title(content: bytes, extractor: Extractor) -> str:
     """The first ``<title>`` of an HTML page or XML document (a feed's channel title).
 
@@ -97,7 +92,7 @@ def _extract(
     Runs in a worker thread: a PDF or spreadsheet extract can take seconds, and
     the event loop also runs the bus publisher and consumers.
     """
-    essence = resolve_dispatch_essence(_content_type(headers), url)
+    essence = resolve_dispatch_essence(content_type(headers), url)
     extractor = extractor_for_essence(essence)
     config = extraction_config_from_spec(source_spec) | extraction_overrides_for_essence(essence)
     return extractor.extract(content, config=config), _page_title(content, extractor)
