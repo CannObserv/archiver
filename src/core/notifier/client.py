@@ -36,6 +36,7 @@ from dataclasses import dataclass
 import httpx2
 from notifier_client import (
     AuthError,
+    MalformedResponse,
     NotifierClient,
     NotifierError,
     RetryConfig,
@@ -83,8 +84,9 @@ class NotifierUnavailable(Exception):
     ``retryable`` (#369 D4): whether re-sending the **same idempotency key** may
     succeed. Notifier dedupes on it, so anything it may not have recorded
     retries: a transport error or timeout, a 5xx, a 429, a rejected key (401/403,
-    a rotation mid-flight) and an unreadable answer. A refusal of the request
-    itself (404 no such channel, 422, any other 4xx) would be refused again.
+    a rotation mid-flight), a 3xx (a wrong ``NOTIFIER_URL``: Notifier never saw
+    it) and an unreadable answer (a 2xx, which may have landed). A refusal of the
+    request itself (404 no such channel, 422, any other 4xx) would be refused again.
     """
 
     def __init__(self, message: str, *, retryable: bool = True) -> None:
@@ -118,13 +120,13 @@ class Notifier:
             raise NotifierUnavailable(
                 f"Notifier rejected archiver's key (HTTP {e.status_code})"
             ) from e
+        except MalformedResponse as e:
+            raise NotifierUnavailable(f"unreadable channel list ({_cause(e)})") from e
         except NotifierError as e:
             raise NotifierUnavailable(f"unexpected HTTP {e.status_code}") from e
         except httpx2.HTTPError as e:
             # By type only: the text is httpx2's, and the type says enough.
             raise NotifierUnavailable(f"transport error ({type(e).__name__})") from e
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
-            raise NotifierUnavailable(f"unreadable channel list ({type(e).__name__})") from e
         return sorted(
             (Channel(id=c.id, name=c.name, kind=_kind(c.apprise_url_masked)) for c in channels),
             key=lambda c: (c.name, c.id),
@@ -161,6 +163,10 @@ class Notifier:
             raise NotifierUnavailable(
                 f"Notifier refused the dispatch (HTTP {e.status_code})", retryable=False
             ) from e
+        except MalformedResponse as e:
+            # Ahead of NotifierError, whose branch decides by status: a 2xx would
+            # read as a refusal. The same key makes the retry safe (#611).
+            raise NotifierUnavailable(f"unreadable dispatch answer ({_cause(e)})") from e
         except NotifierError as e:
             if e.status_code == 404:
                 raise NotifierUnavailable(
@@ -171,8 +177,6 @@ class Notifier:
             ) from e
         except httpx2.HTTPError as e:
             raise NotifierUnavailable(f"transport error ({type(e).__name__})") from e
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
-            raise NotifierUnavailable(f"unreadable dispatch answer ({type(e).__name__})") from e
         status = str(out.status.value)
         reason = out.attempts[-1].reason if status != "succeeded" and out.attempts else None
         return Dispatched(id=out.id, status=status, reason=reason or None)
@@ -192,8 +196,18 @@ def _sdk_client(config: NotifierConfig, timeout: float) -> NotifierClient:
 
 
 def _retryable_status(status: int | None) -> bool:
-    """A 5xx or 429 may not have been recorded; any other status is a refusal."""
-    return status is None or status >= 500 or status == 429
+    """A 5xx or 429 may not have been recorded, and a 3xx never reached Notifier.
+
+    A 3xx means ``NOTIFIER_URL`` is wrong (the SDK follows no redirect), so the
+    same key retries until the URL is fixed or the drain gives up (#611). Any
+    other status is a refusal of the request itself.
+    """
+    return status is None or status >= 500 or status == 429 or 300 <= status < 400
+
+
+def _cause(e: MalformedResponse) -> str:
+    """The parser's exception, by type only: its text can quote the body."""
+    return type(e.__cause__).__name__ if e.__cause__ else "empty body"
 
 
 def _kind(masked: str) -> str:

@@ -124,6 +124,43 @@ async def test_a_body_that_is_not_channels_is_unavailable(httpx2_wire, notifier,
         await notifier.list_channels()
 
 
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (httpx2.Response(200, json={"not": "a list"}), "unreadable channel list (TypeError)"),
+        (
+            httpx2.Response(200, text="<html>portal</html>"),
+            "unreadable channel list (JSONDecodeError)",
+        ),
+        (httpx2.Response(200), "unreadable channel list (empty body)"),
+    ],
+)
+async def test_an_unreadable_channel_list_names_the_parse_failure_never_the_body(
+    httpx2_wire, notifier, response, message
+) -> None:
+    """notifier v0.5.0 raises ``MalformedResponse`` for these (#611): the adapter
+    keeps its own words, and names the parser's exception by type only."""
+    httpx2_wire.route("GET", CHANNELS, response)
+    with pytest.raises(NotifierUnavailable) as excinfo:
+        await notifier.list_channels()
+    assert str(excinfo.value) == message
+    assert excinfo.value.retryable is True
+
+
+@pytest.mark.parametrize("body", [b"", b'{"moved": true}'])
+async def test_a_redirected_listing_is_unavailable(httpx2_wire, notifier, body) -> None:
+    """A 3xx means ``NOTIFIER_URL`` is wrong; the SDK never follows it (#611)."""
+    httpx2_wire.route(
+        "GET",
+        CHANNELS,
+        httpx2.Response(302, headers={"location": "https://elsewhere/"}, content=body),
+    )
+    with pytest.raises(NotifierUnavailable) as excinfo:
+        await notifier.list_channels()
+    assert str(excinfo.value) == "unexpected HTTP 302"
+    assert excinfo.value.retryable is True
+
+
 async def test_no_message_names_the_key(httpx2_wire, notifier) -> None:
     httpx2_wire.route("GET", CHANNELS, httpx2.Response(401, json={"detail": f"bad key {KEY}"}))
     with pytest.raises(NotifierUnavailable) as excinfo:
@@ -242,6 +279,29 @@ async def test_a_dispatch_transport_error_is_unavailable_by_type(httpx2_wire, no
         await _dispatch(notifier)
 
 
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (httpx2.Response(201, json={"not": "a dispatch"}), "unreadable dispatch answer (KeyError)"),
+        (
+            httpx2.Response(201, text="<html>portal</html>"),
+            "unreadable dispatch answer (JSONDecodeError)",
+        ),
+        (httpx2.Response(201), "unreadable dispatch answer (empty body)"),
+        (httpx2.Response(302, headers={"location": "https://elsewhere/"}), "unexpected HTTP 302"),
+    ],
+)
+async def test_an_unusable_dispatch_answer_says_what_came_back(
+    httpx2_wire, notifier, response, message
+) -> None:
+    """notifier v0.5.0 (#611): a 2xx it can't parse is ``MalformedResponse``, a
+    3xx a plain ``NotifierError``. The parser's exception goes by type only."""
+    httpx2_wire.route("POST", DISPATCH, response)
+    with pytest.raises(NotifierUnavailable) as excinfo:
+        await _dispatch(notifier)
+    assert str(excinfo.value) == message
+
+
 # --- #369 D4: what the drain may retry, and why a delivery failed ---
 
 
@@ -254,6 +314,11 @@ async def test_a_dispatch_transport_error_is_unavailable_by_type(httpx2_wire, no
         (httpx2.Response(401, json={"detail": "x"}), True),
         (httpx2.Response(403, json={"detail": "x"}), True),
         (httpx2.Response(201, json={"not": "a dispatch"}), True),
+        # #611: an empty 2xx, and a 3xx with or without a body. A redirect never
+        # reached Notifier, so the same key may retry once NOTIFIER_URL is fixed.
+        (httpx2.Response(201), True),
+        (httpx2.Response(302, headers={"location": "https://elsewhere/"}), True),
+        (httpx2.Response(301, json={"moved": True}), True),
         (httpx2.Response(404, json={"detail": "x"}), False),
         (httpx2.Response(422, json={"detail": "x"}), False),
         (httpx2.Response(400, json={"detail": "x"}), False),
