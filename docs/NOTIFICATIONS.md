@@ -153,7 +153,7 @@ subscription (`SET NULL` on that row) waits for it, up to 30 s.
 |---|---|
 | `succeeded` | `sent`, with Notifier's dispatch id |
 | any other `DispatchOut` | `failed`, with the last attempt's reason. **Final**: the key is permanent per tenant, so a re-POST returns the failed record. Nothing redelivers |
-| timeout, connection, 5xx, 429, 401/403, unreadable answer, any error the adapter didn't translate | still `pending` under the same key, retried at 30 s doubling to 1 h; the 8th attempt ends `failed` with the last reason |
+| timeout, connection, 5xx, 429, 401/403, 3xx (a wrong `NOTIFIER_URL`), unreadable answer, any error the adapter didn't translate | still `pending` under the same key, retried at 30 s doubling to 1 h; the 8th attempt ends `failed` with the last reason |
 | 404 (no channel), 422, other 4xx | `failed` at once |
 | subscription deleted or now inactive | `skipped`, never sent |
 
@@ -262,7 +262,7 @@ three things at startup, before any resource is built:
 
 - **The lifespan makes no Notifier call.** An outage must not stop the registry.
 - **The adapter is narrow.** `src/core/notifier/client.py` is the only importer of
-  `notifier-client` (a git tag, `v0.4.0`, on httpx2; upgrade as for Power Map,
+  `notifier-client` (a git tag, `v0.5.0`, on httpx2; upgrade as for Power Map,
   [DEPLOYMENT.md](DEPLOYMENT.md) § Power Map SDK). It lists channels and makes one kind of
   dispatch, `dispatch_composed`, which passes composed text as variables (#367 D3). A guard
   test pins both, and bans `send_test`, `redeliver` and the channel writes.
