@@ -341,6 +341,22 @@ class TestJson:
     async def test_a_malformed_body_proposes_nothing(self):
         assert await _propose(b'{"items": [', "application/json", "items") == []
 
+    @pytest.mark.asyncio
+    async def test_nesting_deeper_than_the_recursion_limit_proposes_nothing_and_never_500s(self):
+        """json.loads takes 1400 levels; a recursive walk raised (CR 1). co-core evaluates
+        a jsonpath recursively too, so a path that deep would not preview: none is proposed."""
+        depth = 1400
+        body = b'{"a":' * depth + b'"needle"' + b"}" * depth
+        assert await _propose(body, "application/json", "needle") == []
+
+    @pytest.mark.asyncio
+    async def test_a_leaf_at_the_depth_cap_is_proposed_and_previews(self):
+        depth = 256
+        body = b'{"a":' * depth + b'"needle"' + b"}" * depth
+        (c,) = await _propose(body, "application/json", "needle")
+        assert c.selector == "$" + "['a']" * depth
+        await _assert_preview_finds(c, body, "application/json", "needle")
+
 
 class TestFullPageOnly:
     """PDF, CSV and XLSX take full_page only: the one candidate is the hint."""

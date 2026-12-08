@@ -53,6 +53,9 @@ _VOLATILE_TOKEN = re.compile(
     re.IGNORECASE,
 )
 _SAMPLE_MAX_LEN = 200
+# co-core evaluates a jsonpath recursively, so a path near Python's recursion limit
+# (about 990 segments, measured) fails to preview; no real API nests this deep (CR 1).
+_JSONPATH_MAX_DEPTH = 256
 _FULL_PAGE_SPEC = {"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}
 # RFC 9535 §2.7: the escapes a normalized path's member name uses inside single quotes.
 _JSONPATH_ESCAPES = {"\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
@@ -254,23 +257,28 @@ def _propose_xpath(content: bytes, description: str) -> list[SelectorCandidate]:
 # --- JSON: jsonpath ----------------------------------------------------------------------
 
 
-def _json_leaves(node: object, path: tuple[str | int, ...] = ()) -> Iterator[tuple[tuple, str]]:
+def _json_leaves(document: object) -> Iterator[tuple[tuple, str]]:
     """``(path, chunk text)`` for each string or integer leaf, in document order.
 
     The text is what ``JsonExtractor`` chunks for the node: a string
     whitespace-normalized, an integer its literal. Booleans, nulls, floats and keys
-    are never matched.
+    are never matched. Iterative: ``json.loads`` accepts nesting deeper than
+    Python's recursion limit, and so does co-core's extractor (CR 1).
     """
-    if isinstance(node, dict):
-        for key, value in node.items():
-            yield from _json_leaves(value, (*path, key))
-    elif isinstance(node, list):
-        for index, value in enumerate(node):
-            yield from _json_leaves(value, (*path, index))
-    elif isinstance(node, str):
-        yield path, _normalize(node)
-    elif isinstance(node, int) and not isinstance(node, bool):
-        yield path, str(node)
+    stack: list[tuple[tuple, object]] = [((), document)]
+    while stack:
+        path, node = stack.pop()
+        if isinstance(node, dict):
+            children = [((*path, key), value) for key, value in node.items()]
+        elif isinstance(node, list):
+            children = [((*path, index), value) for index, value in enumerate(node)]
+        else:
+            if isinstance(node, str):
+                yield path, _normalize(node)
+            elif isinstance(node, int) and not isinstance(node, bool):
+                yield path, str(node)
+            continue
+        stack.extend(reversed(children))  # popped first-child-first: document order
 
 
 def _escape_member(name: str) -> str:
@@ -303,7 +311,8 @@ def _propose_jsonpath(content: bytes, description: str) -> list[SelectorCandidat
     Each matching leaf gives its exact normalized path (``$['items'][1]['title']``)
     and, when the path holds an array index, its ``[*]`` form too
     (``$['items'][*]['title']``, every item's title, as ``tag.class`` selects every
-    like element); ``propose_selectors`` keeps one candidate per selector.
+    like element); ``propose_selectors`` keeps one candidate per selector. A leaf
+    deeper than ``_JSONPATH_MAX_DEPTH`` is not proposed: its path would not preview.
 
     Score components:
     - base: 0.6 for a structural path (no generated names to shake it)
@@ -319,7 +328,7 @@ def _propose_jsonpath(content: bytes, description: str) -> list[SelectorCandidat
 
     candidates: list[SelectorCandidate] = []
     for path, text in _json_leaves(document):
-        if not text or needle not in text.lower():
+        if not text or needle not in text.lower() or len(path) > _JSONPATH_MAX_DEPTH:
             continue
         proximity = 0.2 * _proximity(description, text)
         indices = sum(isinstance(s, int) for s in path)
