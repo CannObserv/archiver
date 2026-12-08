@@ -412,3 +412,11 @@ async def test_a_selector_matched_twice_is_proposed_once(body, content_type, des
     """Every like-placed element gives the same selector: one candidate, its best score."""
     selectors = [c.selector for c in await _propose(body, content_type, description)]
     assert len(selectors) == len(set(selectors)) == 1
+
+
+@pytest.mark.asyncio
+async def test_tied_candidates_keep_document_order():
+    """As before the dedupe: a tie ranks the earlier element first (CR 2)."""
+    html = b"<html><body><p>agenda one</p><span>agenda two</span></body></html>"
+    selectors = [c.selector for c in await _propose(html, "text/html", "agenda")]
+    assert selectors == ["p", "span"]

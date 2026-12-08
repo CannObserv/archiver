@@ -425,5 +425,8 @@ async def propose_selectors(
     candidates.sort(key=lambda c: c.stability_score, reverse=True)
     # Like-placed elements (every feed entry's title, every ``p.n``) share a selector:
     # propose it once, at its best score.
-    unique = {c.selector: c for c in reversed(candidates)}
-    return sorted(unique.values(), key=lambda c: c.stability_score, reverse=True)[:top_k]
+    # The sort is stable, so the first seen is the best score and ties stay in document order.
+    unique: dict[str, SelectorCandidate] = {}
+    for c in candidates:
+        unique.setdefault(c.selector, c)
+    return list(unique.values())[:top_k]
