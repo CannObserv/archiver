@@ -28,7 +28,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
   - **HTML** gives `css`, as before, from the DOM `HtmlExtractor` selects from: matches inside `nav`, `header`, `footer`, `aside`, `script`, `style` and `noscript` are no longer proposed (they previewed to nothing), and an id or class that isn't a CSS identifier is escaped (`p.a\:b`, `#\39 lives`; it was refused).
   - **XML** (RSS and Atom included) gives `xpath`. Each step matches by `local-name()`, so a namespaced document such as Atom works. A stable `id` attribute gives `//*[local-name()='x'][@id='…']`.
   - **JSON** gives `jsonpath`: the RFC 9535 normalized path of each matching string or integer leaf, plus its `[*]` form when the path has an array index.
-  - **PDF, CSV and XLSX** give one `full_page` candidate (empty `selector`, score 1.0) when the full-page text contains the description, otherwise `[]`. XML or JSON that won't parse gives `[]`.
+  - **PDF, CSV and XLSX** give one `full_page` candidate (empty `selector`, score 1.0) when the full-page text contains the description, otherwise `[]`. XML or JSON that won't parse, JSON that co-core's extractor refuses (`NaN`, `Infinity`), and a JSON leaf deeper than 256 levels give `[]`.
 - **SDK**: `SelectorCandidate.algorithm` defaults to `css` for a response from an older server, which proposed CSS only.
 
 ## v4.54.0 (2026-12-06)
