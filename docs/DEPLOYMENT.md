@@ -335,13 +335,12 @@ Sourcing a file runs it as shell code: a value that isn't a plain `KEY=value` ex
 expands, and with every name exported the repo `.env`'s PATs, `ANTHROPIC_API_KEY` and
 `EXE_API_TOKEN` reach every child process (#452). So nothing here sources one. Each reader
 parses it with `load_env`, the recipe in `skills/shipping-work/scripts/pre-ship.sh`'s
-header, which stays the only parser (gregoryfoster/skills#517). It takes plain `KEY=value`
-lines, an optional `export ` prefix and matched quotes; nothing expands, and no value spans
-lines.
+header, the only parser (gregoryfoster/skills#517). It takes plain `KEY=value`
+lines, an optional `export ` prefix and matched quotes; nothing expands or spans lines.
 
 | Reader | Loads | Exports |
 |---|---|---|
-| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to the session, to that hook |
+| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to each agent Bash call (#620), to that hook |
 | An agent shell (AGENTS.md § Environment Files) | the repo `.env` | what the command needs |
 | `scripts/pre-ship.sh` | the repo `.env` | `TEST_DATABASE_URL` |
 | `scripts/dev_server.sh` | the repo `.env` | `ARCHIVER_DEV_*`, `TEST_DATABASE_URL` |

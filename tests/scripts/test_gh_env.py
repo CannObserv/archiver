@@ -4,7 +4,9 @@ The same approach as CannObserv/processor#115, and a local replica of
 gregoryfoster/skills#334's planned ``using-github-cli`` hook until it ships. Two
 consumers:
 
-- the agent's Bash calls, through ``.claude/hooks/gh-env.sh`` and ``$CLAUDE_ENV_FILE``;
+- the agent's Bash calls, through ``.claude/hooks/gh-env.sh`` and ``$CLAUDE_ENV_FILE``.
+  The harness inlines that file into each call's argv, which any local user reads from
+  ``/proc``, so it holds the command that reads the token, never the value (#620);
 - the refresh hook, whose ``merge_mode pr`` path opens its PR with ``gh``. SessionStart
   hooks run in parallel, so no export reaches it. Its registration reads the token
   itself, through ``scripts/env-value.sh``.
@@ -111,9 +113,9 @@ def test_env_value_refuses_a_name_that_is_not_one(tmp_path: Path, name: str) -> 
     assert (out.returncode, out.stdout) == (2, "")
 
 
-def _project(tmp_path: Path, env_text: str | None) -> Path:
+def _project(tmp_path: Path, env_text: str | None, name: str = "repo") -> Path:
     """A git checkout holding the two scripts and their support, and optionally an ``.env``."""
-    repo = tmp_path / "repo"
+    repo = tmp_path / name
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     for src in (ENV_VALUE, GH_ENV, *SUPPORT):
         dst = repo / src.relative_to(ROOT)
@@ -191,6 +193,96 @@ def test_hook_reads_the_primary_checkouts_env_from_a_worktree(tmp_path: Path) ->
     subprocess.run(["git", "-C", str(project), "worktree", "add", "-q", str(wt)], check=True)
     out, target = _hook(wt, tmp_path)
     assert out.returncode == 0, out.stderr
+    assert _exported(target) == "primary"
+
+
+# Stands in for a real PAT: what the env file, and so every Bash call's argv, must never hold.
+SENTINEL = "github_pat_SENTINEL620"
+
+
+def _token_lines(target: Path) -> list[str]:
+    return [line for line in target.read_text().splitlines() if "GH_TOKEN" in line]
+
+
+def test_hook_never_writes_the_tokens_value(tmp_path: Path) -> None:
+    """#620: the harness inlines the env file into each Bash call's ``bash -c`` argv,
+    which any local user can read. The file holds the command, never the value."""
+    project = _project(tmp_path, f"GH_TOKEN={SENTINEL}\n")
+    out, target = _hook(project, tmp_path)
+    assert out.returncode == 0, out.stderr
+    assert SENTINEL not in target.read_text()
+    assert _exported(target) == SENTINEL
+
+
+def test_two_runs_leave_one_token_line(tmp_path: Path) -> None:
+    """#620: the file outlives resume and compaction; one line per SessionStart piled up 19."""
+    project = _project(tmp_path, f"GH_TOKEN={SENTINEL}\n")
+    _hook(project, tmp_path)
+    out, target = _hook(project, tmp_path)
+    assert out.returncode == 0, out.stderr
+    assert len(_token_lines(target)) == 1, len(_token_lines(target))
+    assert _exported(target) == SENTINEL
+
+
+def test_hook_drops_a_resumed_sessions_value_lines(tmp_path: Path) -> None:
+    """A session that resumes across the fix holds the old ``export GH_TOKEN=<value>``
+    lines; they go, and other names' lines stay."""
+    project = _project(tmp_path, f"GH_TOKEN={SENTINEL}\n")
+    target = tmp_path / "claude-env"
+    old = "github_pat_OLDVALUE"
+    target.write_text(f"export GH_TOKEN={old}\nexport KEEP=1\nexport GH_TOKEN={old}\n")
+    out, _ = _hook(project, tmp_path)
+    assert out.returncode == 0, out.stderr
+    text = target.read_text()
+    assert old not in text
+    assert "export KEEP=1" in text
+    assert len(_token_lines(target)) == 1
+    assert _exported(target) == SENTINEL
+
+
+def test_hook_keeps_its_own_line_under_a_path_that_needs_quoting(tmp_path: Path) -> None:
+    """The scrub compares lines verbatim: ``%q``'s backslashes are not escapes. A set
+    token makes the hook exit before it could write the line again."""
+    project = _project(tmp_path, f"GH_TOKEN={SENTINEL}\n", name="a dir")
+    _, target = _hook(project, tmp_path)
+    target.write_text(target.read_text() + "export GH_TOKEN=github_pat_OLDVALUE\n")
+    out, _ = _hook(project, tmp_path, extra={"GH_TOKEN": "from-env"})
+    assert out.returncode == 0, out.stderr
+    assert "OLDVALUE" not in target.read_text()
+    assert len(_token_lines(target)) == 1
+    assert _exported(target) == SENTINEL
+
+
+def test_the_token_line_follows_a_rotation_without_a_reload(tmp_path: Path) -> None:
+    """``.env`` is read on each call, so a rotated token reaches the next one."""
+    project = _project(tmp_path, "GH_TOKEN=before\n")
+    _, target = _hook(project, tmp_path)
+    (project / ".env").write_text("GH_TOKEN=after\n")
+    assert _exported(target) == "after"
+
+
+def test_the_token_line_leaves_gh_token_unset_when_it_cannot_read(tmp_path: Path) -> None:
+    """No ``.env`` at call time: ``GH_TOKEN`` unset, not empty, and the call goes on."""
+    project = _project(tmp_path, "GH_TOKEN=t\n")
+    _, target = _hook(project, tmp_path)
+    (project / ".env").unlink()
+    script = f'set -e; . {shlex.quote(str(target))}; echo "${{GH_TOKEN+set}}ran"'
+    env = {k: v for k, v in os.environ.items() if k != "GH_TOKEN"}
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    assert (out.returncode, out.stdout) == (0, "ran\n"), out.stderr
+
+
+def test_the_token_line_outlives_the_worktree_it_was_written_from(tmp_path: Path) -> None:
+    """The line names the primary checkout's reader: a session started in a worktree
+    keeps ``GH_TOKEN`` after that worktree is removed."""
+    project = _project(tmp_path, "GH_TOKEN=primary\n")
+    subprocess.run(["git", "-C", str(project), "add", "-A"], check=True)
+    git_id = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "-C", str(project), *git_id, "commit", "-qm", "x"], check=True)
+    wt = tmp_path / "wt"
+    subprocess.run(["git", "-C", str(project), "worktree", "add", "-q", str(wt)], check=True)
+    _, target = _hook(wt, tmp_path)
+    subprocess.run(["git", "-C", str(project), "worktree", "remove", str(wt)], check=True)
     assert _exported(target) == "primary"
 
 
