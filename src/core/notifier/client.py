@@ -16,7 +16,9 @@ and makes one kind of dispatch, nothing else.**
 
 ``tests/core/notifier/test_sdk_boundary.py`` pins both rules. Every failure (a
 rejected key, a refusal, a 5xx, a refused connection, an unreadable body) raises
-:class:`NotifierUnavailable`, whose text never carries the key. One attempt per
+:class:`NotifierUnavailable`, whose text never carries the key. A request the SDK
+can't build or encode is Archiver's bug, not Notifier's answer, and is raised as
+is (#611). One attempt per
 call: a person pressing again is the retry, and the drain retries by
 :attr:`NotifierUnavailable.retryable` (#369 D4).
 
