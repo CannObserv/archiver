@@ -2882,18 +2882,29 @@
       "SelectorCandidateOut": {
         "description": "One ranked selector candidate.",
         "properties": {
+          "algorithm": {
+            "description": "The `extraction.algorithm` to pair `selector` with. The body's media type decides it: `css` for HTML, `xpath` for XML (RSS and Atom included), `jsonpath` for JSON, `full_page` for PDF, CSV and XLSX.",
+            "enum": [
+              "css",
+              "xpath",
+              "jsonpath",
+              "full_page"
+            ],
+            "title": "Algorithm",
+            "type": "string"
+          },
           "sample_text": {
-            "description": "Visible text from the matched element (truncated to 200 chars).",
+            "description": "The matched text, as the extractor chunks it (truncated to 200 chars; for `full_page`, 200 chars around the match).",
             "title": "Sample Text",
             "type": "string"
           },
           "selector": {
-            "description": "CSS selector for the proposed element.",
+            "description": "The SourceSpec's `extraction.selector`: a CSS selector, an XPath or an RFC 9535 normalized JSONPath; empty for `full_page`, which takes none.",
             "title": "Selector",
             "type": "string"
           },
           "stability_score": {
-            "description": "Heuristic score in [0, 1]: higher == more stable. Combines id/class structure, text-length proximity to the description, and a volatility penalty for hash-looking class names.",
+            "description": "Heuristic score in [0, 1]: higher == more stable. Ranks the candidates of one body, which share one algorithm; not comparable across algorithms. css: id/class structure, text-length proximity, a penalty for hash-looking class names. xpath: a stable `id` attribute, proximity. jsonpath: a penalty per array index (`[*]` has none), proximity. full_page: always 1.0.",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Stability Score",
@@ -2902,6 +2913,7 @@
         },
         "required": [
           "selector",
+          "algorithm",
           "sample_text",
           "stability_score"
         ],
@@ -3592,7 +3604,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.54.0"
+    "version": "4.55.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9894,7 +9906,7 @@
     },
     "/api/v1/tools/propose-selectors": {
       "post": {
-        "description": "Suggest CSS selector candidates for content matching ``description``.\n\nv1 returns CSS selectors only \u2014 pair with ``extraction.algorithm: \"css\"``\nin the resulting SourceSpec. XPath / JSONPath / regex / full_page proposers\nare on the roadmap; track via #148.\n\nHeuristic v1: substring match + specificity + text-length proximity +\nvolatility penalty (hash-looking class names get demoted). Empty match\nset returns ``[]``. Operators always verify the chosen selector via\n``preview_extraction`` before persisting a SourceSpec.\n\nReturns 422 with the standard error envelope, ``kind=\"domain\"``, as\n``preview-extraction`` does (#473): ``code`` ``target_unreachable`` (the\nfetch failed) or ``target_http_error`` (the target answered a non-2xx, e.g.\na 403 bot challenge: nothing is proposed, and ``data`` carries\n``status_code`` and ``challenge``).",
+        "description": "Suggest selector candidates for content matching ``description``.\n\nThe response's media type picks the algorithm, as ``preview-extraction``\ndispatches (#2): ``css`` for HTML, ``xpath`` for XML (RSS and Atom included;\neach step matches by ``local-name()``, so a namespaced feed works), ``jsonpath``\nfor JSON. PDF, CSV and XLSX take ``full_page`` only: one candidate with an empty\n``selector`` when the full-page text contains the description. Each candidate's\n``algorithm`` is the ``extraction.algorithm`` to pair it with.\n\nHeuristic: case-insensitive substring match on the text the extractor gives,\nthe tightest element kept, ranked by ``stability_score``. Empty match set, or a\nbody that won't parse, returns ``[]``. Operators always verify the chosen\ncandidate via ``preview_extraction`` before persisting a SourceSpec.\n\nReturns 422 with the standard error envelope, ``kind=\"domain\"``, as\n``preview-extraction`` does (#473): ``code`` ``target_unreachable`` (the\nfetch failed) or ``target_http_error`` (the target answered a non-2xx, e.g.\na 403 bot challenge: nothing is proposed, and ``data`` carries\n``status_code`` and ``challenge``).",
         "operationId": "propose_selectors_route_api_v1_tools_propose_selectors_post",
         "requestBody": {
           "content": {

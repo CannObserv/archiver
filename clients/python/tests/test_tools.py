@@ -423,6 +423,49 @@ async def test_propose_selectors_returns_typed_candidates(client):
 
 
 @pytest.mark.asyncio
+async def test_propose_selectors_carries_the_algorithm_to_pair_with(client):
+    """#2: each candidate names its extraction.algorithm (5.23.0)."""
+    with respx.mock:
+        respx.post(f"{BASE_URL}/api/v1/tools/propose-selectors").mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    {
+                        "selector": "$['items'][*]['title']",
+                        "algorithm": "jsonpath",
+                        "sample_text": "Hearing on rule 314-55",
+                        "stability_score": 0.8,
+                    },
+                    {
+                        "selector": "",
+                        "algorithm": "full_page",
+                        "sample_text": "Notice of Hearing",
+                        "stability_score": 1.0,
+                    },
+                ],
+            )
+        )
+        results = await client.propose_selectors("https://example.com/api", "hearing")
+    assert [(r.algorithm, r.selector) for r in results] == [
+        ("jsonpath", "$['items'][*]['title']"),
+        ("full_page", ""),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_propose_selectors_from_a_server_before_algorithm_reads_css(client):
+    """A pre-5.23.0 server proposed CSS only and sent no algorithm."""
+    with respx.mock:
+        respx.post(f"{BASE_URL}/api/v1/tools/propose-selectors").mock(
+            return_value=httpx.Response(
+                200, json=[{"selector": "h1", "sample_text": "x", "stability_score": 0.3}]
+            )
+        )
+        (result,) = await client.propose_selectors("https://example.com", "x")
+    assert result.algorithm == "css"
+
+
+@pytest.mark.asyncio
 async def test_propose_selectors_passes_top_k(client):
     with respx.mock:
         route = respx.post(f"{BASE_URL}/api/v1/tools/propose-selectors").mock(

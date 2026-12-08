@@ -172,11 +172,18 @@ async def fetch_and_render(
 
 @dataclass(frozen=True)
 class SelectorCandidate:
-    """One ranked selector candidate from ``propose_selectors``."""
+    """One ranked selector candidate from ``propose_selectors``.
+
+    ``algorithm`` is the SourceSpec ``extraction.algorithm`` to pair ``selector``
+    with: ``css``, ``xpath``, ``jsonpath`` or ``full_page`` (whose ``selector`` is
+    empty). The body's media type decides it (5.23.0, archiver#2); a server before
+    that proposed CSS only, so a candidate without one reads ``css``.
+    """
 
     selector: str
     sample_text: str
     stability_score: float
+    algorithm: str = "css"
 
 
 async def propose_selectors(
@@ -188,8 +195,11 @@ async def propose_selectors(
 ) -> list[SelectorCandidate]:
     """Return ranked selector candidates for ``description`` on ``url``.
 
-    Empty match set returns ``[]``. Always pair with ``preview_extraction``
-    against the chosen candidate before persisting a SourceSpec. A 422 (target
+    The response's media type picks each candidate's ``algorithm``: ``css`` for
+    HTML, ``xpath`` for XML, ``jsonpath`` for JSON, ``full_page`` for PDF, CSV and
+    XLSX. Empty match set returns ``[]``. Always pair with ``preview_extraction``
+    against the chosen candidate, with its algorithm, before persisting a
+    SourceSpec. A 422 (target
     unreachability, or a target that answered a non-2xx such as a 403 bot
     challenge) is surfaced as an ``ArchiverClientError`` subclass.
     """
@@ -203,6 +213,7 @@ async def propose_selectors(
             selector=str(c["selector"]),
             sample_text=str(c["sample_text"]),
             stability_score=float(c["stability_score"]),
+            algorithm=str(c.get("algorithm", "css")),
         )
         for c in body
     ]

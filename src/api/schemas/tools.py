@@ -1,7 +1,7 @@
 """Pydantic request/response schemas for /api/v1/tools/* endpoints."""
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Path
 from pydantic import AfterValidator, BaseModel, Field, HttpUrl
@@ -256,17 +256,34 @@ class ProposeSelectorsRequest(BaseModel):
 class SelectorCandidateOut(BaseModel):
     """One ranked selector candidate."""
 
-    selector: str = Field(description="CSS selector for the proposed element.")
+    selector: str = Field(
+        description=(
+            "The SourceSpec's `extraction.selector`: a CSS selector, an XPath or an "
+            "RFC 9535 normalized JSONPath; empty for `full_page`, which takes none."
+        )
+    )
+    algorithm: Literal["css", "xpath", "jsonpath", "full_page"] = Field(
+        description=(
+            "The `extraction.algorithm` to pair `selector` with. The body's media type "
+            "decides it: `css` for HTML, `xpath` for XML (RSS and Atom included), "
+            "`jsonpath` for JSON, `full_page` for PDF, CSV and XLSX."
+        )
+    )
     sample_text: str = Field(
-        description="Visible text from the matched element (truncated to 200 chars)."
+        description=(
+            "The matched text, as the extractor chunks it (truncated to 200 chars; "
+            "for `full_page`, 200 chars around the match)."
+        )
     )
     stability_score: float = Field(
         ge=0.0,
         le=1.0,
         description=(
-            "Heuristic score in [0, 1]: higher == more stable. Combines id/class "
-            "structure, text-length proximity to the description, and a volatility "
-            "penalty for hash-looking class names."
+            "Heuristic score in [0, 1]: higher == more stable. Ranks the candidates of "
+            "one body, which share one algorithm; not comparable across algorithms. "
+            "css: id/class structure, text-length proximity, a penalty for hash-looking "
+            "class names. xpath: a stable `id` attribute, proximity. jsonpath: a penalty "
+            "per array index (`[*]` has none), proximity. full_page: always 1.0."
         ),
     )
 

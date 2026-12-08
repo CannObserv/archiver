@@ -60,7 +60,7 @@ which calls the same core functions without these routes.
 | `find_info_item` | `GET /tools/find-info-items?q=…` | `find_info_item(query, limit=20)` |
 | `fetch_and_render` | `POST /tools/fetch-and-render` | `fetch_and_render(url)`. 422 code `target_unreachable`; a non-2xx is a 200 with `status_code` |
 | `preview_extraction` | `POST /tools/preview-extraction` | `preview_extraction(url, source_spec)`. 422 codes `target_unreachable`, `target_http_error` (non-2xx, archiver#473), `extraction_failed`: see OpenAPI |
-| `propose_selectors` | `POST /tools/propose-selectors` | `propose_selectors(url, description, top_k=5)`. 422 codes `target_unreachable`, `target_http_error` |
+| `propose_selectors` | `POST /tools/propose-selectors` | `propose_selectors(url, description, top_k=5)`; each candidate's `algorithm` follows the media type (archiver#2). 422 codes `target_unreachable`, `target_http_error` |
 
 **Mutating endpoints:**
 

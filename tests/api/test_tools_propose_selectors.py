@@ -167,3 +167,40 @@ async def test_propose_selectors_non_2xx_returns_422_target_http_error(client):
     message = "target answered HTTP 403 Forbidden (Cloudflare bot challenge)"
     assert detail["errors"] == [{"path": "/url", "message": message, "code": "target_http_error"}]
     assert detail["data"] == {"status_code": 403, "challenge": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "content_type", "description", "expected"),
+    [
+        (b"<html><body><h1 class='t'>Agenda</h1></body></html>", "text/html", "Agenda", "css"),
+        (b"<root><item>Agenda</item></root>", "application/xml", "Agenda", "xpath"),
+        (b'{"title": "Agenda"}', "application/json", "Agenda", "jsonpath"),
+        (b"title\nAgenda\n", "text/csv", "Agenda", "full_page"),
+    ],
+    ids=["html", "xml", "json", "csv"],
+)
+async def test_each_candidate_names_the_algorithm_to_pair_it_with(
+    client, body, content_type, description, expected
+):
+    """#2: the media type picks the algorithm, and the response says which."""
+    app.dependency_overrides[get_fetch_driver] = lambda: _stub_fetcher(
+        body, headers={"content-type": content_type}
+    )
+    response = await client.post(
+        "/api/v1/tools/propose-selectors",
+        headers=HEADERS,
+        json={"url": "https://example.com", "description": description},
+    )
+    assert response.status_code == 200
+    candidates = response.json()
+    assert candidates
+    assert {c["algorithm"] for c in candidates} == {expected}
+
+
+@pytest.mark.asyncio
+async def test_the_openapi_candidate_declares_algorithm_as_the_spec_enum(client):
+    schema = (await client.get("/openapi.json")).json()["components"]["schemas"]
+    algorithm = schema["SelectorCandidateOut"]["properties"]["algorithm"]
+    assert algorithm["enum"] == ["css", "xpath", "jsonpath", "full_page"]
+    assert "algorithm" in schema["SelectorCandidateOut"]["required"]
