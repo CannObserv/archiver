@@ -324,9 +324,17 @@ agree, so that state fails a test instead of going unnoticed (archiver#163).
   #576 gives the hook its own token source.
 - `gh-env.sh` - **local file**, the same hook as CannObserv/processor's
   (processor#115): a replica of gregoryfoster/skills#334's `using-github-cli`
-  hook, to become its symlink when that ships. Appends `export GH_TOKEN=<%q>` to
-  `$CLAUDE_ENV_FILE`, read as data by `scripts/env-value.sh` (over
-  `scripts/lib/env.sh`, so `load_env` stays the one parser, #452). Only
+  hook, to become its symlink when that ships. Writes one line to
+  `$CLAUDE_ENV_FILE`, `export GH_TOKEN="$(bash <primary>/scripts/env-value.sh
+  GH_TOKEN)"`, so each Bash call reads the token as data (over `scripts/lib/env.sh`,
+  so `load_env` stays the one parser, #452). Never the value (#620): the harness
+  inlines that file into each call's `bash -c` argv, which any local user, the
+  `archiver` service user too, reads from `/proc`; the value reaches only the
+  call's environment, private to `exedev`. It drops every other `export
+  GH_TOKEN=` line (the file outlives resume and compaction: value lines from
+  before #620, one copy per SessionStart), names the primary checkout so a removed
+  worktree does not strand it, and leaves `GH_TOKEN` unset when the read fails. A
+  token rotated in `.env` reaches the next call with no reload. Only
   `GH_TOKEN`; `GH_TOKEN_<REPO>` and every other name stay per command. The trade,
   chosen in #466: the token reaches every child of an agent's Bash call (pytest,
   `pre-ship.sh`, git hooks), bar `dev_server.sh`, which unsets it. Leaves a set

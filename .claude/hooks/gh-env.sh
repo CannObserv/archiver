@@ -4,8 +4,16 @@
 # The same hook as CannObserv/processor's (processor#115): a local replica of
 # gregoryfoster/skills#334's using-github-cli hook, until it ships; then this file
 # becomes the vendored symlink. It:
-#   - appends `export GH_TOKEN=<%q>` to $CLAUDE_ENV_FILE, read as data from the
-#     primary checkout's .env by scripts/env-value.sh (never executed);
+#   - writes one line to $CLAUDE_ENV_FILE that reads the token on each Bash call,
+#     `export GH_TOKEN="$(bash <primary>/scripts/env-value.sh GH_TOKEN)"`, as data
+#     from the primary checkout's .env (never executed). Never the value (#620):
+#     the harness inlines that file into each call's `bash -c` argv, which any
+#     local user (the archiver service user too) reads from /proc; the value
+#     reaches only the call's environment, which is private to exedev. A read
+#     that fails leaves GH_TOKEN unset and the call running;
+#   - drops every `export GH_TOKEN=` line already there but its own: the file
+#     outlives resume and compaction, so a pre-#620 session holds value lines,
+#     and appending on each SessionStart piled up 19 copies;
 #   - leaves a GH_TOKEN that is already set alone;
 #   - says so when .env has no GH_TOKEN, when it cannot be read (no parser: the
 #     submodules are not checked out), or when CLAUDE_ENV_FILE is unset
@@ -20,6 +28,15 @@ set -uo pipefail
 trap 'exit 0' EXIT
 
 root=${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+# The line names the primary checkout's reader: a worktree the session started in
+# can be removed while the session runs.
+reader=$root/scripts/env-value.sh
+if common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+  [ -f "$(dirname "$common")/scripts/env-value.sh" ]; then
+  reader=$(dirname "$common")/scripts/env-value.sh
+fi
+# shellcheck disable=SC2016 # literal on purpose: expanded by each Bash call, not here
+line=$(printf 'export GH_TOKEN="$(bash %q GH_TOKEN 2>/dev/null)"; [ -n "$GH_TOKEN" ] || unset GH_TOKEN' "$reader")
 # shellcheck disable=SC2016 # literal on purpose: the command to type, not its value
 manual='export GH_TOKEN="$(bash scripts/env-value.sh GH_TOKEN)"'
 FLOOR=2.78.0
@@ -34,10 +51,19 @@ else
   fi
 fi
 
+# Before anything else may exit: a value line goes even when no line is written.
+# In place (same inode, the others' order kept); no other hook writes this file.
+if [ -n "${CLAUDE_ENV_FILE:-}" ] && [ -f "$CLAUDE_ENV_FILE" ] &&
+  grep '^export GH_TOKEN=' -- "$CLAUDE_ENV_FILE" | grep -qvxF -e "$line"; then
+  kept=$(ours=$line awk '$0 == ENVIRON["ours"] || !/^export GH_TOKEN=/' "$CLAUDE_ENV_FILE") &&
+    if [ -n "$kept" ]; then printf '%s\n' "$kept"; fi >"$CLAUDE_ENV_FILE"
+fi
+
 if [ -n "${GH_TOKEN:-}" ]; then
   exit 0
 fi
-token=$(bash "$root/scripts/env-value.sh" GH_TOKEN 2>/dev/null)
+# Read here only to check it is there: the token itself is never written.
+bash "$reader" GH_TOKEN >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 1 ]; then
   echo "gh-env: no GH_TOKEN in the primary checkout's .env; gh calls will be unauthenticated"
@@ -50,5 +76,8 @@ if [ -z "${CLAUDE_ENV_FILE:-}" ]; then
   echo "gh-env: CLAUDE_ENV_FILE is unset, so GH_TOKEN is not exported; per call: $manual"
   exit 0
 fi
-printf 'export GH_TOKEN=%q\n' "$token" >>"$CLAUDE_ENV_FILE" ||
+if [ -f "$CLAUDE_ENV_FILE" ] && grep -qxF -e "$line" -- "$CLAUDE_ENV_FILE"; then
+  exit 0
+fi
+printf '%s\n' "$line" >>"$CLAUDE_ENV_FILE" ||
   echo "gh-env: could not write CLAUDE_ENV_FILE; per call: $manual"
