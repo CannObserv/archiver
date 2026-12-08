@@ -341,7 +341,7 @@ lines.
 
 | Reader | Loads | Exports |
 |---|---|---|
-| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to each session Bash call (read per call, never written as a value, #620), to that hook |
+| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to each session Bash call (read per call, #620), to that hook |
 | An agent shell (AGENTS.md § Environment Files) | the repo `.env` | what the command needs |
 | `scripts/pre-ship.sh` | the repo `.env` | `TEST_DATABASE_URL` |
 | `scripts/dev_server.sh` | the repo `.env` | `ARCHIVER_DEV_*`, `TEST_DATABASE_URL` |
