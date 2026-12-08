@@ -1,5 +1,8 @@
 """Tests for POST /api/v1/tools/propose-selectors."""
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 from co_core.effects.fetch import FetchResult
@@ -8,6 +11,7 @@ from src.api.deps import get_fetch_driver
 from src.api.main import app
 
 HEADERS = {"X-API-Key": "test-secret-key"}
+SOURCE_SPEC_V1 = Path(__file__).parents[2] / "src/core/source_spec_schema/v1.json"
 
 
 def _stub_fetcher(
@@ -202,5 +206,10 @@ async def test_each_candidate_names_the_algorithm_to_pair_it_with(
 async def test_the_openapi_candidate_declares_algorithm_as_the_spec_enum(client):
     schema = (await client.get("/openapi.json")).json()["components"]["schemas"]
     algorithm = schema["SelectorCandidateOut"]["properties"]["algorithm"]
-    assert algorithm["enum"] == ["css", "xpath", "jsonpath", "full_page"]
+    # Pinned to the SourceSpec schema, so a new algorithm there fails here (CR 5).
+    source_spec = json.loads(SOURCE_SPEC_V1.read_text())
+    assert (
+        algorithm["enum"]
+        == source_spec["properties"]["extraction"]["properties"]["algorithm"]["enum"]
+    )
     assert "algorithm" in schema["SelectorCandidateOut"]["required"]
