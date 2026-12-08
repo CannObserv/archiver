@@ -342,6 +342,13 @@ class TestJson:
         assert await _propose(b'{"items": [', "application/json", "items") == []
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("constant", [b"NaN", b"Infinity", b"-Infinity", b"1e400"])
+    async def test_a_body_json_extractor_refuses_proposes_nothing(self, constant):
+        """co-core refuses NaN, Infinity and an out-of-range float: nothing would preview (CR 4)."""
+        body = b'{"title": "hearing on rule", "n": ' + constant + b"}"
+        assert await _propose(body, "application/json", "hearing") == []
+
+    @pytest.mark.asyncio
     async def test_nesting_deeper_than_the_recursion_limit_proposes_nothing_and_never_500s(self):
         """json.loads takes 1400 levels; a recursive walk raised (CR 1). co-core evaluates
         a jsonpath recursively too, so a path that deep would not preview: none is proposed."""

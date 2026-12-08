@@ -22,6 +22,7 @@ replay stability checks, and learned ranking.
 
 import asyncio
 import json
+import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -305,8 +306,22 @@ def _jsonpath(path: tuple, *, wildcard: bool = False) -> str:
     return "$" + "".join(segments)
 
 
+def _refuse_constant(name: str) -> float:
+    """Refuse ``NaN`` and ``Infinity``, as ``JsonExtractor`` does: RFC 8259 has no spelling."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite_float(literal: str) -> float:
+    """A float literal, refused when out of range (``1e400``), as ``JsonExtractor`` does."""
+    value = float(literal)
+    if not math.isfinite(value):
+        raise ValueError(f"{literal} is out of range for a float")
+    return value
+
+
 def _propose_jsonpath(content: bytes, description: str) -> list[SelectorCandidate]:
-    """jsonpath candidates for a JSON body; a body that won't parse gives none.
+    """jsonpath candidates for a JSON body; a body that won't parse, or that
+    ``JsonExtractor`` refuses (``NaN``, ``Infinity``, an out-of-range float), gives none.
 
     Each matching leaf gives its exact normalized path (``$['items'][1]['title']``)
     and, when the path holds an array index, its ``[*]`` form too
@@ -321,7 +336,7 @@ def _propose_jsonpath(content: bytes, description: str) -> list[SelectorCandidat
     - text length proximity to description: +0.2
     """
     try:
-        document = json.loads(content)
+        document = json.loads(content, parse_constant=_refuse_constant, parse_float=_finite_float)
     except (ValueError, RecursionError):
         return []
     needle = description.lower()
