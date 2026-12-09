@@ -63,9 +63,11 @@ async def test_home_shows_register_cta(client):
     assert r.status_code == 200
     header = re.search(r'<div class="entity-section__header">(.*?)</div>', r.text, re.DOTALL)
     assert header, "home has no .entity-section__header"
+    # The <a> right after the <h1>, attribute order and extra classes free.
     assert re.search(
-        r'<h1[^>]*>Dashboard</h1>\s*<a href="/dashboard/register" class="btn btn--primary">'
-        r"Register Information Item</a>",
+        r"<h1[^>]*>Dashboard</h1>\s*"
+        r'<a\b(?=[^>]*\bhref="/dashboard/register")(?=[^>]*\bclass="[^"]*\bbtn--primary\b)[^>]*>'
+        r"\s*Register Information Item\s*</a>",
         header.group(1),
     ), header.group(1)
 
