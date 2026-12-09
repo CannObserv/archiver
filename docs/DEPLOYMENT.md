@@ -306,7 +306,7 @@ Upgrade: bump `tag`, read the `clients/python/openapi.json` diff for statuses or
 adapter maps, `uv lock --upgrade-package power-map-client`, run `tests/core/power_map/`. **Never
 lead `build`:** a newly required field (v0.81, v0.84) makes an older server's every org unreadable.
 
-`notifier-client` (archiver#368): the same, from `CannObserv/notifier`, tag `v0.4.0`. Only
+`notifier-client` (archiver#368): the same, from `CannObserv/notifier`, tag `v0.5.0`. Only
 `src/core/notifier/client.py` imports it; tests: `tests/core/notifier/`. Both SDKs run on
 **httpx2** (#519, #520): [CONVENTIONS.md](CONVENTIONS.md) § httpx2.
 

@@ -129,7 +129,7 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.0,<4" },
     { name = "jsonschema", specifier = ">=4.21.0,<5" },
     { name = "lxml", specifier = ">=5.0,<7" },
-    { name = "notifier-client", git = "https://github.com/CannObserv/notifier.git?subdirectory=clients%2Fpython&tag=v0.4.0" },
+    { name = "notifier-client", git = "https://github.com/CannObserv/notifier.git?subdirectory=clients%2Fpython&tag=v0.5.0" },
     { name = "power-map-client", git = "https://github.com/CannObserv/power-map.git?subdirectory=clients%2Fpython&tag=v0.88.0" },
     { name = "python-json-logger", specifier = ">=4.0.0,<5" },
     { name = "python-multipart", specifier = ">=0.0.9,<1" },
@@ -1361,8 +1361,8 @@ wheels = [
 
 [[package]]
 name = "notifier-client"
-version = "0.4.0"
-source = { git = "https://github.com/CannObserv/notifier.git?subdirectory=clients%2Fpython&tag=v0.4.0#bcf042eb5a1a0df09fb1f1067905198c4c7c5b81" }
+version = "0.5.0"
+source = { git = "https://github.com/CannObserv/notifier.git?subdirectory=clients%2Fpython&tag=v0.5.0#a0b77aefba6a1c4ac4e856b035590151d3552d03" }
 dependencies = [
     { name = "attrs" },
     { name = "httpx2" },

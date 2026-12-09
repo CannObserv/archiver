@@ -157,5 +157,5 @@ archiver-client = { path = "clients/python", editable = true }
 # Client and server share one version; upgrade path in docs/DEPLOYMENT.md.
 power-map-client = { git = "https://github.com/CannObserv/power-map.git", subdirectory = "clients/python", tag = "v0.88.0" }
 # Notifier's SDK (archiver#368): the same pattern. Async, lockstep with the server.
-# Only src/core/notifier/ imports it, and it lists channels and nothing else.
-notifier-client = { git = "https://github.com/CannObserv/notifier.git", subdirectory = "clients/python", tag = "v0.4.0" }
+# Only src/core/notifier/ imports it: it lists channels and makes one kind of dispatch.
+notifier-client = { git = "https://github.com/CannObserv/notifier.git", subdirectory = "clients/python", tag = "v0.5.0" }
