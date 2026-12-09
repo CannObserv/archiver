@@ -24,7 +24,21 @@ with `hx-boost="false"`, because the proxy answers that path itself
 
 ## Home (`/dashboard/`)
 
-**GET `/dashboard/`** - summary dashboard. Four count tiles in nav order (Information Items, Information Sources, Information Source Revisions, Replication Specifications), each linking to its list page. Recent Changes table: last 10 SourceRevisions ordered by `captured_at desc, source_revision_id desc` (the id breaks ties, archiver#149); columns Information Source (URL, links to source detail), Source Revision (truncated fingerprint, links to revision detail), Observed (captured_at as `%Y-%m-%d %H:%M`).
+**GET `/dashboard/`** (`index.html`) - summary dashboard, top to bottom:
+
+- **Header** - `<h1>Dashboard</h1>` with the **Register Information Item** button
+  (`btn btn--primary`, → `/dashboard/register`) in the `.entity-section__header`
+  action slot, right-aligned, as the list pages carry theirs (archiver#627).
+- **Health row** - five badges, below.
+- **Count tiles** - four, in nav order (Information Items, Information Sources, Source
+  Revisions, Replication Specs), each linking to its list page.
+- **Recent Activity** - last 10 SourceRevisions ordered by `captured_at desc,
+  source_revision_id desc` (the id breaks ties, archiver#149); columns Item (the
+  source's actively bound InfoItem, links to item detail; `-` when unbound), Source
+  (URL, links to source detail), Revision (truncated fingerprint, links to revision
+  detail), Observed (`captured_at` as `%Y-%m-%d %H:%M`). Empty state "No activity yet."
+
+No Browse link and no Domains table: the sidebar carries both (archiver#627).
 
 **The health row** - the badges behind **GET `/dashboard/health`**,
 **`/dashboard/health/redis`**, **`/dashboard/health/outbox`**,

@@ -58,18 +58,24 @@ async def test_home_returns_200(client):
 
 @pytest.mark.asyncio
 async def test_home_shows_register_cta(client):
+    """The Register CTA sits in the header's action slot, as on the list pages (#627)."""
     r = await client.get("/dashboard/", headers=_HEADERS)
     assert r.status_code == 200
-    assert "Register Information Item" in r.text
-    assert "/dashboard/register" in r.text
+    header = re.search(r'<div class="entity-section__header">(.*?)</div>', r.text, re.DOTALL)
+    assert header, "home has no .entity-section__header"
+    assert re.search(
+        r'<h1[^>]*>Dashboard</h1>\s*<a href="/dashboard/register" class="btn btn--primary">'
+        r"Register Information Item</a>",
+        header.group(1),
+    ), header.group(1)
 
 
 @pytest.mark.asyncio
-async def test_home_shows_browse_info_items_link(client):
+async def test_home_has_no_browse_info_items_link(client):
+    """The sidebar and the Information Items tile already link there (#627)."""
     r = await client.get("/dashboard/", headers=_HEADERS)
     assert r.status_code == 200
-    assert "Browse Information Items" in r.text
-    assert "/dashboard/info-items/" in r.text
+    assert "Browse Information Items" not in r.text
 
 
 @pytest.mark.asyncio
@@ -183,8 +189,9 @@ async def test_health_redis_unauthenticated_redirects(client):
 
 
 @pytest.mark.asyncio
-async def test_home_domain_overview_appears_when_domains_exist(client, session):
-    """Domain overview table renders when domains + sources exist."""
+async def test_home_has_no_domain_overview_even_when_domains_exist(client, session):
+    """No Domains table on home, even with a domain + source: the sidebar's
+    Domains page covers it (#627)."""
     domain = Domain(name="overview.example.com")
     session.add(domain)
     await session.flush()
@@ -200,8 +207,8 @@ async def test_home_domain_overview_appears_when_domains_exist(client, session):
 
     r = await client.get("/dashboard/", headers=_HEADERS)
     assert r.status_code == 200
-    assert "overview.example.com" in r.text
-    assert "Domains" in r.text
+    assert 'aria-label="Domain overview"' not in r.text
+    assert "overview.example.com" not in r.text
 
 
 def _configure_bus():
