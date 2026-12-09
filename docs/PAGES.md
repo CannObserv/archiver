@@ -24,21 +24,7 @@ with `hx-boost="false"`, because the proxy answers that path itself
 
 ## Home (`/dashboard/`)
 
-**GET `/dashboard/`** (`index.html`) - summary dashboard, top to bottom:
-
-- **Header** - `<h1>Dashboard</h1>` with the **Register Information Item** button
-  (`btn btn--primary`, → `/dashboard/register`) in the `.entity-section__header`
-  action slot, right-aligned, as the list pages carry theirs (archiver#627).
-- **Health row** - five badges, below.
-- **Count tiles** - four, in nav order (Information Items, Information Sources, Source
-  Revisions, Replication Specs), each linking to its list page.
-- **Recent Activity** - last 10 SourceRevisions ordered by `captured_at desc,
-  source_revision_id desc` (the id breaks ties, archiver#149); columns Item (the
-  source's actively bound InfoItem, links to item detail; `-` when unbound), Source
-  (URL, links to source detail), Revision (truncated fingerprint, links to revision
-  detail), Observed (`captured_at` as `%Y-%m-%d %H:%M`). Empty state "No activity yet."
-
-No Browse link and no Domains table: the sidebar carries both (archiver#627).
+**GET `/dashboard/`** - summary dashboard, top to bottom: header (`<h1>`, Register Information Item `btn--primary` in its action slot; no Browse link or Domains table, archiver#627), health row, four count tiles in nav order, each linking to its list page. Recent Activity: last 10 SourceRevisions by `captured_at desc, source_revision_id desc` (archiver#149); columns Item (bound InfoItem or `-`), Source (URL), Revision (truncated fingerprint), Observed (`%Y-%m-%d %H:%M`); the first three link to detail.
 
 **The health row** - the badges behind **GET `/dashboard/health`**,
 **`/dashboard/health/redis`**, **`/dashboard/health/outbox`**,
