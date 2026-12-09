@@ -38,7 +38,7 @@ The other parts of this reference, under the same living-doc rule:
 ## URL Structure
 
 ```
-/dashboard/                          Home - CTA, health strip, Recent Activity, domain overview
+/dashboard/                          Home - header + Register CTA, health strip, count tiles, Recent Activity
 /dashboard/registry-audit            Registry Audit - stored documents the current schemas reject
 /dashboard/bus-triage                Bus Triage - dead-lettered outbox rows and archiver's DLQs
 /dashboard/domains/                  Domains list

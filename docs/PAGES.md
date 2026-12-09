@@ -24,7 +24,7 @@ with `hx-boost="false"`, because the proxy answers that path itself
 
 ## Home (`/dashboard/`)
 
-**GET `/dashboard/`** - summary dashboard. Four count tiles in nav order (Information Items, Information Sources, Information Source Revisions, Replication Specifications), each linking to its list page. Recent Changes table: last 10 SourceRevisions ordered by `captured_at desc, source_revision_id desc` (the id breaks ties, archiver#149); columns Information Source (URL, links to source detail), Source Revision (truncated fingerprint, links to revision detail), Observed (captured_at as `%Y-%m-%d %H:%M`).
+**GET `/dashboard/`** - summary dashboard, top to bottom: header (`<h1>`, Register Information Item `btn--primary` in its action slot; no Browse link or Domains table, archiver#627), health row, four count tiles in nav order, each linking to its list page. Recent Activity: last 10 SourceRevisions by `captured_at desc, source_revision_id desc` (archiver#149); columns Item (bound InfoItem or `-`), Source (URL), Revision (truncated fingerprint), Observed (`%Y-%m-%d %H:%M`); the first three link to detail.
 
 **The health row** - the badges behind **GET `/dashboard/health`**,
 **`/dashboard/health/redis`**, **`/dashboard/health/outbox`**,

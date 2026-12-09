@@ -1,9 +1,7 @@
-"""Dashboard home - CTA, health strip, Recent Activity, domain overview."""
+"""Dashboard home - header + Register CTA, health strip, count tiles, Recent Activity."""
 
 import asyncio
 import os
-from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 from functools import partial
 from html import escape as html_escape
@@ -34,7 +32,6 @@ from src.core.models import (
     RepSpec,
     SourceRevision,
 )
-from src.core.models.domain import Domain
 from src.core.tools.audit_stored_documents import audit_stored_documents
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.stored_documents import finding_views
@@ -411,7 +408,7 @@ async def dashboard_index(
     user: AppUser = Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Dashboard home: CTA, health strip, Recent Activity, domain overview."""
+    """Dashboard home: header + Register CTA, health strip, count tiles, Recent Activity."""
     # Summary counts
     item_count = (await session.execute(select(func.count()).select_from(InfoItem))).scalar_one()
     source_count = (
@@ -481,9 +478,6 @@ async def dashboard_index(
                     if item:
                         items_by_source_id[binding.info_source_id] = item
 
-    # Domain overview - top 10 by InfoSource count
-    domain_overview = await _get_domain_overview(session)
-
     # No `redis_configured` flag: the strip used to branch on ARCHIVER_REDIS_URL
     # to decide whether to render a live badge or a static "not configured" one,
     # which is reporting configuration as if it were state (archiver#147). Every
@@ -500,72 +494,5 @@ async def dashboard_index(
             "recent_revisions": recent_revisions,
             "sources_by_id": sources_by_id,
             "items_by_source_id": items_by_source_id,
-            "domain_overview": domain_overview,
         },
     )
-
-
-@dataclass
-class _DomainRow:
-    name: str
-    source_count: int
-    item_count: int
-    is_active: bool
-    archived_at: datetime | None
-
-
-async def _get_domain_overview(session: AsyncSession) -> list[_DomainRow]:
-    """Return top 10 domains by InfoSource count with item count."""
-    # Source counts per domain
-    source_counts = (
-        await session.execute(
-            select(InfoSource.domain_name, func.count().label("cnt"))
-            .where(InfoSource.domain_name.is_not(None))
-            .group_by(InfoSource.domain_name)
-            .order_by(func.count().desc(), InfoSource.domain_name)
-            .limit(10)
-        )
-    ).all()
-
-    if not source_counts:
-        return []
-
-    domain_names = [row[0] for row in source_counts]
-
-    # Domain rows for status
-    domain_rows = {
-        d.name: d
-        for d in (await session.execute(select(Domain).where(Domain.name.in_(domain_names))))
-        .scalars()
-        .all()
-    }
-
-    # Item counts per domain (via active InfoItemSource → InfoSource)
-    item_count_rows = (
-        await session.execute(
-            select(InfoSource.domain_name, func.count(InfoItemSource.info_item_id).label("cnt"))
-            .join(
-                InfoItemSource,
-                (InfoItemSource.info_source_id == InfoSource.info_source_id)
-                & InfoItemSource.deactivated_at.is_(None),
-                isouter=True,
-            )
-            .where(InfoSource.domain_name.in_(domain_names))
-            .group_by(InfoSource.domain_name)
-        )
-    ).all()
-    item_counts = {row[0]: row[1] for row in item_count_rows}
-
-    result = []
-    for domain_name, src_cnt in source_counts:
-        domain = domain_rows.get(domain_name)
-        result.append(
-            _DomainRow(
-                name=domain_name,
-                source_count=src_cnt,
-                item_count=item_counts.get(domain_name, 0),
-                is_active=domain.is_active if domain else True,
-                archived_at=domain.archived_at if domain else None,
-            )
-        )
-    return result
