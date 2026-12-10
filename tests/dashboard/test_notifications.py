@@ -325,6 +325,20 @@ async def test_the_retired_notifier_page_is_a_404(client):
     assert r.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_the_forms_channel_hint_links_the_channels_section(client, session):
+    """CR 1: the form takes the id as free text; the list's section is where it is looked up."""
+    sub = await _sub(session, "Ops")
+    _use(FakeNotifier(DEV_SINK))
+
+    listing = await client.get("/dashboard/notifications/", headers=_HEADERS)
+    assert re.search(r'<h2 [^>]*id="notifier-channels"[^>]*>Notifier channels</h2>', listing.text)
+    for path in ("/dashboard/notifications/new", f"/dashboard/notifications/{sub.id}/edit"):
+        r = await client.get(path, headers=_HEADERS)
+        hint = re.search(r'id="sub-channel-hint">(.*?)</p>', r.text, re.S)[1]
+        assert 'href="/dashboard/notifications/#notifier-channels"' in hint, path
+
+
 # --- create ---------------------------------------------------------------
 
 

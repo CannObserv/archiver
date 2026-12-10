@@ -118,7 +118,7 @@
   {% if notifier_status == "ok" %}
   {#- The tenant's channels, used or not: the form takes a channel id as free
      text, and this is where it is looked up (#630). Never the key (#368). -#}
-  <h2 class="section-heading">Notifier channels</h2>
+  <h2 class="section-heading" id="notifier-channels">Notifier channels</h2>
   <p class="text-muted">
     <code>{{ notifier.base_url }}</code>, key from the {{ notifier.key_source }}.
   </p>
