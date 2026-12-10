@@ -294,7 +294,7 @@ async def test_the_sidebar_has_one_notifications_link_under_settings(client):
     nav = _sidebar(r.text)
     assert nav.count('href="/dashboard/notifications/"') == 1
     assert 'href="/dashboard/settings/notifier"' not in nav
-    assert ">\n            Notifier\n" not in nav
+    assert re.search(r">\s*Notifier\s*<", nav) is None
     settings = nav.index('sidebar__section-label">Settings')
     assert settings < nav.index('href="/dashboard/settings/api-keys"')
     assert nav.index('href="/dashboard/settings/api-keys"') < nav.index(
