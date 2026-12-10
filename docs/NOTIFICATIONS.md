@@ -283,10 +283,10 @@ three things at startup, before any resource is built:
 | channels | `archiver-slack` `01M5AX8CE8PBMQZMQ5TBBB9RAP`, `archiver-mailgun` `01M5AX8CEAEKPM7JJ3D0VY20AF` | `dev-sink` `01M5APS9R7A0QEDB9522MRA4CT` (syslog, reaches nobody), `dev-sink-failing` `01M5APS9R7A0QEDB9522MRA4CV` |
 
 **Settings → Notifications** (`/dashboard/notifications/`, archiver#630) proves the key end
-to end with zero sends: one `GET /api/v1/channels` per view feeds each subscription's Type and
-Channel cells and the page's **Notifier channels** section, each channel's name, type (the
-masked URL's scheme) and id, or why there is no list. The list sends nothing: the test-send is
-on a subscription's edit page.
+to end with zero sends: one `GET /api/v1/channels` per view. Its answer fills each
+subscription's Type and Channel cells and the **Notifier channels** section (each channel's
+name, type — the masked URL's scheme — and id), or the page says why there is no list. The
+list sends nothing: the test-send is on a subscription's edit page.
 
 ### Installing the key (operator, as root, once)
 
