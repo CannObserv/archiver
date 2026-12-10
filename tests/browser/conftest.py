@@ -40,6 +40,9 @@ TIMEOUT_MS = 5_000
 #: #400's two widths: a phone, and the desktop layout.
 PHONE = 390
 DESKTOP = 1280
+#: The narrowest phone layout (#629): where a one-word title and a long action
+#: first stop fitting on one header row.
+NARROW = 320
 
 
 @pytest.hookimpl(tryfirst=True)

@@ -835,8 +835,14 @@ a.badge:hover { text-decoration: underline; }
 .entity-section {
   margin-bottom: var(--space-8);
 }
+/* Wraps (#629): when the title and its action cannot share a row (below
+   ~390 px), the action drops below the title, left-aligned, instead of running
+   past the header; `.btn` is nowrap. The gap only acts once they would touch,
+   so a desktop header that fits keeps one row, the action flush right. */
 .entity-section__header {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-4);
