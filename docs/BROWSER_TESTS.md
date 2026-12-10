@@ -96,6 +96,7 @@ suite's evidence (#546):
 | `main` with `visibility` back in `.sidebar[data-open]`'s transition | the 2 tests that open by key or toggle: `focus()` refused |
 | `7cac5ee0` (before #484) | register step 2: page overflow 119 px at 1280, 631 at 768 |
 | `b7e48a3f` (before #586) | the 2 stale-build mismatch tests: a boosted click across a staged build swapped |
+| `45d26357` (before #629) | 5 header-action tests: home at 320 and 360, notifications and bus triage at 320, and bus triage after its Re-list swaps |
 | `main` | none |
 
 ## What stays manual
