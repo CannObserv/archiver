@@ -207,7 +207,9 @@ async def test_dormant_says_so_calls_nothing_and_keeps_every_table(client, sessi
     for scope, title in (("Global", "Everyone"), ("Domain", "Host"), ("Item", "Item")):
         body = tables[f"{scope} subscriptions"]
         assert f"{title} hears" in body
-        assert '<span class="text-muted">—</span>' in body
+        # CR 2: the dash is visual; a screen reader hears why the cell is empty.
+        assert '<span class="text-muted" aria-hidden="true">—</span>' in body
+        assert '<span class="sr-only">no channel list</span>' in body
         assert f"<code>{CHANNEL}</code>" in body
     assert "Notifier channels" not in tables
 

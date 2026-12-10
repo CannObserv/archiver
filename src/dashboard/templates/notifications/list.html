@@ -76,7 +76,7 @@
             {% elif notifier_status == "ok" %}
             <span class="badge badge--warning">unknown channel</span>
             {% else %}
-            <span class="text-muted">—</span>
+            <span class="text-muted" aria-hidden="true">—</span><span class="sr-only">no channel list</span>
             {% endif %}
           </td>
           <td class="data-table__cell text-sm">{{ event_labels(sub.events) }}</td>
