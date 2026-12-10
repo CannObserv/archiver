@@ -4,7 +4,9 @@ A list grouped by scope, and create/edit/delete, the Jinja fields included since
 #367 put a live preview beside them (D5). The item page's "Notified by" row is
 ``subscriptions_for``'s answer; the domain page lists its domain-scoped rows.
 The one send is the edit page's test-send (D6), an operator action through the
-adapter's one dispatch. No write leaves a ``changes_outbox`` row.
+adapter's one dispatch. No write leaves a ``changes_outbox`` row. Since #630
+the list also reads Notifier's channels once per view (the retired Settings
+page, now a 404), and it is the one Notifications link, under Settings.
 """
 
 from __future__ import annotations
