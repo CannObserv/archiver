@@ -1,8 +1,8 @@
 # Archiver Dashboard - HTMX Patterns
 
 **How the dashboard uses HTMX: boosted navigation, the 422 and flash
-contracts, failure surfacing, the async-partial, action-swap, polling and
-shared-section patterns, and the JSON data island.** Split out of
+contracts, failure surfacing, the async-partial, action-swap, live-filter,
+polling and shared-section patterns, and the JSON data island.** Split out of
 [UI.md](UI.md), which stays the index and the shared mechanics (URL map, auth,
 error pages, document-level scripts). Same living-doc rule: a change to one of
 these patterns updates this file in the same commit.
@@ -47,7 +47,7 @@ This is the form-level counterpart to the pagination clamp (see **Pagination
 params are clamped, not validated**) - query-param errors are removed by
 clamping, form-field errors are rendered.
 
-For forms that submit via HTMX and need inline validation errors without a full-page reload, use `hx-target-422` from the `htmx-ext-response-targets` extension (vendored as `vendor/htmx-ext-response-targets.min.js` v2.0.4, activated globally via `hx-ext="response-targets"` on `<body>`):
+The shape (the extension is vendored at v2.0.4):
 
 ```html
 <form hx-post="/dashboard/path/to/action"
@@ -171,24 +171,11 @@ For non-blocking page sections that call a slow or potentially unavailable servi
 
 Rules:
 - `hx-trigger="load"` fires the request immediately after the page renders (no user interaction needed).
-- `hx-swap="outerHTML"` replaces the entire placeholder div. The server-rendered partial **must** include the same `id` as the placeholder so subsequent re-renders can re-target it.
+- `hx-swap="outerHTML"` replaces the placeholder. The partial **must** carry the same `id`, so later re-renders can re-target it.
 - `aria-live="polite" aria-atomic="false"` is required on async content sections (see Accessibility section). For error announcement targets, use `aria-atomic="true"` instead - see the inline form error pattern below.
 - The placeholder content degrades gracefully if JS is disabled or the request fails.
-- Use this pattern for sections that depend on a sibling service (Watcher, Replicator) so that service outages do not block the dashboard page load.
 
-**Event-driven refresh variant.** When a panel should auto-refresh in response to actions elsewhere on the page, add `hx-trigger="<event-name> from:body"` alongside `hx-trigger="load"` using HTMX's comma-separated multi-trigger syntax:
-
-```html
-<div id="watcher-section"
-     hx-get="/dashboard/path/to/section"
-     hx-trigger="load, watcherUpdated from:body"
-     hx-swap="outerHTML"
-     aria-live="polite" aria-atomic="false">
-  <p class="text-muted text-sm">Loading…</p>
-</div>
-```
-
-The server-side action endpoint (e.g. `POST /toggle-watch-active`) sends `HX-Trigger: {"watcherUpdated":{}}` in the response header. HTMX dispatches `watcherUpdated` on the triggering element; it bubbles to `body`, which causes the section to re-fetch. Use this to keep multiple independent sections in sync without coupling their endpoints.
+**Event-driven refresh variant.** To re-fetch on actions elsewhere on the page, add the event to the trigger: `hx-trigger="load, watcherUpdated from:body"` (`#watcher-section`). The server-side action endpoint (e.g. `POST /toggle-watch-active`) sends `HX-Trigger: {"watcherUpdated":{}}` in the response header. HTMX dispatches `watcherUpdated` on the triggering element; it bubbles to `body`, which causes the section to re-fetch. Use this to keep multiple independent sections in sync without coupling their endpoints.
 
 ## HTMX action-swaps-card pattern
 
@@ -208,6 +195,10 @@ Rules:
 - On success the route sends `HX-Trigger: {"showFlash": {...}}` for a toast, and moves focus to the card heading (`tabindex="-1"`, focused by an inline `<script>` gated on a `swapped` flag) so keyboard users are not dropped to `<body>` after the swap (archiver#78).
 - **A swap that changes the page's title** answers a top-level `<title>` beside the partial; htmx 2 lifts it into `document.title`, but only at the response's top level. Take the suffix from `_title_suffix.html`, as `base.html` does (the InfoItem rename, archiver#474).
 - **Validation errors** return the partial with the inline error at status **200** (not 422) so HTMX performs the swap - otherwise a 4xx is discarded unless the `response-targets` extension is wired (see the inline form error pattern above, which is the alternative when you want the error routed to a separate `#error` div rather than re-swapping the whole card). Give the inline error `<p>` `role="alert"` so screen readers announce it after the swap (focus lands on `<body>` otherwise), move focus to the card heading on the error swap too, and echo the operator's submitted input back into the field so a rejected edit isn't discarded.
+
+## A list that filters itself
+
+Each control applies itself, with no Filter button (the notification log, archiver#632). Its `<form>` keeps `method="GET"`, `action` and a `<noscript>` submit, and adds `hx-get` to its own URL, `hx-target`/`hx-select` on the results wrapper, `outerHTML`, `hx-push-url="true"`, `hx-sync="this:replace"` and `hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#<input-id>"`: `changed` reads the listened element, and a form has no value. The full page answers: no partial route. The wrapper holds count, Clear, table and pagination; the form stays outside, so the typed-in field keeps focus. Back reloads (`historyCacheSize` 0): the form's values come from the URL.
 
 ## A section that polls and takes actions
 

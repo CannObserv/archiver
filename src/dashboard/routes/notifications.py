@@ -14,7 +14,9 @@ POST→303 on success, the form again with a 422 on a refusal.
   fixtures, locally, with no Notifier call (``src.dashboard.notification_form``).
 - **The dispatch log** (#369 D6), ``GET /log``: every row the
   ``info.watch-events`` consumer and the reminder timer composed, shadow or
-  sent, newest first. F3's parity evidence; it reads only.
+  sent, newest first. F3's parity evidence; it reads only. Its filters apply
+  themselves (#632): the form's ``hx-get`` takes this same full page and
+  selects ``#log-results`` from it, so there is no partial route.
 - **The one send by hand is the edit page's test-send** (#367 D6): ``POST
   /{id}/test-send`` renders the row's saved options against the canned change,
   titles it ``[Test]``, and makes one dispatch to the row's channel. Dashboard
@@ -30,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -231,6 +234,11 @@ def _item_key(value: str | None) -> ULID | None:
         return None
 
 
+def _text(value: str | None) -> str | None:
+    """A free-text filter, stripped; blank is no filter."""
+    return (value or "").strip() or None
+
+
 @router.get("/log", response_class=HTMLResponse)
 async def dispatch_log(
     request: Request,
@@ -238,16 +246,23 @@ async def dispatch_log(
     status: str | None = Query(default=None),
     event: str | None = Query(default=None),
     item: str | None = Query(default=None),
+    item_name: str | None = Query(default=None),
     page: Pagination = Depends(pagination),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Every composed notification row, newest first, filtered by mode, status, event, item."""
+    """Every composed notification row, newest first, filtered by mode, status, event, item.
+
+    ``item_name`` is a case-insensitive substring of ``InfoItem.name``, unescaped
+    as ``name_contains`` on the items list; ``item`` (a ULID) is URL-only, and
+    the two AND.
+    """
     filters = {
         "mode": _known(mode, DISPATCH_MODES),
         "status": _known(status, DISPATCH_STATUSES),
         "event": _known(event, NOTIFICATION_EVENTS),
         "item": _item_key(item),
+        "item_name": _text(item_name),
     }
     where = [
         clause
@@ -259,6 +274,14 @@ async def dispatch_log(
         )
         if value is not None
     ]
+    if filters["item_name"]:
+        where.append(
+            NotificationDispatch.info_item_id.in_(
+                select(InfoItem.info_item_id).where(
+                    InfoItem.name.ilike(f"%{filters['item_name']}%")
+                )
+            )
+        )
     rows = list(
         (
             await session.execute(
@@ -301,7 +324,7 @@ async def dispatch_log(
             "total": total,
             "item_names": item_names,
             "filters": query,
-            "query": "&".join(f"{k}={v}" for k, v in query.items()),
+            "query": urlencode(query),
             "modes": DISPATCH_MODES,
             "statuses": DISPATCH_STATUSES,
             "events": [(e, EVENT_LABELS[e]) for e in NOTIFICATION_EVENTS],
