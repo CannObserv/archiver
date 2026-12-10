@@ -4,6 +4,9 @@ A list grouped by scope, and create, edit and delete through the service the
 API uses (``src.core.services.notification_subscriptions``). Plain forms:
 POST→303 on success, the form again with a 422 on a refusal.
 
+- **The list reads Notifier once** (#630, the retired Settings page's #368
+  card): one ``list_channels`` per view feeds each row's Type and Channel cells
+  and the "Notifier channels" section. Dormant or unavailable keeps every table.
 - **The scope and its ref are fixed after create**, as on the API: the edit
   form shows them, read-only.
 - **The Jinja fields are on the form, with a live preview beside them** (#367
