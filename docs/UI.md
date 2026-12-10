@@ -47,7 +47,7 @@ The other parts of this reference, under the same living-doc rule:
 /dashboard/info-items/               Information Items list
 /dashboard/info-items/{id}           Information Item detail (hub page - 5-section scroll)
 /dashboard/info-items/new            → 301 redirect to /dashboard/register
-/dashboard/notifications/            Notification subscriptions, grouped by scope (+ /new, /{id}/edit)
+/dashboard/notifications/            Notification subscriptions by scope + Notifier channels (+ /new, /{id}/edit)
 /dashboard/info-sources/             Information Sources list
 /dashboard/info-sources/{id}         Information Source detail
 /dashboard/info-sources/new          Create Information Source
@@ -57,7 +57,6 @@ The other parts of this reference, under the same living-doc rule:
 /dashboard/rep-specs/{id}            Replication Specification detail
 /dashboard/rep-specs/new             Create Replication Specification
 /dashboard/settings/api-keys         API Keys management
-/dashboard/settings/notifier         Notifier - the tenant's channels, read-only
 ```
 
 ---

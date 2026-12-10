@@ -30,7 +30,7 @@ from src.core.models import (
 )
 from src.core.notifier.client import Dispatched, NotifierUnavailable
 from src.dashboard.routes import notifications as routes
-from tests.core.notifier.fake import DEV_SINK, FakeNotifier
+from tests.core.notifier.fake import DEV_SINK, DEV_SINK_FAILING, FakeNotifier
 
 _HEADERS = {"X-ExeDev-UserID": "ext-notif", "X-ExeDev-Email": "notif@example.com"}
 CHANNEL = "01M5APS9R7A0QEDB9522MRA4CT"
@@ -118,6 +118,211 @@ async def test_list_groups_by_scope_and_links_refs(client, session):
 async def test_the_sidebar_links_the_page(client):
     r = await client.get("/dashboard/notifications/", headers=_HEADERS)
     assert re.search(r'href="/dashboard/notifications/"[^>]*sidebar__link--active', r.text)
+
+
+# --- the channels, folded in from the retired Notifier page (#368, #630) ----
+
+
+def _use(notifier) -> None:
+    app.dependency_overrides[get_notifier] = lambda: notifier
+
+
+def _main(text: str) -> str:
+    return text.split('id="main-content"', 1)[1]
+
+
+def _tables(text: str) -> dict[str, str]:
+    """Each table on the page, keyed by its aria-label."""
+    return dict(
+        re.findall(r'<table class="data-table" aria-label="([^"]+)">(.*?)</table>', text, re.S)
+    )
+
+
+def _headers(table: str) -> list[str]:
+    return re.findall(r'<th class="data-table__th">([^<]+)</th>', table)
+
+
+async def _one_per_scope(session) -> None:
+    domain = await _domain(session, "notif-type.example.com")
+    item = await _item(session, "notif-type.example.com")
+    await _sub(session, "Everyone hears")
+    await _sub(session, "Host hears", "domain", domain_id=domain.id)
+    await _sub(session, "Item hears", "item", info_item_id=item.info_item_id)
+
+
+@pytest.mark.asyncio
+async def test_every_scope_table_has_a_type_column_between_title_and_events(client, session):
+    await _one_per_scope(session)
+    _use(FakeNotifier(DEV_SINK))
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    tables = _tables(r.text)
+    assert _headers(tables["Global subscriptions"]) == [
+        "Title", "Type", "Events", "Channel", "Status"
+    ]  # fmt: skip
+    for scope in ("Domain", "Item"):
+        assert _headers(tables[f"{scope} subscriptions"]) == [
+            "Title", scope, "Type", "Events", "Channel", "Status"
+        ]  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_a_known_channel_shows_its_kind_chip_and_its_name_over_the_id(client, session):
+    await _sub(session, "Ops")  # CHANNEL is DEV_SINK's id
+    _use(FakeNotifier(DEV_SINK))
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    row = _tables(r.text)["Global subscriptions"].split("<tbody>", 1)[1]
+    assert '<span class="badge badge--muted">syslog</span>' in row
+    assert re.search(rf"dev-sink<br><code[^>]*>{CHANNEL}</code>", row)
+    assert "unknown channel" not in row
+
+
+@pytest.mark.asyncio
+async def test_an_id_missing_from_the_channel_list_is_an_unknown_channel(client, session):
+    """Deleted, or another tenant's: the subscription can't be delivered."""
+    await _sub(session, "Orphan")
+    _use(FakeNotifier(DEV_SINK_FAILING))
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    row = _tables(r.text)["Global subscriptions"].split("<tbody>", 1)[1]
+    assert '<span class="badge badge--warning">unknown channel</span>' in row
+    assert f"<code>{CHANNEL}</code>" in row
+
+
+@pytest.mark.asyncio
+async def test_dormant_says_so_calls_nothing_and_keeps_every_table(client, session):
+    await _one_per_scope(session)
+    _use(None)
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert 'data-notifier-status="dormant"' in r.text
+    assert "not configured in this process" in r.text
+    tables = _tables(r.text)
+    for scope, title in (("Global", "Everyone"), ("Domain", "Host"), ("Item", "Item")):
+        body = tables[f"{scope} subscriptions"]
+        assert f"{title} hears" in body
+        assert '<span class="text-muted">—</span>' in body
+        assert f"<code>{CHANNEL}</code>" in body
+    assert "Notifier channels" not in tables
+
+
+@pytest.mark.asyncio
+async def test_unavailable_is_a_200_with_the_reason_and_keeps_every_table(client, session):
+    await _one_per_scope(session)
+    notifier = FakeNotifier(
+        unavailable=NotifierUnavailable("Notifier rejected archiver's key (HTTP 401)")
+    )
+    _use(notifier)
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert 'data-notifier-status="unavailable"' in r.text
+    assert "rejected archiver&#39;s key (HTTP 401)" in r.text
+    tables = _tables(r.text)
+    for scope, title in (("Global", "Everyone"), ("Domain", "Host"), ("Item", "Item")):
+        assert f"{title} hears" in tables[f"{scope} subscriptions"]
+    assert "unknown channel" not in r.text
+    assert notifier.calls == ["list_channels"]
+
+
+@pytest.mark.asyncio
+async def test_the_channels_section_lists_every_channel_once_per_view(client, session):
+    """Unused channels too: it is where the form's free-text channel id is looked up."""
+    for n in range(3):
+        await _sub(session, f"Paged {n}")
+    notifier = FakeNotifier(DEV_SINK, DEV_SINK_FAILING)
+    _use(notifier)
+
+    r = await client.get("/dashboard/notifications/?limit=2", headers=_HEADERS)
+
+    assert 'data-notifier-status="ok"' in r.text
+    channels = _tables(r.text)["Notifier channels"]
+    assert _headers(channels) == ["Name", "Type", "Channel id"]
+    for channel in (DEV_SINK, DEV_SINK_FAILING):
+        assert channel.name in channels
+        assert f'<span class="badge badge--muted">{channel.kind}</span>' in channels
+        assert f"<code>{channel.id}</code>" in channels
+    assert notifier.calls == ["list_channels"]
+
+
+@pytest.mark.asyncio
+async def test_a_tenant_with_no_channels(client):
+    _use(FakeNotifier())
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+    assert 'data-notifier-status="ok"' in r.text
+    assert "This tenant has no channels." in r.text
+
+
+@pytest.mark.asyncio
+async def test_the_connection_line_shows_base_url_and_key_source_never_the_key(client):
+    notifier = FakeNotifier(DEV_SINK)
+    notifier.api_key = "nk_never-on-the-page"
+    _use(notifier)
+
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    assert "<code>http://notifier.test:9001</code>, key from the environment." in r.text
+    assert "nk_never-on-the-page" not in r.text
+
+
+def _sidebar(text: str) -> str:
+    return text.split('id="main-content"', 1)[0]
+
+
+def _current(text: str) -> list[str]:
+    """The hrefs of the sidebar links marked current."""
+    anchors = re.findall(r"<a [^>]*>", _sidebar(text))
+    return [re.search(r'href="([^"]+)"', a)[1] for a in anchors if 'aria-current="page"' in a]
+
+
+@pytest.mark.asyncio
+async def test_the_sidebar_has_one_notifications_link_under_settings(client):
+    _use(None)
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+
+    nav = _sidebar(r.text)
+    assert nav.count('href="/dashboard/notifications/"') == 1
+    assert 'href="/dashboard/settings/notifier"' not in nav
+    assert ">\n            Notifier\n" not in nav
+    settings = nav.index('sidebar__section-label">Settings')
+    assert settings < nav.index('href="/dashboard/settings/api-keys"')
+    assert nav.index('href="/dashboard/settings/api-keys"') < nav.index(
+        'href="/dashboard/notifications/"'
+    )
+    assert _current(r.text) == ["/dashboard/notifications/"]
+
+
+@pytest.mark.asyncio
+async def test_the_notifications_link_stays_current_on_every_notifications_page(client, session):
+    sub = await _sub(session, "Ops")
+    for path in (
+        "/dashboard/notifications/log",
+        "/dashboard/notifications/new",
+        f"/dashboard/notifications/{sub.id}/edit",
+    ):
+        r = await client.get(path, headers=_HEADERS)
+        assert r.status_code == 200, path
+        assert _current(r.text) == ["/dashboard/notifications/"], path
+
+
+@pytest.mark.asyncio
+async def test_the_api_keys_link_stays_current_on_its_own_page(client):
+    r = await client.get("/dashboard/settings/api-keys", headers=_HEADERS)
+    assert _current(r.text) == ["/dashboard/settings/api-keys"]
+
+
+@pytest.mark.asyncio
+async def test_the_retired_notifier_page_is_a_404(client):
+    _use(FakeNotifier(DEV_SINK))
+    r = await client.get("/dashboard/settings/notifier", headers=_HEADERS)
+    assert r.status_code == 404
 
 
 # --- create ---------------------------------------------------------------

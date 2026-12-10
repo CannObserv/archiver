@@ -118,6 +118,30 @@ async def _refs(session: AsyncSession, rows: list[NotificationSubscription]) -> 
     return {"domain_names": domains, "item_names": items}
 
 
+async def _notifier_view(notifier: Notifier | None) -> dict[str, Any]:
+    """The list page's one Notifier read: status, channels, and why there are none.
+
+    ``channels_by_id`` is what the scope tables look a row's channel up in; it is
+    empty unless the status is ``ok``.
+    """
+    channels = None
+    reason = None
+    if notifier is None:
+        status = "dormant"
+    else:
+        try:
+            channels = await notifier.list_channels()
+            status = "ok"
+        except NotifierUnavailable as e:
+            status, reason = "unavailable", str(e)
+    return {
+        "notifier_status": status,
+        "channels": channels,
+        "channels_by_id": {c.id: c for c in channels or []},
+        "notifier_reason": reason,
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/notifications/
 # ---------------------------------------------------------------------------
@@ -129,8 +153,16 @@ async def list_subscriptions(
     page: Pagination = Depends(pagination),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
+    notifier: Notifier | None = Depends(get_notifier),
 ) -> HTMLResponse:
-    """Every subscription, grouped by scope (global, domain, item), oldest first."""
+    """Every subscription, grouped by scope (global, domain, item), oldest first.
+
+    Plus the tenant's channels (#630, the retired Notifier page's #368 card): one
+    ``list_channels`` call per view, made before the first query so no
+    transaction is open across the wait (``docs/UI.md``). Dormant and
+    unavailable still render every table, with a notice.
+    """
+    notifier_view = await _notifier_view(notifier)
     rows = list(
         (
             await session.execute(
@@ -172,6 +204,8 @@ async def list_subscriptions(
             "limit": page.limit,
             "offset": page.offset,
             "event_labels": event_labels,
+            "notifier": notifier,
+            **notifier_view,
             **await _refs(session, rows),
         },
     )

@@ -3,9 +3,12 @@
 
 {% block content %}
 {#- The Notifications page (archiver#363, D5): every subscription, grouped by
-   scope. Who hears a given item is its own page's "Notified by" row; this is
-   the list of what was declared. What was composed is the log (#369). -#}
-<div class="entity-section">
+   scope, and the Notifier channels they send to (#630, folding in #368's
+   read-only card). Who hears a given item is its own page's "Notified by" row;
+   this is the list of what was declared and where it goes. What was composed is
+   the log (#369). One list_channels per view; dormant or unavailable never
+   hides a table: the Type cells read "—" and the notice says why. -#}
+<div class="entity-section" data-notifier-status="{{ notifier_status }}">
   <div class="entity-section__header">
     <h1 class="entity-section__title">Notifications</h1>
     <div>
@@ -20,6 +23,22 @@
     notification log, and nothing is sent: Watcher still sends.
   </p>
 
+  {% if notifier_status == "dormant" %}
+  <p class="text-muted">
+    Notifier is not configured in this process. Only <code>archiver.service</code>
+    notifies production; a dev server needs <code>ARCHIVER_DEV_NOTIFIER_BASE_URL</code>
+    and <code>ARCHIVER_DEV_NOTIFIER_API_KEY</code> (docs/NOTIFICATIONS.md).
+  </p>
+  {% elif notifier_status == "unavailable" %}
+  <p class="text-muted">
+    <code>{{ notifier.base_url }}</code>, key from the {{ notifier.key_source }}.
+  </p>
+  <div class="alert alert--error" role="alert">
+    <p class="alert__title">Notifier gave no channel list</p>
+    <p>{{ notifier_reason }}</p>
+  </div>
+  {% endif %}
+
   {% set headings = {"global": "Global", "domain": "Domain", "item": "Item"} %}
   {% for scope, rows in groups.items() %}
   <h2 class="section-heading">{{ headings[scope] }} ({{ totals[scope] }})</h2>
@@ -30,6 +49,7 @@
         <tr>
           <th class="data-table__th">Title</th>
           {% if scope != "global" %}<th class="data-table__th">{{ headings[scope] }}</th>{% endif %}
+          <th class="data-table__th">Type</th>
           <th class="data-table__th">Events</th>
           <th class="data-table__th">Channel</th>
           <th class="data-table__th">Status</th>
@@ -49,8 +69,24 @@
             <a href="/dashboard/info-items/{{ sub.info_item_id }}">{{ item_names.get(sub.info_item_id, sub.info_item_id) }}</a>
           </td>
           {% endif %}
+          {% set channel = channels_by_id.get(sub.remote_channel_id) %}
+          <td class="data-table__cell">
+            {% if channel %}
+            <span class="badge badge--muted">{{ channel.kind }}</span>
+            {% elif notifier_status == "ok" %}
+            <span class="badge badge--warning">unknown channel</span>
+            {% else %}
+            <span class="text-muted">—</span>
+            {% endif %}
+          </td>
           <td class="data-table__cell text-sm">{{ event_labels(sub.events) }}</td>
+          {% if channel %}
+          <td class="data-table__cell text-sm">
+            {{ channel.name }}<br><code class="text-muted">{{ sub.remote_channel_id }}</code>
+          </td>
+          {% else %}
           <td class="data-table__cell data-table__cell--muted text-sm"><code>{{ sub.remote_channel_id }}</code></td>
+          {% endif %}
           <td class="data-table__cell">
             {% if sub.is_active %}
             <span class="badge badge--success">active</span>
@@ -77,6 +113,39 @@
     <a href="{{ '?limit=' ~ limit ~ '&offset=' ~ (offset + limit) }}" class="btn btn--ghost">Next →</a>
     {% endif %}
   </nav>
+  {% endif %}
+
+  {% if notifier_status == "ok" %}
+  {#- The tenant's channels, used or not: the form takes a channel id as free
+     text, and this is where it is looked up (#630). Never the key (#368). -#}
+  <h2 class="section-heading">Notifier channels</h2>
+  <p class="text-muted">
+    <code>{{ notifier.base_url }}</code>, key from the {{ notifier.key_source }}.
+  </p>
+  {% if channels %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Notifier channels">
+    <table class="data-table" aria-label="Notifier channels">
+      <thead>
+        <tr>
+          <th class="data-table__th">Name</th>
+          <th class="data-table__th">Type</th>
+          <th class="data-table__th">Channel id</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for channel in channels %}
+        <tr>
+          <td class="data-table__cell">{{ channel.name }}</td>
+          <td class="data-table__cell"><span class="badge badge--muted">{{ channel.kind }}</span></td>
+          <td class="data-table__cell"><code>{{ channel.id }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-muted">This tenant has no channels.</p>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

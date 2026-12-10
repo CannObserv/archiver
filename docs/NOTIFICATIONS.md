@@ -19,7 +19,7 @@ credential is #368's (§ The credential).
 | `info_item_id` | FK `info_items`, `CASCADE`, like every child of an item. Item delete still records its `revoked` tombstone. |
 | `events` | A non-empty subset of `change_detected`, `watch_error` and `watch_recovered`. Enforced by a CHECK and stored in that order. Error reminders (#369) ride on `watch_error`. |
 | `content_config` | JSONB. `NULL` means all defaults (see below). |
-| `remote_channel_id` | A Notifier channel in **Archiver's** tenant, ULID-shaped and `NOT NULL`. Only the shape is checked; Settings → Notifier lists the real ids (§ The credential). |
+| `remote_channel_id` | A Notifier channel in **Archiver's** tenant, ULID-shaped and `NOT NULL`. Only the shape is checked; Settings → Notifications lists the real ids (§ The credential). |
 | `is_active` | An inactive row matches nothing. |
 | `imported_watcher_id` | The Watcher template the row came from. It is unique, set on create only, and keys the importer. |
 
@@ -282,10 +282,11 @@ three things at startup, before any resource is built:
 | key | `archiver-prod` `01M5AR46M4GYRHJFGM4NGSPA8V` | `archiver-dev` `01M5APS4GV1BJPE51B9D6W6WJS` |
 | channels | `archiver-slack` `01M5AX8CE8PBMQZMQ5TBBB9RAP`, `archiver-mailgun` `01M5AX8CEAEKPM7JJ3D0VY20AF` | `dev-sink` `01M5APS9R7A0QEDB9522MRA4CT` (syslog, reaches nobody), `dev-sink-failing` `01M5APS9R7A0QEDB9522MRA4CV` |
 
-**Settings → Notifier** (`/dashboard/settings/notifier`) proves the key end to end with zero
-sends: one `GET /api/v1/channels` per view, then each channel's name, type (the masked
-URL's scheme) and id, or why there is no list. It has no send control: the test-send is on a
-subscription's edit page.
+**Settings → Notifications** (`/dashboard/notifications/`, archiver#630) proves the key end
+to end with zero sends: one `GET /api/v1/channels` per view feeds each subscription's Type and
+Channel cells and the page's **Notifier channels** section, each channel's name, type (the
+masked URL's scheme) and id, or why there is no list. The list sends nothing: the test-send is
+on a subscription's edit page.
 
 ### Installing the key (operator, as root, once)
 

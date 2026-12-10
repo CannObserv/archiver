@@ -187,6 +187,8 @@ toast: [ORG_ROW.md](ORG_ROW.md). The entries below stay the inventory line for e
 
 The list grouped by scope, `GET`/`POST /new`, `GET`/`POST /{id}/edit` and `POST /{id}/delete` (archiver#363): full-page POST→303, a refusal re-renders with 422 and keeps what was typed. Templates `notifications/list.html`, `notifications/form.html`. Each content block has Jinja title and body fields (archiver#367).
 
+**Notifier read** (archiver#368, #630): one `list_channels` per view, before the first query. Scope tables: Title, [Domain|Item], Type (kind chip), Events, Channel (name over id), Status; an unlisted id is `badge--warning` "unknown channel". Then **Notifier channels**: base URL, key source (never the key), and Name, Type, Channel id for every channel. Dormant or unavailable (`data-notifier-status`): a notice above the tables (unavailable: `alert--error`, the reason), Type "—", all tables render. Key: [NOTIFICATIONS.md](NOTIFICATIONS.md) § The credential.
+
 **POST `/preview`** - the live preview beside those fields: the form's `hx-post` panel (`load`, then `input`/`change` from the form, 500 ms delay, `hx-sync="this:replace"`) swaps `#notif-preview` (`outerHTML`) with `notifications/_preview.html`. Strict render against canned fixtures, no Notifier call, no DB; errors show in an `alert--error`. An Event select picks which event it previews. Two `<details>` beneath list the template variables and the default templates.
 
 **GET `/log`** - the notification log (archiver#369 D6), `notifications/log.html`, linked from the list's header: every `notification_dispatches` row, newest first, in a `.data-table` (recorded/occurred UTC, event with its reminder ordinal, item link, subscription link or a "deleted" badge, mode, a status badge with attempts, Notifier's dispatch id and reason, the title as a `<details>` holding the body). A GET `.filter-card` filters by `mode`, `status`, `event` and `item` (a ULID); an unknown value is ignored, never a 422, and the filters ride the pagination links. The heading counts every matching row. Read only. Contract: [NOTIFICATIONS.md](NOTIFICATIONS.md#dispatch-on-events-archiver369).
@@ -206,10 +208,6 @@ The list, create form, detail screen and their routes:
 
 The list (Label, Prefix, Scope, Last Used), the create form's label and scope,
 rename, delete, and what each scope reaches: [API_KEYS.md](API_KEYS.md).
-
-## Settings - Notifier (`/dashboard/settings/notifier`)
-
-**GET** - read-only (archiver#368). One `list_channels` call to Notifier per view, then a table: Name, Type (the masked URL's scheme), Channel id. Above it, the base URL and where the key came from, never the key. Dormant (`data-notifier-status="dormant"`) says the process has no Notifier; unavailable is a 200 with an `alert--error` naming the reason. No form, no button: the test-send is on a subscription's edit page (archiver#367). Gate and key: [NOTIFICATIONS.md](NOTIFICATIONS.md) § The credential.
 
 ## Error pages (no route of their own)
 
