@@ -378,13 +378,14 @@ async def test_a_dlq_section_lists_with_no_transaction(client, session):
     assert redis.held and not any(redis.held), redis.held
 
 
-async def test_the_notifier_card_lists_channels_with_no_transaction(client, session):
+async def test_the_notifications_page_lists_channels_with_no_transaction(client, session):
+    """The list page waits on Notifier once, before it reads (#368, #630)."""
     await _known_user(session)
     await _cold(session)
     notifier = _WatchingNotifier(session)
     _override(get_notifier, notifier)
 
-    r = await client.get("/dashboard/settings/notifier", headers=_HEADERS)
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
 
     assert r.status_code == 200
     assert notifier.held == [False]
