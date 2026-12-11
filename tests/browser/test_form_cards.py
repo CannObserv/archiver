@@ -289,12 +289,22 @@ async def test_a_required_asterisk_sits_on_its_label_line(
 async def test_a_filter_bar_label_keeps_its_caption_above_its_control(
     open_page: OpenPage, width: int
 ) -> None:
-    """#641 narrows the column to labels that wrap a control; those keep it."""
+    """#641 narrows the column to labels that wrap a control; those keep it.
+
+    The Event ``<select>`` is ``width:auto``: without the column it sits beside its
+    caption (a full-width input would drop below an inline caption either way).
+    """
     page = await open_page("/dashboard/notifications/log", width=width)
-    label = page.locator("main .filter-card label", has=page.locator("#log-item-name"))
-    caption_bottom = await label.evaluate(
-        """l => { const r = document.createRange(); r.selectNodeContents(l.firstChild);
-                  return r.getBoundingClientRect().bottom; }"""
+    select = page.locator("main .filter-card select[name='event']")
+    caption = await select.evaluate(
+        """s => {
+            const r = document.createRange();
+            r.selectNodeContents(s.parentElement.firstChild);
+            const b = r.getBoundingClientRect();
+            return {bottom: b.bottom, left: b.left};
+        }"""
     )
-    control = await page.locator("#log-item-name").bounding_box()
-    assert control is not None and control["y"] >= caption_bottom, (control, caption_bottom)
+    control = await select.bounding_box()
+    assert control is not None, width
+    assert control["y"] >= caption["bottom"], (control, caption)
+    assert abs(control["x"] - caption["left"]) < 1, (control, caption)
