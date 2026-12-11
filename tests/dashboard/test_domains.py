@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from urllib.parse import parse_qsl
 
 import pytest
 from sqlalchemy import select
@@ -71,6 +72,336 @@ async def test_domain_list_shows_source_count(client, session):
     r = await client.get("/dashboard/domains/", headers=_HEADERS)
     assert r.status_code == 200
     assert "src-count.example.com" in r.text
+
+
+# ---------------------------------------------------------------------------
+# List: live filters, Items column, sort, status (#645)
+# ---------------------------------------------------------------------------
+
+LIST = "/dashboard/domains/"
+
+
+def _results(text: str) -> str:
+    """``#domain-results``: the part the live filter swaps."""
+    start = text.index('<div id="domain-results"')
+    return text[start : text.index("<!-- /#domain-results -->", start)]
+
+
+def _form(text: str) -> str:
+    return re.search(r'<form class="filter-card".*?</form>', text, re.S).group(0)
+
+
+def _listed(text: str) -> list[str]:
+    """Domain names in table order."""
+    tbody = re.search(r"<tbody>.*?</tbody>", _results(text), re.S)
+    return re.findall(r'<a href="/dashboard/domains/([^"?]+)">', tbody.group(0) if tbody else "")
+
+
+def _headers(text: str) -> list[str]:
+    cells = re.findall(r"<th\b[^>]*>(.*?)</th>", _results(text), re.S)
+    return [re.sub(r"<[^>]+>|[▲▼]", "", c).strip() for c in cells]
+
+
+def _row_cells(text: str, name: str) -> list[str]:
+    row = re.search(
+        rf'<tr>\s*<td[^>]*>\s*<a href="/dashboard/domains/{re.escape(name)}">.*?</tr>',
+        _results(text),
+        re.S,
+    ).group(0)
+    return [
+        re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+    ]
+
+
+def _sort_link(text: str) -> str:
+    th = re.search(r"<th\b[^>]*aria-sort[^>]*>.*?</th>", _results(text), re.S).group(0)
+    href = re.search(r'<a href="([^"]+)"', th).group(1).replace("&amp;", "&")
+    assert href.startswith(LIST), href
+    return href.removeprefix(LIST)
+
+
+async def _domains(session, *names: str, **kwargs) -> None:
+    session.add_all([_make_domain(n, **kwargs) for n in names])
+    await session.flush()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("q-chk", ["alpha.q-chk.example", "beta.q-chk.example"]),
+        ("ALPHA.Q-CHK", ["alpha.q-chk.example"]),
+        ("  beta  ", ["beta.q-chk.example"]),
+        ("https://Alpha.Q-chk.example/laws?x=1", ["alpha.q-chk.example"]),
+        ("http://beta.q-chk.example:8080", ["beta.q-chk.example"]),
+        ("%", []),
+        ("_", []),
+    ],
+)
+async def test_q_is_a_case_insensitive_substring_and_a_url_reduces_to_its_host(
+    client, session, q, expected
+):
+    await _domains(session, "alpha.q-chk.example", "beta.q-chk.example", "gamma.other.example")
+    r = await client.get(LIST, params={"q": q}, headers=_HEADERS)
+    assert r.status_code == 200
+    assert _listed(r.text) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("q", ["https://[q-chk/", "https://:80/"])
+async def test_a_url_with_no_host_falls_back_to_the_raw_text(client, session, q):
+    """``source_hostname`` raises on one and returns None on the other (pre-flight)."""
+    await _domains(session, "alpha.q-chk.example")
+    r = await client.get(LIST, params={"q": q}, headers=_HEADERS)
+    assert r.status_code == 200
+    assert _listed(r.text) == []
+    assert "No domains match." in _results(r.text)
+    assert "No domains registered yet" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_no_match_says_so_with_clear_and_an_empty_registry_keeps_its_copy(client, session):
+    r = await client.get(LIST, headers=_HEADERS)
+    assert "No domains registered yet" in r.text
+    assert "Clear filters" not in r.text
+
+    await _domains(session, "alpha.q-chk.example")
+    r = await client.get(f"{LIST}?q=nobody", headers=_HEADERS)
+    results = _results(r.text)
+    assert "No domains match." in results
+    assert "No domains registered yet" not in r.text
+    assert re.search(r'<a href="[^"]*" class="btn btn--secondary">Clear filters</a>', results)
+    assert "Clear filters" not in _results((await client.get(LIST, headers=_HEADERS)).text)
+
+
+@pytest.mark.asyncio
+async def test_the_columns_are_domain_sources_items_status(client, session):
+    """Created is gone (#645); the detail page still shows it."""
+    await _domains(session, "cols.example.com")
+    r = await client.get(LIST, headers=_HEADERS)
+    assert _headers(r.text) == ["Domain", "Sources", "Items", "Status"]
+    assert "Created" not in _results(r.text)
+
+
+async def _items_fixture(session, host: str) -> None:
+    """Two sources on ``host``: one item bound through both, active on one
+    (counts once), one archived item (counts), one item whose only binding is
+    deactivated (doesn't), one item on another host (doesn't).
+
+    ``uq_info_item_sources_active`` allows one active binding per item, so two
+    active bindings can't be built; the route's DISTINCT keeps the count right
+    if that is ever relaxed, as the detail page's semi-join does.
+    """
+    await _domains(session, host, "elsewhere.example.com")
+    s1, s2 = _make_source(f"https://{host}/1", host), _make_source(f"https://{host}/2", host)
+    away = _make_source("https://elsewhere.example.com/x", "elsewhere.example.com")
+    twice, archived = _make_item("bound twice"), _make_item("archived one")
+    archived.archived_at = datetime.now(UTC)
+    retired, other = _make_item("retired binding"), _make_item("on another host")
+    session.add_all([s1, s2, away, twice, archived, retired, other])
+    await session.flush()
+    session.add_all(
+        [
+            _bind(twice, s1),
+            InfoItemSource(
+                info_item_id=twice.info_item_id,
+                info_source_id=s2.info_source_id,
+                deactivated_at=datetime.now(UTC),
+            ),
+            _bind(archived, s2),
+            _bind(other, away),
+            InfoItemSource(
+                info_item_id=retired.info_item_id,
+                info_source_id=s1.info_source_id,
+                deactivated_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    await session.flush()
+
+
+@pytest.mark.asyncio
+async def test_the_items_count_equals_the_detail_heading(client, session):
+    host = "items-col.example.com"
+    await _items_fixture(session, host)
+
+    r = await client.get(LIST, headers=_HEADERS)
+    name, sources, items, _status = _row_cells(r.text, host)
+    assert (name, sources, items) == (host, "2", "2")
+    assert _row_cells(r.text, "elsewhere.example.com")[2] == "1"
+
+    detail = await client.get(f"/dashboard/domains/{host}", headers=_HEADERS)
+    assert f"Information Items ({items})" in detail.text
+
+
+@pytest.mark.asyncio
+async def test_a_domain_with_no_items_counts_zero(client, session):
+    await _domains(session, "zero-items.example.com")
+    r = await client.get(LIST, headers=_HEADERS)
+    assert _row_cells(r.text, "zero-items.example.com")[1:3] == ["0", "0"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", ["a.sort-chk.example", "b.sort-chk.example", "c.sort-chk.example"]),
+        ("&dir=asc", ["a.sort-chk.example", "b.sort-chk.example", "c.sort-chk.example"]),
+        ("&dir=desc", ["c.sort-chk.example", "b.sort-chk.example", "a.sort-chk.example"]),
+        ("&sort=name&dir=desc", ["c.sort-chk.example", "b.sort-chk.example", "a.sort-chk.example"]),
+        ("&sort=created", ["a.sort-chk.example", "b.sort-chk.example", "c.sort-chk.example"]),
+        ("&dir=sideways", ["a.sort-chk.example", "b.sort-chk.example", "c.sort-chk.example"]),
+    ],
+)
+async def test_sort_defaults_ascending_and_ignores_unknown_values(client, session, query, expected):
+    await _domains(session, "b.sort-chk.example", "c.sort-chk.example", "a.sort-chk.example")
+    r = await client.get(f"{LIST}?q=sort-chk{query}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert _listed(r.text) == expected
+    descending = expected[0].startswith("c.")
+    th = re.search(r"<th\b[^>]*aria-sort=\"(\w+)\"", r.text).group(1)
+    assert th == ("descending" if descending else "ascending")
+
+
+@pytest.mark.asyncio
+async def test_the_header_link_flips_dir_and_keeps_the_filters(client, session):
+    await _domains(session, "a.sort-chk.example")
+    r = await client.get(f"{LIST}?q=sort-chk&status=active", headers=_HEADERS)
+    href = _sort_link(r.text)
+    assert dict(parse_qsl(href[1:])) == {
+        "q": "sort-chk",
+        "status": "active",
+        "sort": "name",
+        "dir": "desc",
+    }
+    r = await client.get(f"{LIST}{href}", headers=_HEADERS)
+    # Back to the default order: the default sort leaves the URL.
+    assert dict(parse_qsl(_sort_link(r.text)[1:])) == {"q": "sort-chk", "status": "active"}
+    # The indicator is decoration; aria-sort is what assistive tech reads.
+    th = re.search(r"<th\b[^>]*aria-sort[^>]*>.*?</th>", _results(r.text), re.S).group(0)
+    assert re.search(r'<span aria-hidden="true">▼</span>', th)
+
+
+@pytest.mark.asyncio
+async def test_the_form_carries_a_non_default_sort_as_hidden_inputs(client, session):
+    await _domains(session, "a.sort-chk.example")
+    form = _form((await client.get(f"{LIST}?dir=desc", headers=_HEADERS)).text)
+    assert '<input type="hidden" name="sort" value="name">' in form
+    assert '<input type="hidden" name="dir" value="desc">' in form
+    form = _form((await client.get(f"{LIST}?dir=asc", headers=_HEADERS)).text)
+    assert 'type="hidden"' not in form
+
+
+@pytest.mark.asyncio
+async def test_pagination_carries_q_status_sort_and_dir(client, session):
+    await _domains(session, "a.pg-chk.example", "b.pg-chk.example", "c.pg-chk.example")
+    r = await client.get(
+        f"{LIST}?q=pg-chk&status=active&dir=desc&limit=1&offset=1", headers=_HEADERS
+    )
+    assert _listed(r.text) == ["b.pg-chk.example"]
+    links = re.findall(r'<a href="\?([^"]+)" class="btn btn--secondary">', _results(r.text))
+    pages = [dict(parse_qsl(h.replace("&amp;", "&"))) for h in links]
+    filters = {"q": "pg-chk", "status": "active", "sort": "name", "dir": "desc"}
+    assert {**filters, "limit": "1", "offset": "0"} in pages
+    assert {**filters, "limit": "1", "offset": "2"} in pages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (
+            "",
+            [
+                "arch.st-chk.example",
+                "both.st-chk.example",
+                "live.st-chk.example",
+                "off.st-chk.example",
+            ],
+        ),
+        ("status=active", ["live.st-chk.example"]),
+        ("status=inactive", ["off.st-chk.example"]),
+        ("status=archived", ["arch.st-chk.example", "both.st-chk.example"]),
+        (
+            "status=paused",
+            [
+                "arch.st-chk.example",
+                "both.st-chk.example",
+                "live.st-chk.example",
+                "off.st-chk.example",
+            ],
+        ),
+        # The pre-#645 parameter is still honoured, on the badge's meaning.
+        ("is_active=true", ["live.st-chk.example"]),
+        ("is_active=false", ["off.st-chk.example"]),
+        ("status=archived&is_active=true", ["arch.st-chk.example", "both.st-chk.example"]),
+    ],
+)
+async def test_status_values_match_the_badges(client, session, query, expected):
+    now = datetime.now(UTC)
+    session.add_all(
+        [
+            _make_domain("live.st-chk.example"),
+            _make_domain("off.st-chk.example", is_active=False),
+            _make_domain("arch.st-chk.example", archived_at=now),
+            _make_domain("both.st-chk.example", is_active=False, archived_at=now),
+        ]
+    )
+    await session.flush()
+    r = await client.get(f"{LIST}?q=st-chk&{query}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert _listed(r.text) == expected
+
+
+@pytest.mark.asyncio
+async def test_the_status_select_offers_the_badge_values(client, session):
+    form = _form((await client.get(f"{LIST}?is_active=false", headers=_HEADERS)).text)
+    options = re.findall(r'<option value="(\w*)"( selected)?>(\w+)</option>', form)
+    assert [(v, label) for v, _, label in options] == [
+        ("", "All"),
+        ("active", "Active"),
+        ("inactive", "Inactive"),
+        ("archived", "Archived"),
+    ]
+    assert [v for v, sel, _ in options if sel] == ["inactive"]
+    assert 'name="is_active"' not in form
+    assert "onchange" not in form
+
+
+@pytest.mark.asyncio
+async def test_the_form_filters_live_and_still_submits_without_js(client, session):
+    await _domains(session, "form.example.com")
+    r = await client.get(f"{LIST}?q=form", headers=_HEADERS)
+    form = _form(r.text)
+    opening = form[: form.index(">") + 1]
+    assert 'method="GET"' in opening and f'action="{LIST}"' in opening
+    for attr in (
+        f'hx-get="{LIST}"',
+        'hx-target="#domain-results"',
+        'hx-select="#domain-results"',
+        'hx-swap="outerHTML"',
+        'hx-push-url="true"',
+        'hx-sync="this:replace"',
+        'hx-select-oob="#domain-announce:innerHTML"',
+    ):
+        assert attr in opening, attr
+    trigger = re.search(r'hx-trigger="([^"]+)"', opening).group(1)
+    assert "submit" in trigger and "change[" in trigger
+    assert "input changed delay:300ms from:#domain-q" in trigger
+    assert re.search(r'hx-on::config-request="[^"]*formData[^"]*\.delete\(', opening)
+    assert re.search(r'<noscript>\s*<button type="submit"[^>]*>Filter</button>\s*</noscript>', form)
+    assert 'id="domain-q" type="search" name="q" value="form"' in form
+    assert "<form" not in _results(r.text)
+
+
+@pytest.mark.asyncio
+async def test_the_count_is_announced_from_a_region_the_swap_keeps(client, session):
+    await _domains(session, "a.ann-chk.example", "b.ann-chk.example", "x.other.example")
+    r = await client.get(f"{LIST}?q=ann-chk", headers=_HEADERS)
+    assert '<p id="domain-announce" class="sr-only" aria-live="polite">2 domains</p>' in r.text
+    assert "domain-announce" not in _results(r.text)
+    r = await client.get(f"{LIST}?q=a.ann-chk", headers=_HEADERS)
+    assert ">1 domain</p>" in r.text
 
 
 # ---------------------------------------------------------------------------

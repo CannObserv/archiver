@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -17,6 +18,7 @@ from src.core.models.domain import Domain
 from src.core.services.domain_policy import update_domain
 from src.core.services.fetch_policy import producer_enabled
 from src.core.services.registry_announcement import domain_suspended
+from src.core.url_canonicalization import source_hostname
 from src.core.watch_spec_schema.validator import validate_domain_watch_spec
 from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
@@ -66,51 +68,150 @@ async def _get_domain_or_404(name: str, session: AsyncSession) -> Domain:
 # ---------------------------------------------------------------------------
 
 
+#: Status filter values, matching the list's badge (archived, then inactive,
+#: then active): a value lists exactly the rows that wear its badge (#645).
+_STATUS_WHERE = {
+    "active": (Domain.is_active.is_(True), Domain.archived_at.is_(None)),
+    "inactive": (Domain.is_active.is_(False), Domain.archived_at.is_(None)),
+    "archived": (Domain.archived_at.is_not(None),),
+}
+#: The pre-#645 ``is_active=`` links, read on the badge's meaning.
+_LEGACY_IS_ACTIVE = {"true": "active", "false": "inactive"}
+#: Sortable columns; one today. The query ends in ``Domain.id`` whatever the
+#: column: the #149 guard can't read a column from a variable, and the next,
+#: non-unique column needs the tie-break anyway.
+_SORT_COLUMNS = {"name": Domain.name}
+_DEFAULT_SORT = ("name", "asc")
+
+
+def _domain_search(q: str | None) -> str | None:
+    """The text ``q`` matches names on: stripped; a URL reduced to its host.
+
+    ``source_hostname`` raises on a malformed URL and answers ``None`` on a
+    host-less one; either way the raw text stands, and simply matches nothing.
+    """
+    text = (q or "").strip()
+    if "://" in text:
+        try:
+            return source_hostname(text) or text
+        except ValueError:
+            return text
+    return text or None
+
+
+def _domain_status(status: str | None, is_active: str | None) -> str | None:
+    """A known ``status``, else the legacy ``is_active`` alias, else no filter."""
+    if status in _STATUS_WHERE:
+        return status
+    return _LEGACY_IS_ACTIVE.get(is_active or "")
+
+
+def _domain_sort(sort: str | None, direction: str | None) -> tuple[str, str]:
+    """Known values only: the dashboard ignores, never 422s (docs/SCREENS.md)."""
+    return (
+        sort if sort in _SORT_COLUMNS else _DEFAULT_SORT[0],
+        direction if direction in ("asc", "desc") else _DEFAULT_SORT[1],
+    )
+
+
+def _sort_params(sort_key: str, direction: str) -> dict[str, str]:
+    """The sort as URL params: none for the default, so a default URL stays bare."""
+    return {} if (sort_key, direction) == _DEFAULT_SORT else {"sort": sort_key, "dir": direction}
+
+
+async def _counts_by_domain(session: AsyncSession, names: list[str]) -> tuple[dict, dict]:
+    """Sources and Items per domain for one page, one grouped query each.
+
+    Items counts what the detail page's **Information Items (n)** heading
+    counts: items with an active binding to a source on the domain, archived
+    ones included. ``uq_info_item_sources_active`` holds an item to one active
+    binding today; DISTINCT keeps it counting once through two sources on the
+    domain should that relax, as the detail page's semi-join does.
+    """
+    if not names:
+        return {}, {}
+    sources = (
+        await session.execute(
+            select(InfoSource.domain_name, func.count())
+            .where(InfoSource.domain_name.in_(names))
+            .group_by(InfoSource.domain_name)
+        )
+    ).all()
+    items = (
+        await session.execute(
+            select(InfoSource.domain_name, func.count(InfoItemSource.info_item_id.distinct()))
+            .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
+            .where(InfoSource.domain_name.in_(names), InfoItemSource.deactivated_at.is_(None))
+            .group_by(InfoSource.domain_name)
+        )
+    ).all()
+    return dict(sources), dict(items)
+
+
 @router.get("/", response_class=HTMLResponse)
 async def list_domains(
     request: Request,
+    q: str | None = None,
+    status: str | None = None,
     is_active: str | None = None,
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     page: Pagination = Depends(pagination),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Paginated domain list with optional active filter."""
-    stmt = select(Domain).order_by(Domain.name)
-    if is_active == "true":
-        stmt = stmt.where(Domain.is_active.is_(True))
-    elif is_active == "false":
-        stmt = stmt.where(Domain.is_active.is_(False))
-    stmt = stmt.offset(page.offset).limit(page.limit + 1)
+    """Domains, filtered live by name or pasted URL (``q``) and ``status``, sorted by name.
 
-    rows = list((await session.execute(stmt)).scalars().all())
+    ``is_active=true|false`` is the pre-#645 filter, still honoured as
+    ``status=active|inactive`` when ``status`` is absent.
+    """
+    filters = {"q": _domain_search(q), "status": _domain_status(status, is_active)}
+    filters = {k: v for k, v in filters.items() if v}
+    sort_key, direction = _domain_sort(sort, direction)
+
+    where = list(_STATUS_WHERE.get(filters.get("status"), ()))
+    if "q" in filters:
+        where.append(Domain.name.icontains(filters["q"], autoescape=True))
+    column = _SORT_COLUMNS[sort_key]
+    rows = list(
+        (
+            await session.execute(
+                select(Domain)
+                .where(*where)
+                .order_by(column.desc() if direction == "desc" else column.asc(), Domain.id)
+                .offset(page.offset)
+                .limit(page.limit + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
     has_more = len(rows) > page.limit
     rows = rows[: page.limit]
+    total = await session.scalar(select(func.count()).select_from(Domain).where(*where))
+    source_counts, item_counts = await _counts_by_domain(session, [d.name for d in rows])
 
-    # Source counts per domain in one query
-    if rows:
-        domain_names = [d.name for d in rows]
-        counts = (
-            await session.execute(
-                select(InfoSource.domain_name, func.count().label("cnt"))
-                .where(InfoSource.domain_name.in_(domain_names))
-                .group_by(InfoSource.domain_name)
-            )
-        ).all()
-        source_counts = {r[0]: r[1] for r in counts}
-    else:
-        source_counts = {}
-
+    sort_params = _sort_params(sort_key, direction)
+    flipped = _sort_params(sort_key, "asc" if direction == "desc" else "desc")
     return _templates.TemplateResponse(
         request,
         "domains/list.html",
         {
             "user": user,
             "domains": rows,
+            "total": total,
             "source_counts": source_counts,
+            "item_counts": item_counts,
             "has_more": has_more,
             "limit": page.limit,
             "offset": page.offset,
-            "is_active": is_active,
+            "filters": filters,
+            "search": (q or "").strip(),
+            "sort_params": sort_params,
+            "descending": direction == "desc",
+            "query": urlencode({**filters, **sort_params}),
+            "sort_query": urlencode(sort_params),
+            "flip_query": urlencode({**filters, **flipped}),
         },
     )
 
