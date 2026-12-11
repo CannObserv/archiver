@@ -35,13 +35,16 @@
   <div class="filter-card" x-show="showForm" x-cloak>
     <form method="POST" action="/dashboard/settings/api-keys" class="inline-form">
       <label for="key-label" class="form-label">New key label</label>
-      <div style="display:flex;gap:var(--space-2);align-items:flex-end;">
+      {# Wraps, and the label takes a 12rem basis: on one nowrap row the scope and
+         button left it 26 px at 320 (archiver#636). #}
+      <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:flex-end;">
         <input id="key-label" type="text" name="label"
                class="form-input" placeholder="e.g. Watcher production"
-               required maxlength="200" style="flex:1;">
+               required maxlength="200" style="flex:1 1 12rem;min-width:0;">
         {# The scope is fixed at minting: there is no edit (archiver#381, API_KEYS.md). #}
         <label for="key-scope" class="sr-only">Scope</label>
-        <select id="key-scope" name="scope" class="form-select" aria-describedby="key-scope-hint">
+        <select id="key-scope" name="scope" class="form-select" style="width:auto;"
+                aria-describedby="key-scope-hint">
           <option value="read" selected>read</option>
           <option value="create">create</option>
           <option value="admin">admin</option>

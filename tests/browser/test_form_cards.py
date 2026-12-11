@@ -146,3 +146,26 @@ async def test_every_step_of_the_legacy_item_wizard_stacks_its_fields(
         assert await _past_the_card(page) == [], f"step {step} at {width}"
         if step < 3:
             await page.get_by_role("button", name="Next →").filter(visible=True).click()
+
+
+async def test_the_api_key_label_field_stays_usable_at_narrow(open_page: OpenPage) -> None:
+    """The label, scope and button shared one nowrap row: the label input got 26 px."""
+    page = await open_page("/dashboard/settings/api-keys", width=NARROW)
+    await page.get_by_role("button", name="Add key").first.click()
+    label = page.locator("#key-label")
+    await label.wait_for()
+    box = await label.bounding_box()
+    assert box is not None and box["width"] >= 160, box
+    assert await _past_the_card(page) == []
+
+
+async def test_the_api_key_row_stays_one_row_at_desktop(open_page: OpenPage) -> None:
+    """The wrap is a narrow-width fallback: desktop keeps label, scope and button in line."""
+    page = await open_page("/dashboard/settings/api-keys", width=DESKTOP)
+    await page.get_by_role("button", name="Add key").first.click()
+    await page.locator("#key-label").wait_for()
+    tops = [
+        (await page.locator(sel).bounding_box())["y"]
+        for sel in ("#key-label", "#key-scope", "main form .btn--primary")
+    ]
+    assert max(tops) - min(tops) < 8, tops
