@@ -555,6 +555,6 @@ def test_no_ghost_button_on_a_page_surface() -> None:
     offenders += [
         str(path.relative_to(_STATIC))
         for path in sorted(_STATIC.rglob("*.js"))
-        if "vendor" not in path.parts and "btn--ghost" in path.read_text()
+        if "vendor" not in path.relative_to(_STATIC).parts and "btn--ghost" in path.read_text()
     ]
     assert not offenders, "btn--ghost off the topbar:\n  " + "\n  ".join(offenders)
