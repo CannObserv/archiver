@@ -509,7 +509,27 @@ def test_the_chip_fix_leaves_btn_alone() -> None:
 
 _GHOST_TAG = _tag_pattern("btn--ghost")
 _TOPBAR = re.compile(r"<header class=\"topbar\".*?</header>", re.S)
+_JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 _STATIC = _TEMPLATES.parent / "static"
+
+
+def _ghost_lines(text: str) -> list[str]:
+    """Each line naming `btn--ghost` outside a Jinja comment.
+
+    A bare substring, not `_tag_pattern`: that regex stops at the first `>`, so
+    `<button x-show="n > 0" class="btn btn--ghost">` slipped past it (CR 1).
+    A substring also sees a class built in a Jinja expression.
+    """
+    text = _JINJA_COMMENT.sub("", text)
+    return [line.strip() for line in text.splitlines() if "btn--ghost" in line]
+
+
+def test_the_scan_sees_past_a_greater_than_and_not_into_a_comment() -> None:
+    """The cases the tag regex missed are caught; a comment is not an offender."""
+    assert _ghost_lines('<button x-show="n > 0" class="btn btn--ghost">')
+    assert _ghost_lines('<a {% if a > b %}hidden{% endif %} class="btn btn--ghost">')
+    assert _ghost_lines("<a class=\"btn {{ 'btn--ghost' if x }}\">")
+    assert not _ghost_lines("{# STYLE.md reserves `.btn--ghost` for the topbar #}")
 
 
 def test_the_topbar_keeps_its_ghost_buttons() -> None:
@@ -530,9 +550,8 @@ def test_no_ghost_button_on_a_page_surface() -> None:
         text = path.read_text()
         if path.name == "base.html":
             text = _TOPBAR.sub("", text)
-        offenders += [
-            f"{path.relative_to(_TEMPLATES)} :: {tag}" for tag in _GHOST_TAG.findall(text)
-        ]
+        rel = path.relative_to(_TEMPLATES)
+        offenders += [f"{rel} :: {line}" for line in _ghost_lines(text)]
     offenders += [
         str(path.relative_to(_STATIC))
         for path in sorted(_STATIC.rglob("*.js"))
