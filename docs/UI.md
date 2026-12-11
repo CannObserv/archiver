@@ -6,7 +6,8 @@ versions, error pages, and the document-level scripts.** The HTMX swap patterns 
 The other parts of this reference, under the same living-doc rule:
 
 - [HTMX.md](HTMX.md) - the HTMX patterns: the 422 and flash contracts, failure
-  surfacing, async partials, action swaps, polling, shared sections.
+  surfacing, async partials, action swaps, self-filtering lists, sortable
+  columns, polling, shared sections.
 - [SCREENS.md](SCREENS.md) - the conventions every entity detail
   screen follows: header anatomy, affordances, mutation and pagination rules.
 - [PAGES.md](PAGES.md) - the per-page route inventory: what each screen renders
@@ -206,9 +207,9 @@ that loop.
 
 Moved to [HTMX.md](HTMX.md): boosted navigation, inline validation errors
 (`hx-target-422`), flash messages, live validation, failures are surfaced, not
-swallowed, the async partial and action-swaps-card patterns, a section that
-polls and takes actions, blocks that share a section, and the JSON data island
-pattern.
+swallowed, the async partial and action-swaps-card patterns, a list that
+filters itself, a column that sorts, a section that polls and takes actions,
+blocks that share a section, and the JSON data island pattern.
 
 ## Static assets: versioned by build (#584)
 
