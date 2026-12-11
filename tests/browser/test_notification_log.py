@@ -110,6 +110,7 @@ async def test_typing_an_item_title_filters_in_place(open_page: OpenPage, seeded
     assert await _rows(page) == ["browser-tier row 0", "browser-tier row 1", "browser-tier row 2"]
     assert await page.locator(f"{RESULTS} a", has_text="Clear filters").count() == 0
 
+    await page.evaluate("document.getElementById('log-announce').__kept = true")
     box = page.get_by_label("Item title")
     await box.click()
     await box.press_sequentially("LOG ALPHA", delay=40)
@@ -120,6 +121,11 @@ async def test_typing_an_item_title_filters_in_place(open_page: OpenPage, seeded
     assert await box.evaluate("(e) => e === document.activeElement"), "the input lost focus"
     assert await box.input_value() == "LOG ALPHA"
     assert await page.locator(f"{RESULTS} a", has_text="Clear filters").count() == 1
+    # The count is announced from the region that was there before the swap.
+    assert await page.evaluate("document.getElementById('log-announce').__kept === true")
+    await page.wait_for_function(
+        "document.getElementById('log-announce').textContent.trim() === '2 rows'"
+    )
 
     await box.fill("")
     await page.wait_for_url(f"**{LOG}")

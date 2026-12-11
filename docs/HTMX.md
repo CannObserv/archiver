@@ -170,12 +170,12 @@ For non-blocking page sections that call a slow or potentially unavailable servi
 ```
 
 Rules:
-- `hx-trigger="load"` fires the request immediately after the page renders (no user interaction needed).
+- `hx-trigger="load"` fires once the page renders.
 - `hx-swap="outerHTML"` replaces the placeholder. The partial **must** carry the same `id`, so later re-renders can re-target it.
 - `aria-live="polite" aria-atomic="false"` is required on async content sections; an error target takes `aria-atomic="true"` (the 422 pattern above).
 - The placeholder content degrades gracefully if JS is disabled or the request fails.
 
-**Event-driven refresh variant.** To re-fetch on actions elsewhere on the page, add the event to the trigger: `hx-trigger="load, watcherUpdated from:body"` (`#watcher-section`). The server-side action endpoint (e.g. `POST /toggle-watch-active`) sends `HX-Trigger: {"watcherUpdated":{}}` in the response header. HTMX dispatches `watcherUpdated` on the triggering element; it bubbles to `body`, which causes the section to re-fetch. Use this to keep multiple independent sections in sync without coupling their endpoints.
+**Event-driven refresh variant.** To re-fetch on actions elsewhere on the page, add the event to the trigger: `hx-trigger="load, watcherUpdated from:body"` (`#watcher-section`). The server-side action endpoint (e.g. `POST /toggle-watch-active`) sends `HX-Trigger: {"watcherUpdated":{}}` in the response header. It bubbles from the triggering element to `body` and the section re-fetches: independent sections stay in sync without coupled endpoints.
 
 ## HTMX action-swaps-card pattern
 
@@ -198,7 +198,7 @@ Rules:
 
 ## A list that filters itself
 
-Each control applies itself; no Filter button (the notification log, archiver#632). The `<form>` keeps `method="GET"`, `action` and a `<noscript>` submit, and adds `hx-get` to its own URL, `hx-target`/`hx-select` on the results wrapper, `outerHTML`, `hx-push-url="true"`, `hx-sync="this:replace"` and `hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#<input-id>"`: `changed` reads the listened element, and a form has no value. `hx-on::config-request` drops blank fields from `event.detail.formData`: the pushed URL names only set filters. The full page answers: no partial route. The wrapper holds count, Clear, table and pagination; the form, outside it, keeps focus. Back reloads (`historyCacheSize` 0): the form's values come from the URL.
+Each control applies itself; no Filter button (the notification log, archiver#632). The `<form>` keeps `method="GET"`, `action` and a `<noscript>` submit, and adds `hx-get` to its own URL, `hx-target`/`hx-select` on the results wrapper, `outerHTML`, `hx-push-url="true"`, `hx-sync="this:replace"` and `hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#<input-id>"`: `changed` reads the listened element, and a form has no value. `hx-on::config-request` drops blank fields from `event.detail.formData`: the pushed URL names only set filters. The full page answers: no partial route. The wrapper holds count, Clear, table and pagination; the form, outside it, keeps focus. The count is announced from an `sr-only` live region outside it (`hx-select-oob="#…:innerHTML"`). Back reloads (`historyCacheSize` 0): the form's values come from the URL.
 
 ## A section that polls and takes actions
 

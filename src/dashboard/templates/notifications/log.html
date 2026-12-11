@@ -25,6 +25,7 @@
         hx-get="/dashboard/notifications/log"
         hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#log-item-name"
         hx-target="#log-results" hx-select="#log-results" hx-swap="outerHTML"
+        hx-select-oob="#log-announce:innerHTML"
         hx-push-url="true" hx-sync="this:replace"
         hx-on::config-request="for (const [k, v] of [...event.detail.formData]) if (v === '') event.detail.formData.delete(k)"
         aria-label="Filter the notification log">
@@ -57,6 +58,9 @@
     </div>
   </form>
 
+  {#- Announces the count after a live filter: kept across swaps, as a region a
+     swap inserts isn't reliably announced (HTMX.md); only its text changes. -#}
+  <p id="log-announce" class="sr-only" aria-live="polite">{{ total }} row{{ "" if total == 1 else "s" }}</p>
   <div id="log-results">
   <h2 class="section-heading">{{ total }} row{{ "" if total == 1 else "s" }}</h2>
   {% if filters %}<p><a href="/dashboard/notifications/log" class="btn btn--secondary">Clear filters</a></p>{% endif %}

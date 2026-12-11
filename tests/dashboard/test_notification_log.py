@@ -266,6 +266,18 @@ async def test_the_form_filters_live_and_still_submits_without_js(client, sessio
 
 
 @pytest.mark.asyncio
+async def test_the_count_is_announced_from_a_region_the_swap_keeps(client, session):
+    """CR 1: a region a swap inserts isn't reliably announced, so the count's
+    live region sits outside ``#log-results`` and only its text is swapped."""
+    await _seed(session)
+    r = await client.get(f"{LOG}?status=failed", headers=_HEADERS)
+    assert '<p id="log-announce" class="sr-only" aria-live="polite">1 row</p>' in r.text
+    assert "log-announce" not in _results(r.text)
+    opening = _form(r.text)[: _form(r.text).index(">") + 1]
+    assert 'hx-select-oob="#log-announce:innerHTML"' in opening
+
+
+@pytest.mark.asyncio
 async def test_clear_rides_inside_the_results_so_a_swap_shows_or_hides_it(client, session):
     """The Clear link is in ``#log-results`` (#632): each swap brings it in step."""
     await _seed(session)
