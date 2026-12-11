@@ -53,7 +53,7 @@
   </div>
   {% endif %}
 
-  <div class="filter-card">
+  <div class="filter-card filter-card--stacked">
     <form method="POST"
           action="{% if sub %}/dashboard/notifications/{{ sub.id }}/edit{% else %}/dashboard/notifications/new{% endif %}"
           style="display:flex;flex-direction:column;gap:var(--space-3);">
@@ -80,7 +80,7 @@
       {% else %}
       <fieldset style="border:0;padding:0;margin:0;">
         <legend class="form-label">Scope <span aria-hidden="true">*</span></legend>
-        <div style="display:flex;gap:var(--space-4);">
+        <div style="display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);">
           {% for s in scopes %}
           <label class="text-sm" style="display:flex;flex-direction:row;align-items:center;gap:var(--space-1);font-weight:normal;cursor:pointer;">
             <input type="radio" name="scope" value="{{ s }}" x-model="scope"{% if values.scope == s %} checked{% endif %}>
@@ -113,7 +113,7 @@
 
       <fieldset style="border:0;padding:0;margin:0;">
         <legend class="form-label">Events <span aria-hidden="true">*</span></legend>
-        <div style="display:flex;gap:var(--space-4);">
+        <div style="display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);">
           {% for value, label in events %}
           <label class="text-sm" style="display:flex;flex-direction:row;align-items:center;gap:var(--space-1);font-weight:normal;cursor:pointer;">
             <input type="checkbox" name="events" value="{{ value }}"{% if value in values.events %} checked{% endif %}>
@@ -199,7 +199,7 @@
         </details>
       </section>
 
-      <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
+      <div class="form-actions">
         <a href="/dashboard/notifications/" class="btn btn--secondary">Cancel</a>
         <button type="submit" class="btn btn--primary">{% if sub %}Save{% else %}Create subscription{% endif %}</button>
       </div>
