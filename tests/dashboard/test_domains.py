@@ -293,6 +293,17 @@ async def test_the_form_carries_a_non_default_sort_as_hidden_inputs(client, sess
 
 
 @pytest.mark.asyncio
+async def test_clear_filters_keeps_the_sort(client, session):
+    """Clear drops the filters, not the order (docs/PAGES.md)."""
+    await _domains(session, "a.clr-chk.example")
+    clear = r'<a href="([^"]*)" class="btn btn--secondary">Clear filters</a>'
+    r = await client.get(f"{LIST}?q=clr-chk&dir=desc", headers=_HEADERS)
+    assert re.search(clear, _results(r.text)).group(1) == f"{LIST}?sort=name&amp;dir=desc"
+    r = await client.get(f"{LIST}?q=clr-chk", headers=_HEADERS)
+    assert re.search(clear, _results(r.text)).group(1) == LIST
+
+
+@pytest.mark.asyncio
 async def test_pagination_carries_q_status_sort_and_dir(client, session):
     await _domains(session, "a.pg-chk.example", "b.pg-chk.example", "c.pg-chk.example")
     r = await client.get(
