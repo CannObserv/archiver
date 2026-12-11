@@ -969,6 +969,13 @@ a.badge:hover { text-decoration: underline; }
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
+/* The column is for a label that wraps its control (a filter bar). A label holding
+   only its caption is a block, so a required "*" stays on the caption's line
+   instead of stacking as its own flex item (archiver#641). The opt-out, not the
+   column, uses :has(): a browser without it drops only this rule. */
+.filter-card label:not(:has(input, select, textarea)) {
+  display: block;
+}
 
 /* ─── Forms ──────────────────────────────────────────────────────────────── */
 .form-group {
