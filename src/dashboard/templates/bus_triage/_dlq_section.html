@@ -9,7 +9,7 @@
 <section id="{{ section.dom_id }}" class="entity-section" aria-labelledby="{{ section.dom_id }}-title">
   <div class="entity-section__header">
     <h2 id="{{ section.dom_id }}-title" class="entity-section__title" tabindex="-1"><code>{{ section.dlq }}</code></h2>
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ section.url }}?offset={{ section.offset }}&amp;limit={{ section.limit }}"
             hx-target="#{{ section.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ section.dom_id }}:drop">Re-list</button>
   </div>
@@ -107,12 +107,12 @@
   {% if section.state == "ok" and (section.offset > 0 or section.has_more) %}
   <div class="pagination">
     {% if section.offset > 0 %}
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ section.url }}?offset={{ [section.offset - section.limit, 0] | max }}&amp;limit={{ section.limit }}"
             hx-target="#{{ section.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ section.dom_id }}:drop">← Previous</button>
     {% endif %}
     {% if section.has_more %}
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ section.url }}?offset={{ section.offset + section.limit }}&amp;limit={{ section.limit }}"
             hx-target="#{{ section.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ section.dom_id }}:drop">Next →</button>
     {% endif %}

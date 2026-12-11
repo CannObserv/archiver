@@ -17,7 +17,7 @@
              aria-label="Name filter">
       <button type="submit" class="btn">Search</button>
       {% if name_contains %}
-      <a href="/dashboard/info-items/" class="btn btn--ghost">Clear</a>
+      <a href="/dashboard/info-items/" class="btn btn--secondary">Clear</a>
       {% endif %}
     </div>
   </form>
@@ -62,11 +62,11 @@
   <nav class="pagination" aria-label="Pagination">
     {% if offset > 0 %}
     <a href="?name_contains={{ name_contains | urlencode }}&limit={{ limit }}&offset={{ [offset - limit, 0]|max }}"
-       class="btn btn--ghost btn--sm">← Previous</a>
+       class="btn btn--secondary btn--sm">← Previous</a>
     {% endif %}
     {% if has_more %}
     <a href="?name_contains={{ name_contains | urlencode }}&limit={{ limit }}&offset={{ offset + limit }}"
-       class="btn btn--ghost btn--sm">Next →</a>
+       class="btn btn--secondary btn--sm">Next →</a>
     {% endif %}
   </nav>
   {% endif %}

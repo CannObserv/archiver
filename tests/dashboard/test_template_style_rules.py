@@ -498,3 +498,44 @@ def test_a_selector_chip_label_wraps_and_its_count_stays_whole() -> None:
 def test_the_chip_fix_leaves_btn_alone() -> None:
     """#484: no change to `.btn` for the dashboard's other buttons."""
     assert "white-space: nowrap" in _rule(".btn", _CSS.read_text())
+
+
+# ---------------------------------------------------------------------------
+# `.btn--ghost` is the topbar's alone (archiver#635)
+#
+# STYLE.md said so in prose for months while 40 page-surface uses accumulated:
+# on a page a ghost button has no border or fill, so it reads as plain text.
+# ---------------------------------------------------------------------------
+
+_GHOST_TAG = _tag_pattern("btn--ghost")
+_TOPBAR = re.compile(r"<header class=\"topbar\".*?</header>", re.S)
+_STATIC = _TEMPLATES.parent / "static"
+
+
+def test_the_topbar_keeps_its_ghost_buttons() -> None:
+    """Non-vacuity: the drawer toggle, theme toggle and Sign out are found."""
+    topbar = _TOPBAR.search((_TEMPLATES / "base.html").read_text())
+    assert topbar, 'no <header class="topbar"> in base.html — the guard below is blind'
+    assert len(_GHOST_TAG.findall(topbar.group(0))) == 3
+
+
+def test_no_ghost_button_on_a_page_surface() -> None:
+    """Page actions use `.btn--secondary`; only the brand-coloured topbar is ghost.
+
+    See docs/STYLE.md § Buttons. Scripts are checked too, so a button built in
+    JS cannot bring the class back by another route.
+    """
+    offenders = []
+    for path in _template_files():
+        text = path.read_text()
+        if path.name == "base.html":
+            text = _TOPBAR.sub("", text)
+        offenders += [
+            f"{path.relative_to(_TEMPLATES)} :: {tag}" for tag in _GHOST_TAG.findall(text)
+        ]
+    offenders += [
+        str(path.relative_to(_STATIC))
+        for path in sorted(_STATIC.rglob("*.js"))
+        if "vendor" not in path.parts and "btn--ghost" in path.read_text()
+    ]
+    assert not offenders, "btn--ghost off the topbar:\n  " + "\n  ".join(offenders)

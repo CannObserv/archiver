@@ -8,7 +8,7 @@
 <section id="{{ outbox.dom_id }}" class="entity-section" aria-labelledby="{{ outbox.dom_id }}-title">
   <div class="entity-section__header">
     <h2 id="{{ outbox.dom_id }}-title" class="entity-section__title" tabindex="-1">Outbox dead-letters</h2>
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ outbox.url }}?offset={{ outbox.offset }}&amp;limit={{ outbox.limit }}"
             hx-target="#{{ outbox.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ outbox.dom_id }}:drop">Re-list</button>
   </div>
@@ -82,12 +82,12 @@
   {% if outbox.offset > 0 or outbox.has_more %}
   <div class="pagination">
     {% if outbox.offset > 0 %}
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ outbox.url }}?offset={{ [outbox.offset - outbox.limit, 0] | max }}&amp;limit={{ outbox.limit }}"
             hx-target="#{{ outbox.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ outbox.dom_id }}:drop">← Previous</button>
     {% endif %}
     {% if outbox.has_more %}
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="{{ outbox.url }}?offset={{ outbox.offset + outbox.limit }}&amp;limit={{ outbox.limit }}"
             hx-target="#{{ outbox.dom_id }}" hx-swap="outerHTML" hx-sync="#{{ outbox.dom_id }}:drop">Next →</button>
     {% endif %}

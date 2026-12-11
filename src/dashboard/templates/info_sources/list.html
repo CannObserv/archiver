@@ -18,9 +18,9 @@
                value="{{ url_contains or '' }}"
                class="form-input" placeholder="https://…">
       </div>
-      <button type="submit" class="btn btn--ghost btn--sm">Filter</button>
+      <button type="submit" class="btn btn--secondary btn--sm">Filter</button>
       {% if url_contains %}
-      <a href="/dashboard/info-sources/" class="btn btn--ghost btn--sm">Clear</a>
+      <a href="/dashboard/info-sources/" class="btn btn--secondary btn--sm">Clear</a>
       {% endif %}
     </form>
   </div>
@@ -59,11 +59,11 @@
   <div class="pagination">
     {% if offset > 0 %}
     <a href="/dashboard/info-sources/?offset={{ [offset - limit, 0] | max }}&limit={{ limit }}{% if url_contains %}&url_contains={{ url_contains | urlencode }}{% endif %}"
-       class="btn btn--ghost btn--sm">← Previous</a>
+       class="btn btn--secondary btn--sm">← Previous</a>
     {% endif %}
     {% if has_more %}
     <a href="/dashboard/info-sources/?offset={{ offset + limit }}&limit={{ limit }}{% if url_contains %}&url_contains={{ url_contains | urlencode }}{% endif %}"
-       class="btn btn--ghost btn--sm">Next →</a>
+       class="btn btn--secondary btn--sm">Next →</a>
     {% endif %}
   </div>
 

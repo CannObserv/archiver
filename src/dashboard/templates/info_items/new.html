@@ -64,7 +64,7 @@
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
-        <a href="/dashboard/info-items/" class="btn btn--ghost">Cancel</a>
+        <a href="/dashboard/info-items/" class="btn btn--secondary">Cancel</a>
         <button type="button" class="btn btn--primary" @click="nextStep()"
                 :disabled="!name.trim()">Next →</button>
       </div>
@@ -97,7 +97,7 @@
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
-        <button type="button" class="btn btn--ghost" @click="step = 1">← Back</button>
+        <button type="button" class="btn btn--secondary" @click="step = 1">← Back</button>
         <button type="button" class="btn btn--primary" @click="nextStep()">Next →</button>
       </div>
     </div>
@@ -118,7 +118,7 @@
       </dl>
 
       <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
-        <button type="button" class="btn btn--ghost" @click="step = 2">← Back</button>
+        <button type="button" class="btn btn--secondary" @click="step = 2">← Back</button>
         <button type="submit" class="btn btn--primary">Create Information Item</button>
       </div>
     </div>

@@ -454,9 +454,8 @@ p:last-child { margin-bottom: 0; }
 .btn--ghost:hover:not(:disabled) {
   background: var(--color-surface-alt);
 }
-/* Ghost buttons sitting on the brand-colored topbar use on-brand (white) text.
-   Without this scope, .btn--ghost defaults to --color-text, which is readable on
-   light page surfaces (where the rest of the dashboard's ghost buttons live). */
+/* Ghost buttons sit only on the brand-colored topbar, in on-brand (white) text.
+   Page surfaces use .btn--secondary: a test guards it (STYLE.md, archiver#635). */
 .topbar .btn--ghost {
   color: var(--color-text-on-brand);
 }
