@@ -165,6 +165,7 @@ async def test_every_step_of_the_legacy_item_wizard_stacks_its_fields(
         await page.get_by_role("heading", name=f"{step}. ").wait_for()
         assert await page.evaluate(_ROW_CHILDREN) == [], f"step {step} at {width}"
         assert await _past_the_card(page) == [], f"step {step} at {width}"
+        assert await page.evaluate(_STRANDED_ASTERISKS) == [], f"step {step} at {width}"
         if step < 3:
             await page.get_by_role("button", name="Next →").filter(visible=True).click()
 
@@ -249,3 +250,51 @@ async def test_the_card_check_skips_what_scrolls_inside_the_card(open_page: Open
     past = await _past_the_card(page)
     assert not [p for p in past if "#scrolled" in p], past
     assert [p for p in past if p.startswith("div#past")], past
+
+
+#: A required field's ``*`` that does not share a line with its label's text (#641).
+#: ``.filter-card label`` was a flex column for filter bars, where the label wraps
+#: its control; a label holding only its caption stacked the text and the ``*``.
+_STRANDED_ASTERISKS = """() => {
+    const out = [];
+    for (const label of document.querySelectorAll('main .filter-card label')) {
+        if (!label.checkVisibility()) continue;
+        const star = [...label.querySelectorAll('span[aria-hidden="true"]')]
+            .find(s => s.textContent.trim() === '*');
+        const text = [...label.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+        if (!star || !text) continue;
+        const r = document.createRange();
+        r.selectNodeContents(text);
+        const rects = [...r.getClientRects()];
+        const s = star.getBoundingClientRect();
+        if (!rects.some(t => Math.abs(t.top - s.top) < 2)) {
+            out.push(`${label.htmlFor || label.textContent.trim()}`);
+        }
+    }
+    return out;
+}"""
+
+
+@pytest.mark.parametrize("width", [NARROW, DESKTOP])
+@pytest.mark.parametrize("path", PAGES)
+async def test_a_required_asterisk_sits_on_its_label_line(
+    open_page: OpenPage, path: str, width: int
+) -> None:
+    page = await open_page(path, width=width)
+    assert await page.locator("main .filter-card label span[aria-hidden='true']").count(), path
+    assert await page.evaluate(_STRANDED_ASTERISKS) == [], f"{path} at {width}"
+
+
+@pytest.mark.parametrize("width", [NARROW, DESKTOP])
+async def test_a_filter_bar_label_keeps_its_caption_above_its_control(
+    open_page: OpenPage, width: int
+) -> None:
+    """#641 narrows the column to labels that wrap a control; those keep it."""
+    page = await open_page("/dashboard/notifications/log", width=width)
+    label = page.locator("main .filter-card label", has=page.locator("#log-item-name"))
+    caption_bottom = await label.evaluate(
+        """l => { const r = document.createRange(); r.selectNodeContents(l.firstChild);
+                  return r.getBoundingClientRect().bottom; }"""
+    )
+    control = await page.locator("#log-item-name").bounding_box()
+    assert control is not None and control["y"] >= caption_bottom, (control, caption_bottom)

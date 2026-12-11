@@ -963,11 +963,16 @@ a.badge:hover { text-decoration: underline; }
   text-align: center;
 }
 .filter-card label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+/* Caption above control, for a label that wraps its control (a filter bar). A
+   label holding only its caption keeps inline flow, so a required "*" stays on
+   the caption's line instead of stacking as its own flex item (archiver#641). */
+.filter-card label:has(input, select, textarea) {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
 }
 
 /* ─── Forms ──────────────────────────────────────────────────────────────── */
