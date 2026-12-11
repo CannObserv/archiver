@@ -47,7 +47,7 @@ This is the form-level counterpart to the pagination clamp (see **Pagination
 params are clamped, not validated**) - query-param errors are removed by
 clamping, form-field errors are rendered.
 
-The shape (the extension is vendored at v2.0.4):
+The `hx-target-422` shape (extension vendored at v2.0.4):
 
 ```html
 <form hx-post="/dashboard/path/to/action"
