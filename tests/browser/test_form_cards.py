@@ -1,0 +1,95 @@
+"""#636: what sits in a ``.filter-card`` fits the card at every width.
+
+``.filter-card`` is a wrapping flex *row*, built for filter bars. A whole
+multi-field form inside one is a single flex item, and a flex item will not
+shrink below its min-content width - here the nowrap "Create Replication
+Specification" row. At 320 px the rep-spec form ran 92 px past its card (22 px
+at 390), the source form 53 px and the notification form 41 px: every input,
+textarea and button was clipped at the card's right edge. The page itself never
+scrolled sideways, so #629's page-overflow check could not see it.
+"""
+
+import pytest
+from playwright.async_api import Page
+
+from tests.browser.conftest import DESKTOP, NARROW, PHONE, OpenPage
+
+#: Every form in a ``.filter-card`` a GET reaches. ``info_items/new.html`` uses
+#: the same classes but renders only as the legacy POST's 422 (GET redirects to
+#: the register wizard), so it is not listed.
+PAGES = [
+    "/dashboard/rep-specs/new",
+    "/dashboard/info-sources/new",
+    "/dashboard/notifications/new",
+]
+
+#: Every ``.filter-card`` page, filter bars included: the notification log's
+#: fixed-width Item title field ran 34 px past its card at 320 px.
+CARD_PAGES = [
+    *PAGES,
+    "/dashboard/notifications/log",
+    "/dashboard/info-items/",
+    "/dashboard/info-sources/",
+    "/dashboard/rep-specs/",
+    "/dashboard/source-revisions/",
+]
+
+#: Sub-pixel layout: a box can end a fraction past an edge it visually meets.
+EPSILON = 0.5
+
+_PAST_THE_CARD = """() => {
+    const out = [];
+    for (const card of document.querySelectorAll('main .filter-card')) {
+        const cs = getComputedStyle(card), r = card.getBoundingClientRect();
+        if (!r.width) continue;
+        const edge = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+        for (const el of card.querySelectorAll('*')) {
+            const b = el.getBoundingClientRect();
+            if (b.width && el.checkVisibility() && b.right > edge + EPSILON) {
+                out.push(`${el.tagName.toLowerCase()}#${el.id}.${[...el.classList].join('.')}`
+                    + ` +${Math.round(b.right - edge)}px`);
+            }
+        }
+    }
+    return out;
+}""".replace("EPSILON", str(EPSILON))
+
+
+async def _past_the_card(page: Page) -> list[str]:
+    assert await page.locator("main .filter-card").count(), f"{page.url}: no .filter-card"
+    return await page.evaluate(_PAST_THE_CARD)
+
+
+@pytest.mark.parametrize("width", [NARROW, PHONE, DESKTOP])
+@pytest.mark.parametrize("path", CARD_PAGES)
+async def test_nothing_runs_past_its_card(open_page: OpenPage, path: str, width: int) -> None:
+    page = await open_page(path, width=width)
+    assert await _past_the_card(page) == [], f"{path} at {width}"
+    overflow = await page.evaluate(
+        "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert overflow == 0, f"{path} at {width}"
+
+
+@pytest.mark.parametrize("path", PAGES)
+async def test_desktop_keeps_cancel_and_submit_on_one_row_flush_right(
+    open_page: OpenPage, path: str
+) -> None:
+    """The wrap is a narrow-width fallback, not a new desktop layout."""
+    page = await open_page(path, width=DESKTOP)
+    row = page.locator("main .form-actions").first
+    boxes = [await b.bounding_box() for b in await row.locator(".btn").all()]
+    assert len(boxes) == 2, path
+    assert abs(boxes[0]["y"] - boxes[1]["y"]) < EPSILON, path
+    row_box = await row.bounding_box()
+    last = boxes[-1]
+    assert abs((last["x"] + last["width"]) - (row_box["x"] + row_box["width"])) < 1, path
+
+
+async def test_a_long_submit_label_wraps_inside_its_button_at_narrow(
+    open_page: OpenPage,
+) -> None:
+    """ "Create Replication Specification" is wider than a 320 px card on one line."""
+    page = await open_page("/dashboard/rep-specs/new", width=NARROW)
+    submit = page.locator("main .form-actions .btn--primary")
+    assert await submit.evaluate("b => getComputedStyle(b).whiteSpace") == "normal"

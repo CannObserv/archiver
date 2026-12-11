@@ -63,7 +63,7 @@
         {% if errors.rep_fields %}<p class="alert alert--error">{{ errors.rep_fields }}</p>{% endif %}
       </div>
 
-      <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
+      <div class="form-actions">
         <a href="/dashboard/info-items/" class="btn btn--secondary">Cancel</a>
         <button type="button" class="btn btn--primary" @click="nextStep()"
                 :disabled="!name.trim()">Next →</button>
@@ -96,7 +96,7 @@
         {% if errors.initial_source_specs %}<p class="alert alert--error">{{ errors.initial_source_specs }}</p>{% endif %}
       </div>
 
-      <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
+      <div class="form-actions">
         <button type="button" class="btn btn--secondary" @click="step = 1">← Back</button>
         <button type="button" class="btn btn--primary" @click="nextStep()">Next →</button>
       </div>
@@ -117,7 +117,7 @@
         <dd><code x-text="$root.repFieldsRaw || '{}'"></code></dd>
       </dl>
 
-      <div style="display:flex;justify-content:flex-end;gap:var(--space-2);">
+      <div class="form-actions">
         <button type="button" class="btn btn--secondary" @click="step = 2">← Back</button>
         <button type="submit" class="btn btn--primary">Create Information Item</button>
       </div>

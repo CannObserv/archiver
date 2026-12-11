@@ -30,9 +30,11 @@
         hx-on::config-request="for (const [k, v] of [...event.detail.formData]) if (v === '') event.detail.formData.delete(k)"
         aria-label="Filter the notification log">
     <div style="display:flex;gap:var(--space-2);align-items:flex-end;flex-wrap:wrap;width:100%;">
-      <label class="text-sm">Item title
+      {# The label carries the width and may shrink: an 18rem input in a label
+         sized from it ran past the card at 320 px (archiver#636). #}
+      <label class="text-sm" style="flex:0 1 18rem;min-width:0;">Item title
         <input id="log-item-name" type="search" name="item_name" value="{{ filters.item_name or '' }}"
-               class="form-input" placeholder="Part of the name" style="width:18rem;max-width:100%;">
+               class="form-input" placeholder="Part of the name">
       </label>
       <label class="text-sm">Event
         <select name="event" class="form-select" style="width:auto;">

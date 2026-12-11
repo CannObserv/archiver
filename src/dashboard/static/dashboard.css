@@ -935,9 +935,32 @@ a.badge:hover { text-decoration: underline; }
   gap: var(--space-3);
   align-items: flex-end;
 }
+/* Single-line: in a wrapping flex container, stretch fills the flex *line*, which
+   is as wide as the widest child's min-content (a long <code> token, a nowrap
+   button), so a form ran past its card at 320 px (archiver#636). A column with
+   no fixed height never wraps anyway. */
 .filter-card--stacked {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
+}
+/* A hint's unbreakable run (a JSON example in <code>) breaks only when it cannot
+   fit the card on its own line (archiver#636). */
+.filter-card--stacked p {
+  overflow-wrap: anywhere;
+}
+/* A form's Cancel + submit row (archiver#636). Flush right; at a narrow width it
+   wraps, and a label longer than the card wraps inside its button instead of
+   running past the card (.btn is nowrap everywhere else). */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.form-actions .btn {
+  white-space: normal;
+  text-align: center;
 }
 .filter-card label {
   display: flex;
