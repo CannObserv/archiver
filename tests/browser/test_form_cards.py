@@ -9,9 +9,14 @@ textarea and button was clipped at the card's right edge. The page itself never
 scrolled sideways, so #629's page-overflow check could not see it.
 """
 
+from collections.abc import AsyncIterator
+
 import pytest
 from playwright.async_api import Page
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from src.core.models import InfoItem, InfoItemSource, InfoSource
 from tests.browser.conftest import DESKTOP, NARROW, PHONE, OpenPage
 
 #: Every form in a ``.filter-card`` a GET reaches. ``info_items/new.html`` uses
@@ -169,3 +174,45 @@ async def test_the_api_key_row_stays_one_row_at_desktop(open_page: OpenPage) -> 
         for sel in ("#key-label", "#key-scope", "main form .btn--primary")
     ]
     assert max(tops) - min(tops) < 8, tops
+
+
+CASE_A_HOST = "case-a.example.test"
+CASE_A_URL = f"https://{CASE_A_HOST}/page"
+
+
+@pytest.fixture
+async def bound_url(test_engine) -> AsyncIterator[None]:
+    """An item bound to a source at ``CASE_A_URL``: the register url-check's case A."""
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    async with factory() as s:
+        source = InfoSource(url=CASE_A_URL, source_specs=[], domain_name=CASE_A_HOST)
+        item = InfoItem(name="Bound item")
+        s.add_all([source, item])
+        await s.flush()
+        s.add(InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id))
+        await s.commit()
+    try:
+        yield
+    finally:
+        async with factory() as s:
+            await s.execute(
+                delete(InfoItemSource).where(InfoItemSource.info_item_id == item.info_item_id)
+            )
+            await s.execute(delete(InfoItem).where(InfoItem.info_item_id == item.info_item_id))
+            await s.execute(
+                delete(InfoSource).where(InfoSource.info_source_id == source.info_source_id)
+            )
+            await s.commit()
+
+
+@pytest.mark.parametrize("width", [NARROW, PHONE, DESKTOP])
+async def test_the_registered_url_card_fits_at_every_width(
+    open_page: OpenPage, bound_url: None, width: int
+) -> None:
+    """Case A's badge and buttons shared one nowrap row: the badge alone is wider than 320."""
+    page = await open_page("/dashboard/register", width=width)
+    await page.locator("#reg-url").fill(CASE_A_URL)
+    await page.locator("#reg-url").press("Tab")  # change → the url-check card
+    await page.get_by_text("URL already registered.").wait_for()
+    assert await _past_the_card(page) == [], f"at {width}"
+    assert await page.evaluate(_ROW_CHILDREN) == [], f"at {width}: the list sat beside its lead-in"
