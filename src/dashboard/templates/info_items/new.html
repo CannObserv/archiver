@@ -20,7 +20,7 @@
   <form method="POST" action="/dashboard/info-items/new" @submit="prepareSubmit()">
 
     {# Step 1: Basics #}
-    <div x-show="step === 1" class="filter-card">
+    <div x-show="step === 1" class="filter-card filter-card--stacked">
       <h2 style="margin-top:0;">1. Basics</h2>
 
       <div style="margin-bottom:var(--space-3);">
@@ -71,7 +71,7 @@
     </div>
 
     {# Step 2: Optional Source #}
-    <div x-show="step === 2" class="filter-card">
+    <div x-show="step === 2" class="filter-card filter-card--stacked">
       <h2 style="margin-top:0;">2. Initial Information Source (optional)</h2>
       <p class="text-muted">
         Provide a URL and extraction specs to create and bind a primary Information Source.
@@ -103,7 +103,7 @@
     </div>
 
     {# Step 3: Review & Submit #}
-    <div x-show="step === 3" class="filter-card">
+    <div x-show="step === 3" class="filter-card filter-card--stacked">
       <h2 style="margin-top:0;">3. Review &amp; Create</h2>
 
       <dl class="detail-grid">

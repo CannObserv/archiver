@@ -16,7 +16,7 @@ from tests.browser.conftest import DESKTOP, NARROW, PHONE, OpenPage
 
 #: Every form in a ``.filter-card`` a GET reaches. ``info_items/new.html`` uses
 #: the same classes but renders only as the legacy POST's 422 (GET redirects to
-#: the register wizard), so it is not listed.
+#: the register wizard), so the legacy-wizard test below reaches it by POST.
 PAGES = [
     "/dashboard/rep-specs/new",
     "/dashboard/info-sources/new",
@@ -93,3 +93,56 @@ async def test_a_long_submit_label_wraps_inside_its_button_at_narrow(
     page = await open_page("/dashboard/rep-specs/new", width=NARROW)
     submit = page.locator("main .form-actions .btn--primary")
     assert await submit.evaluate("b => getComputedStyle(b).whiteSpace") == "normal"
+
+
+_ROW_CHILDREN = """() => {
+    const out = [];
+    for (const card of document.querySelectorAll('main .filter-card')) {
+        const cs = getComputedStyle(card), r = card.getBoundingClientRect();
+        if (!r.width) continue;
+        const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
+        const right = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+        for (const el of card.children) {
+            const b = el.getBoundingClientRect();
+            if (!b.width || !el.checkVisibility()) continue;
+            if (Math.abs(b.left - left) > EPSILON || Math.abs(b.right - right) > EPSILON) {
+                const off = `${Math.round(b.left - left)}..${Math.round(b.right - right)}px`;
+                out.push(`${el.tagName.toLowerCase()} ${off}`);
+            }
+        }
+    }
+    return out;
+}""".replace("EPSILON", str(EPSILON))
+
+
+@pytest.mark.parametrize("width", [NARROW, DESKTOP])
+async def test_every_step_of_the_legacy_item_wizard_stacks_its_fields(
+    open_page: OpenPage, width: int
+) -> None:
+    """Each step card's heading and fields are full-width rows, not a wrapping flex row.
+
+    ``info_items/new.html`` renders only as the legacy POST's 422: a blank name gets
+    it (a space: an empty field is FastAPI's own 422, not the wizard). Without
+    ``--stacked`` the step-1 heading sat beside Name, Description and Owner.
+    """
+    page = await open_page("/dashboard/info-items/", width=width)
+    async with page.expect_navigation():
+        await page.evaluate(
+            """() => {
+                const f = Object.assign(document.createElement('form'),
+                    {method: 'POST', action: '/dashboard/info-items/new'});
+                for (const [name, value] of [['name', ' '], ['rep_fields', '{}']]) {
+                    f.append(Object.assign(document.createElement('input'),
+                        {type: 'hidden', name, value}));
+                }
+                document.body.append(f);
+                f.submit();
+            }"""
+        )
+    await page.locator("#item-name").fill("Item")
+    for step in (1, 2, 3):
+        await page.get_by_role("heading", name=f"{step}. ").wait_for()
+        assert await page.evaluate(_ROW_CHILDREN) == [], f"step {step} at {width}"
+        assert await _past_the_card(page) == [], f"step {step} at {width}"
+        if step < 3:
+            await page.get_by_role("button", name="Next →").filter(visible=True).click()
