@@ -558,3 +558,16 @@ def test_no_ghost_button_on_a_page_surface() -> None:
         if "vendor" not in path.relative_to(_STATIC).parts and "btn--ghost" in path.read_text()
     ]
     assert not offenders, "btn--ghost off the topbar:\n  " + "\n  ".join(offenders)
+
+
+def test_a_filter_bar_label_keeps_its_column_without_has() -> None:
+    """The column sits on the plain rule; ``:has()`` only opts caption-only labels out.
+
+    A browser without ``:has()`` drops a whole rule that uses it. With the column
+    behind ``:has()`` every filter bar lost caption-above-control; inverted, such a
+    browser loses only #641's fix and shows the old stacked ``*`` (CR 2).
+    """
+    css = _CSS.read_text()
+    assert "flex-direction: column" in _rule(".filter-card label", css)
+    assert "display: block" in _rule(".filter-card label:not(:has(input, select, textarea))", css)
+    assert not _rule(".filter-card label:has(input, select, textarea)", css)
