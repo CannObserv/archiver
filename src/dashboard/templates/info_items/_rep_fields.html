@@ -38,7 +38,7 @@
   {% if selected %}
   <p class="text-sm" style="margin-bottom:var(--space-2);">
     Including the fields <a href="/dashboard/rep-specs/{{ selected.rep_spec_id }}">{{ selected.name }}</a> needs (selected in Add a spec, not assigned).
-    <button type="button" class="btn btn--ghost btn--sm"
+    <button type="button" class="btn btn--secondary btn--sm"
             hx-get="/dashboard/info-items/{{ item_id }}/rep-fields"
             hx-target="#ii-rep-fields"
             hx-swap="outerHTML"
@@ -82,7 +82,7 @@
                      aria-label="{{ row.key }}"
                      value="{{ row.input_value }}">
               {% if row.suggestion %}
-              <button type="button" class="btn btn--ghost btn--sm"
+              <button type="button" class="btn btn--secondary btn--sm"
                       data-target="rf-input-{{ row.dom_id }}"
                       data-suggestion="{{ row.suggestion }}"
                       @click="useSuggestion($el.dataset.target, $el.dataset.suggestion)">Use “{{ row.suggestion }}”</button>
@@ -96,7 +96,7 @@
                 <input type="text" name="field_value" class="form-input"
                        id="rf-input-{{ override.dom_id }}"
                        value="{{ override.input_value }}">
-                <button type="button" class="btn btn--ghost btn--sm" @click="removeField($el)">Remove override</button>
+                <button type="button" class="btn btn--secondary btn--sm" @click="removeField($el)">Remove override</button>
               </div>
               {% endfor %}
             </td>
@@ -118,7 +118,7 @@
         <input type="text" name="field_key" value="{{ field.key }}" class="form-input" aria-label="Field name">
         <input type="hidden" name="field_type" value="{{ field.input_type }}">
         <input type="text" name="field_value" value="{{ field.input_value }}" class="form-input" aria-label="Value of {{ field.key }}">
-        <button type="button" class="btn btn--ghost btn--sm" @click="removeField($el)">Remove</button>
+        <button type="button" class="btn btn--secondary btn--sm" @click="removeField($el)">Remove</button>
       </div>
       {% endfor %}
     </div>
@@ -127,7 +127,7 @@
         <input type="text" name="field_key" value="" class="form-input" aria-label="Field name" placeholder="namespace.key">
         <input type="hidden" name="field_type" value="string">
         <input type="text" name="field_value" value="" class="form-input" aria-label="Field value">
-        <button type="button" class="btn btn--ghost btn--sm" @click="removeField($el)">Remove</button>
+        <button type="button" class="btn btn--secondary btn--sm" @click="removeField($el)">Remove</button>
       </div>
     </template>
     <div style="display:flex;gap:var(--space-2);margin-top:var(--space-2);">

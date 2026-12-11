@@ -17,9 +17,9 @@
                value="{{ info_source_id or '' }}"
                class="form-input" placeholder="01ABCDE…">
       </div>
-      <button type="submit" class="btn btn--ghost btn--sm">Filter</button>
+      <button type="submit" class="btn btn--secondary btn--sm">Filter</button>
       {% if info_source_id %}
-      <a href="/dashboard/source-revisions/" class="btn btn--ghost btn--sm">Clear</a>
+      <a href="/dashboard/source-revisions/" class="btn btn--secondary btn--sm">Clear</a>
       {% endif %}
     </form>
     {% if filter_source %}
@@ -84,11 +84,11 @@
   <div class="pagination">
     {% if offset > 0 %}
     <a href="/dashboard/source-revisions/?offset={{ [offset - limit, 0] | max }}&limit={{ limit }}{% if info_source_id %}&info_source_id={{ info_source_id | urlencode }}{% endif %}"
-       class="btn btn--ghost btn--sm">← Previous</a>
+       class="btn btn--secondary btn--sm">← Previous</a>
     {% endif %}
     {% if has_more %}
     <a href="/dashboard/source-revisions/?offset={{ offset + limit }}&limit={{ limit }}{% if info_source_id %}&info_source_id={{ info_source_id | urlencode }}{% endif %}"
-       class="btn btn--ghost btn--sm">Next →</a>
+       class="btn btn--secondary btn--sm">Next →</a>
     {% endif %}
   </div>
 
