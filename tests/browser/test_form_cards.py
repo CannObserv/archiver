@@ -97,7 +97,16 @@ async def test_a_long_submit_label_wraps_inside_its_button_at_narrow(
     """ "Create Replication Specification" is wider than a 320 px card on one line."""
     page = await open_page("/dashboard/rep-specs/new", width=NARROW)
     submit = page.locator("main .form-actions .btn--primary")
-    assert await submit.evaluate("b => getComputedStyle(b).whiteSpace") == "normal"
+    # Lines rendered, not the style: a later rule (a min-width, a nowrap) can undo
+    # it. The label's line boxes, since .btn's min-height hides one line from two.
+    lines = await submit.evaluate(
+        """b => {
+            const r = document.createRange();
+            r.selectNodeContents(b);
+            return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+        }"""
+    )
+    assert lines >= 2, lines
 
 
 _ROW_CHILDREN = """() => {
