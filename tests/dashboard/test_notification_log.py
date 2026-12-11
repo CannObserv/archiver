@@ -139,9 +139,37 @@ async def test_an_unknown_filter_is_ignored_not_refused(client, session, query):
 
 @pytest.mark.asyncio
 async def test_an_item_name_matching_two_items_keeps_both(client, session):
-    await _seed(session)
-    r = await client.get(f"{LOG}?item_name=%20Item", headers=_HEADERS)
+    """Both "Logged item" and "Other item" match; a third, unmatched item's row
+    must go, or the filter could be ignored and this would still pass (CR 2)."""
+    _, _, sub, rows = await _seed(session)
+    stranger = InfoItem(name="Unmatched thing")
+    session.add(stranger)
+    await session.flush()
+    event_id = str(ULID())
+    session.add(
+        NotificationDispatch(
+            event_id=event_id,
+            event_type="watch_error",
+            subscription_id=sub.id,
+            info_item_id=stranger.info_item_id,
+            remote_channel_id=CHANNEL,
+            occurred_at=AT,
+            fact={"event_type": "watch_error"},
+            title="the stranger's row",
+            body="body",
+            mode="send",
+            status="sent",
+            idempotency_key=event_id,
+            created_at=AT,
+        )
+    )
+    await session.flush()
+
+    r = await client.get(f"{LOG}?item_name=ITEM", headers=_HEADERS)
+
     assert _titles(r.text) == [f"title {i} &lt;b&gt;" for i in (0, 1, 2, 3)]
+    assert "the stranger" not in r.text
+    assert "5 rows" in (await client.get(LOG, headers=_HEADERS)).text
 
 
 @pytest.mark.asyncio
