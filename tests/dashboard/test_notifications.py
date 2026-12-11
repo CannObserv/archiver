@@ -117,6 +117,30 @@ async def test_list_groups_by_scope_and_links_refs(client, session):
 
 
 @pytest.mark.asyncio
+async def test_the_log_button_reads_as_a_button_and_the_intro_has_no_cutover(client):
+    """#632: ghost is the topbar's; on a page surface it reads as plain text."""
+    r = await client.get("/dashboard/notifications/", headers=_HEADERS)
+    assert (
+        '<a href="/dashboard/notifications/log" class="btn btn--secondary">Notification log</a>'
+        in r.text
+    )
+    intro = _main(r.text)
+    intro = intro[intro.index("<h1") : intro.index("</p>")]
+    assert "scopes add up" in intro
+    assert "cutover" not in intro and "Watcher still sends" not in intro
+
+
+@pytest.mark.asyncio
+async def test_the_list_pagination_reads_as_buttons(client, session):
+    for i in range(3):
+        await _sub(session, f"Paged {i}")
+    r = await client.get("/dashboard/notifications/?limit=1&offset=1", headers=_HEADERS)
+    assert re.search(r'offset=0" class="btn btn--secondary">← Previous', r.text)
+    assert re.search(r'offset=2" class="btn btn--secondary">Next →', r.text)
+    assert "btn--ghost" not in _main(r.text)
+
+
+@pytest.mark.asyncio
 async def test_the_sidebar_links_the_page(client):
     r = await client.get("/dashboard/notifications/", headers=_HEADERS)
     assert re.search(r'href="/dashboard/notifications/"[^>]*sidebar__link--active', r.text)

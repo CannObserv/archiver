@@ -519,11 +519,13 @@ a.badge:hover { text-decoration: underline; }
 .badge--neutral { background: var(--color-surface-alt); color: var(--color-text-muted); }
 .badge--muted   { background: var(--color-surface-alt); color: var(--color-text-muted); }
 .badge--sm { padding: 0 var(--space-1); font-size: var(--font-size-2xs); }
-/* On a surface-alt panel a muted pill is the panel's own colour: lift it to the
-   page surface and ring it, so Paused and the pending badges read as pills
-   (archiver#603). */
+/* On a surface-alt panel, or a hovered table row, a muted pill is its
+   background's own colour: lift it to the page surface and ring it, so Paused,
+   the pending badges and a row's Mode chip read as pills (archiver#603, #632). */
 .watch-panel .badge--muted,
-.watch-panel .badge--neutral {
+.watch-panel .badge--neutral,
+.data-table tbody tr:hover .badge--muted,
+.data-table tbody tr:hover .badge--neutral {
   background: var(--color-surface);
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
