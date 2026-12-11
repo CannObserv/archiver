@@ -119,7 +119,9 @@ def _sort_params(sort_key: str, direction: str) -> dict[str, str]:
     return {} if (sort_key, direction) == _DEFAULT_SORT else {"sort": sort_key, "dir": direction}
 
 
-async def _counts_by_domain(session: AsyncSession, names: list[str]) -> tuple[dict, dict]:
+async def _counts_by_domain(
+    session: AsyncSession, names: list[str]
+) -> tuple[dict[str, int], dict[str, int]]:
     """Sources and Items per domain for one page, one grouped query each.
 
     Items counts what the detail page's **Information Items (n)** heading
