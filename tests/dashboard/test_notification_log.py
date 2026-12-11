@@ -171,6 +171,14 @@ async def test_the_pagination_links_carry_item_name_encoded(client, session):
     r = await client.get(f"{LOG}?limit=1&item_name=logged%20item", headers=_HEADERS)
     assert "offset=1&amp;item_name=logged+item" in r.text
     assert 'value="logged item"' in _form(r.text)
+    assert re.search(r'item_name=logged\+item" class="btn btn--secondary">Next', r.text)
+    r = await client.get(f"{LOG}?limit=1&offset=1", headers=_HEADERS)
+    assert re.search(r'offset=0" class="btn btn--secondary">← Previous', r.text)
+    assert "btn--ghost" not in _main(r.text)
+
+
+def _main(text: str) -> str:
+    return text.split('id="main-content"', 1)[1]
 
 
 def _form(text: str) -> str:
@@ -248,6 +256,8 @@ async def test_the_form_filters_live_and_still_submits_without_js(client, sessio
     assert "submit" in trigger
     assert "change[" in trigger
     assert "input changed delay:300ms from:#log-item-name" in trigger
+    # Blank fields leave the request, so the pushed URL names only the filters set.
+    assert re.search(r'hx-on::config-request="[^"]*formData[^"]*\.delete\(', opening)
     noscript = r'<noscript>\s*<button type="submit"[^>]*>Filter</button>\s*</noscript>'
     assert re.search(noscript, form)
     assert 'id="log-item-name" type="search" name="item_name"' in form and "Item title" in form
@@ -259,7 +269,7 @@ async def test_the_form_filters_live_and_still_submits_without_js(client, sessio
 async def test_clear_rides_inside_the_results_so_a_swap_shows_or_hides_it(client, session):
     """The Clear link is in ``#log-results`` (#632): each swap brings it in step."""
     await _seed(session)
-    clear = f'<a href="{LOG}" class="btn btn--ghost">Clear filters</a>'
+    clear = f'<a href="{LOG}" class="btn btn--secondary">Clear filters</a>'
     assert clear not in (await client.get(LOG, headers=_HEADERS)).text
     for query in ("mode=send", "item_name=x", "item_name=nobody"):
         r = await client.get(f"{LOG}?{query}", headers=_HEADERS)

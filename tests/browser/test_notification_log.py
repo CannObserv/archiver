@@ -5,8 +5,9 @@ What the HTML tests can't see:
 - **The filters apply themselves.** Typing in Item title, or changing a select,
   swaps ``#log-results`` in place: no page load (``window.__beforeNavigation``
   survives), the focused input keeps focus and value, and the URL carries the
-  filter. Back restores the earlier filter, its table *and* its form values:
-  ``historyCacheSize`` is 0, so htmx re-requests the page (``main.js``).
+  filters that are set, no blank ones. Back restores the earlier filter, its
+  table *and* its form values: ``historyCacheSize`` is 0, so htmx re-requests
+  the page (``main.js``).
 - **Clear follows the swaps**: it rides inside ``#log-results``.
 - **A hovered row keeps its muted chips' edge.** ``tr:hover`` and
   ``.badge--neutral`` once shared ``--color-surface-alt``; only computed styles
@@ -112,7 +113,7 @@ async def test_typing_an_item_title_filters_in_place(open_page: OpenPage, seeded
     box = page.get_by_label("Item title")
     await box.click()
     await box.press_sequentially("LOG ALPHA", delay=40)
-    await page.wait_for_url("**item_name=LOG%20ALPHA**")
+    await page.wait_for_url(f"**{LOG}?item_name=LOG%20ALPHA")
     await _wait_rows(page, ["browser-tier row 0", "browser-tier row 1"])
 
     assert await page.evaluate("window.__beforeNavigation === true"), "the page reloaded"
@@ -121,6 +122,7 @@ async def test_typing_an_item_title_filters_in_place(open_page: OpenPage, seeded
     assert await page.locator(f"{RESULTS} a", has_text="Clear filters").count() == 1
 
     await box.fill("")
+    await page.wait_for_url(f"**{LOG}")
     await _wait_rows(page, ["browser-tier row 0", "browser-tier row 1", "browser-tier row 2"])
     assert await page.locator(f"{RESULTS} a", has_text="Clear filters").count() == 0
     assert await page.evaluate("window.__beforeNavigation === true")
@@ -133,12 +135,12 @@ async def test_a_select_filters_and_back_restores_the_previous_filter(
     status = page.locator("select[name='status']")
 
     await status.select_option("failed")
-    await page.wait_for_url("**status=failed**")
+    await page.wait_for_url(f"**{LOG}?status=failed")
     await _wait_rows(page, ["browser-tier row 1"])
     assert await page.evaluate("window.__beforeNavigation === true"), "the page reloaded"
 
     await status.select_option("sent")
-    await page.wait_for_url("**status=sent**")
+    await page.wait_for_url(f"**{LOG}?status=sent")
     await _wait_rows(page, ["browser-tier row 0", "browser-tier row 2"])
 
     await page.go_back()
