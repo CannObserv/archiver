@@ -48,9 +48,16 @@ _PAST_THE_CARD = """() => {
         const cs = getComputedStyle(card), r = card.getBoundingClientRect();
         if (!r.width) continue;
         const edge = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+        // Content a box inside the card clips or scrolls (a .code-block) is not past it.
+        const clipped = el => {
+            for (let a = el.parentElement; a && a !== card; a = a.parentElement) {
+                if (getComputedStyle(a).overflowX !== 'visible') return true;
+            }
+            return false;
+        };
         for (const el of card.querySelectorAll('*')) {
             const b = el.getBoundingClientRect();
-            if (b.width && el.checkVisibility() && b.right > edge + EPSILON) {
+            if (b.width && el.checkVisibility() && b.right > edge + EPSILON && !clipped(el)) {
                 out.push(`${el.tagName.toLowerCase()}#${el.id}.${[...el.classList].join('.')}`
                     + ` +${Math.round(b.right - edge)}px`);
             }
@@ -225,3 +232,20 @@ async def test_the_registered_url_card_fits_at_every_width(
     await page.get_by_text("URL already registered.").wait_for()
     assert await _past_the_card(page) == [], f"at {width}"
     assert await page.evaluate(_ROW_CHILDREN) == [], f"at {width}: the list sat beside its lead-in"
+
+
+async def test_the_card_check_skips_what_scrolls_inside_the_card(open_page: OpenPage) -> None:
+    """A ``.code-block`` scrolls sideways by design: its wide content is not past the card."""
+    page = await open_page("/dashboard/rep-specs/new", width=NARROW)
+    await page.evaluate(
+        """() => {
+            const card = document.querySelector('main .filter-card');
+            card.insertAdjacentHTML('beforeend',
+                '<pre class="code-block" style="overflow-x:auto"><span id="scrolled"'
+                + ' style="display:inline-block;width:900px">wide</span></pre>'
+                + '<div id="past" style="width:900px">wide</div>');
+        }"""
+    )
+    past = await _past_the_card(page)
+    assert not [p for p in past if "#scrolled" in p], past
+    assert [p for p in past if p.startswith("div#past")], past
