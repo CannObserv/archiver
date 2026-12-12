@@ -3,31 +3,58 @@
 {% block title %}Domains{% endblock %}
 
 {% block content %}
+{#- The filters apply themselves (#645, on #632's pattern: HTMX.md § A list that
+   filters itself): the form hx-gets this page and selects #domain-results, which
+   holds Clear, the table or its empty state, and the pagination. The form stays
+   outside it, so the input being typed in keeps focus. Blank fields leave the
+   request, so the pushed URL names only the filters set.
+   The Domain column sorts (HTMX.md § A column that sorts): its header link is a
+   plain boosted link, and the form carries a non-default sort as hidden inputs. -#}
 <div class="entity-section">
   <div class="entity-section__header">
     <h1 class="entity-section__title">Domains</h1>
   </div>
 
-  {# Filter bar #}
-  <form method="get" class="filter-card" style="margin-bottom:var(--space-3);">
-    <label class="text-sm" for="is-active-filter">Status:</label>
-    <select id="is-active-filter" name="is_active" class="form-select" style="width:auto;"
-            onchange="this.form.submit()">
-      <option value="">All</option>
-      <option value="true" {% if is_active == "true" %}selected{% endif %}>Active</option>
-      <option value="false" {% if is_active == "false" %}selected{% endif %}>Inactive</option>
-    </select>
+  <form class="filter-card" method="GET" action="/dashboard/domains/"
+        hx-get="/dashboard/domains/"
+        hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#domain-q"
+        hx-target="#domain-results" hx-select="#domain-results" hx-swap="outerHTML"
+        hx-select-oob="#domain-announce:innerHTML"
+        hx-push-url="true" hx-sync="this:replace"
+        hx-on::config-request="for (const [k, v] of [...event.detail.formData]) if (v === '') event.detail.formData.delete(k)"
+        aria-label="Filter the domains">
+    <div style="display:flex;gap:var(--space-2);align-items:flex-end;flex-wrap:wrap;width:100%;">
+      <label class="text-sm" style="flex:0 1 18rem;min-width:0;">Domain
+        <input id="domain-q" type="search" name="q" value="{{ search }}"
+               class="form-input" placeholder="Part of the name, or a URL">
+      </label>
+      <label class="text-sm">Status
+        <select name="status" class="form-select" style="width:auto;">
+          <option value="">All</option>
+          {% for value in ("active", "inactive", "archived") %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ value | capitalize }}</option>{% endfor %}
+        </select>
+      </label>
+      {% for name, value in sort_params.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <noscript><button type="submit" class="btn">Filter</button></noscript>
+    </div>
   </form>
 
+  {#- Announces the count after a live filter: kept across swaps, as a region a
+     swap inserts isn't reliably announced (HTMX.md); only its text changes. -#}
+  <p id="domain-announce" class="sr-only" aria-live="polite">{{ total }} domain{{ "" if total == 1 else "s" }}</p>
+  <div id="domain-results">
+  {% if filters %}<p><a href="/dashboard/domains/{{ ('?' ~ sort_query) if sort_query else '' }}" class="btn btn--secondary">Clear filters</a></p>{% endif %}
   {% if domains %}
   <div class="table-scroll" tabindex="0" role="region" aria-label="Domains">
     <table class="data-table" aria-label="Domains">
       <thead>
         <tr>
-          <th class="data-table__th">Domain</th>
+          <th class="data-table__th" aria-sort="{{ 'descending' if descending else 'ascending' }}">
+            <a href="/dashboard/domains/{{ ('?' ~ flip_query) if flip_query else '' }}">Domain <span aria-hidden="true">{{ "▼" if descending else "▲" }}</span></a>
+          </th>
           <th class="data-table__th">Sources</th>
+          <th class="data-table__th">Items</th>
           <th class="data-table__th">Status</th>
-          <th class="data-table__th">Created</th>
         </tr>
       </thead>
       <tbody>
@@ -39,6 +66,9 @@
           <td class="data-table__cell data-table__cell--muted">
             {{ source_counts.get(domain.name, 0) }}
           </td>
+          <td class="data-table__cell data-table__cell--muted">
+            {{ item_counts.get(domain.name, 0) }}
+          </td>
           <td class="data-table__cell">
             {% if domain.archived_at %}
             <span class="badge badge--warning">archived</span>
@@ -48,29 +78,30 @@
             <span class="badge badge--success">active</span>
             {% endif %}
           </td>
-          <td class="data-table__cell data-table__cell--muted text-sm">
-            {{ domain.created_at.strftime('%Y-%m-%d') }}
-          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-
-  {# Pagination #}
-  {% if has_more or offset > 0 %}
-  <nav class="pagination" aria-label="Pagination">
-    {% if offset > 0 %}
-    <a href="?offset={{ [offset - limit, 0] | max }}&limit={{ limit }}{% if is_active %}&is_active={{ is_active }}{% endif %}" class="btn btn--secondary">← Previous</a>
-    {% endif %}
-    {% if has_more %}
-    <a href="?offset={{ offset + limit }}&limit={{ limit }}{% if is_active %}&is_active={{ is_active }}{% endif %}" class="btn btn--secondary">Next →</a>
-    {% endif %}
-  </nav>
-  {% endif %}
-
+  {% elif filters %}
+  <p class="text-muted">No domains match{% if offset %} on this page{% endif %}.</p>
+  {% elif offset %}
+  <p class="text-muted">No domains on this page.</p>
   {% else %}
   <p class="text-muted">No domains registered yet. Create an Information Source to auto-register a domain.</p>
   {% endif %}
+
+  {% if has_more or offset > 0 %}
+  {% set extra = ("&" ~ query) if query else "" %}
+  <nav class="pagination" aria-label="Pagination">
+    {% if offset > 0 %}
+    <a href="{{ '?limit=' ~ limit ~ '&offset=' ~ ([offset - limit, 0] | max) ~ extra }}" class="btn btn--secondary">← Previous</a>
+    {% endif %}
+    {% if has_more %}
+    <a href="{{ '?limit=' ~ limit ~ '&offset=' ~ (offset + limit) ~ extra }}" class="btn btn--secondary">Next →</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  </div><!-- /#domain-results -->
 </div>
 {% endblock %}

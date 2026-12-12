@@ -198,7 +198,16 @@ Rules:
 
 ## A list that filters itself
 
-Each control applies itself; no Filter button (the notification log, archiver#632). The `<form>` keeps `method="GET"`, `action` and a `<noscript>` submit, and adds `hx-get` to its own URL, `hx-target`/`hx-select` on the results wrapper, `outerHTML`, `hx-push-url="true"`, `hx-sync="this:replace"` and `hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#<input-id>"`: `changed` reads the listened element, and a form has no value. `hx-on::config-request` drops blank fields from `event.detail.formData`: the pushed URL names only set filters. The full page answers: no partial route. The wrapper holds count, Clear, table and pagination; the form, outside it, keeps focus. The count is announced from an `sr-only` live region outside it (`hx-select-oob="#…:innerHTML"`). Back reloads (`historyCacheSize` 0): the form's values come from the URL.
+Each control applies itself; no Filter button (the notification log, archiver#632; the Domains list, #645). The `<form>` keeps `method="GET"`, `action` and a `<noscript>` submit, and adds `hx-get` to its own URL, `hx-target`/`hx-select` on the results wrapper, `outerHTML`, `hx-push-url="true"`, `hx-sync="this:replace"` and `hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#<input-id>"`: `changed` reads the listened element, and a form has no value. `hx-on::config-request` drops blank fields from `event.detail.formData`: the pushed URL names only set filters. The full page answers: no partial route. The wrapper holds Clear, table and pagination (and a visible count, if the page shows one); the form, outside it, keeps focus. The count is always announced, from an `sr-only` live region outside it (`hx-select-oob="#…:innerHTML"`). Back reloads (`historyCacheSize` 0): the form's values come from the URL.
+
+## A column that sorts
+
+The Domains list's Domain column (archiver#645), the first; the next sortable table follows it.
+
+- **Params** `sort=<column>&dir=asc|desc`, checked against a dict of sortable columns; an unknown value is the default, never a 422 (SCREENS.md: the dashboard clamps). The query ends in the primary key: the #149 `order_by` guard can't read a column from a variable, and a non-unique column needs the tie-break.
+- **The default leaves the URL:** both params are emitted together, and only off the default (`_sort_params`, `routes/domains.py`).
+- **The `<th>` carries `aria-sort`,** which is what assistive tech reads; an `aria-hidden` ▲/▼ follows the label. The label is a plain boosted `<a>` to the same page with the filters and the flipped direction, so the full swap re-renders the form from the URL and filters and sort can't drift apart.
+- **The form carries a non-default sort as hidden inputs,** so a live filter keeps it. Pagination carries filters and sort; Clear keeps the sort.
 
 ## A section that polls and takes actions
 
