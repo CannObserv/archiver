@@ -13,6 +13,7 @@ from ulid import ULID
 
 from src.api.main import app
 from src.core.models import (
+    AppUser,
     ChangesOutboxRow,
     InfoItem,
     InfoItemRepSpec,
@@ -1928,6 +1929,31 @@ async def test_a_terminal_failure_renders_the_producer_reason(client, session):
     assert "badge--danger" in r.text
 
 
+def _trigger_notes(html: str) -> list[str]:
+    """The latest-run badge's manual/automatic notes, in page order (#653)."""
+    return re.findall(r'data-replication-trigger="[^"]*"[^>]*>([^<]*)<', html)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trigger", "notes"),
+    [("revision", ["automatic"]), ("manual", ["manual"]), (None, [])],
+    ids=["automatic", "manual", "unknown"],
+)
+async def test_the_latest_run_badge_says_what_started_it(client, session, trigger, notes):
+    """NULL is a row from before #653: it says nothing rather than guess."""
+    item, assignment, revision = await _assigned(
+        session, name=f"Trigger {trigger}", url=f"https://example.com/trigger-{trigger}"
+    )
+    session.add(_command_for(assignment, revision, state="requested", trigger=trigger))
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert _trigger_notes(r.text) == notes
+
+
 @pytest.mark.asyncio
 async def test_an_assignment_with_no_occasion_says_so(client, session):
     item, _, _ = await _assigned(session, name="Never Item", url="https://example.com/never")
@@ -1995,6 +2021,67 @@ async def test_replicate_now_issues_an_occasion_and_returns_the_row(client, sess
     # An irreversible action confirms itself; silence used to be the success
     # signal and a toast the failure one, which is backwards (CR #42).
     assert read_flash(r)["showFlash"]["level"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_replicate_now_records_the_operator_who_clicked(client, session):
+    """archiver#653: the occasion says it was manual, and who asked."""
+    item, assignment, _ = await _assigned(
+        session, name="Clicker Item", url="https://example.com/clicker"
+    )
+
+    r = await client.post(
+        f"/dashboard/info-items/{item.info_item_id}/rep-spec-assignments/{assignment.id}/replicate",
+        headers=_HEADERS,
+    )
+
+    assert r.status_code == 200
+    user = (
+        await session.execute(
+            select(AppUser).where(AppUser.external_id == _HEADERS["X-ExeDev-UserID"])
+        )
+    ).scalar_one()
+    [command] = (
+        (
+            await session.execute(
+                select(ReplicationCommand).where(
+                    ReplicationCommand.info_item_rep_spec_id == assignment.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert (command.trigger, command.requested_by) == ("manual", user.id)
+    assert _trigger_notes(r.text) == ["manual"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_click_still_records_the_operator(client, session):
+    """A manual click that is skipped is still a manual occasion (#653)."""
+    item, assignment, _ = await _assigned(
+        session,
+        name="Refused Click",
+        url="https://example.com/refused-click",
+        content_cache_uri=None,
+    )
+
+    await client.post(
+        f"/dashboard/info-items/{item.info_item_id}/rep-spec-assignments/{assignment.id}/replicate",
+        headers=_HEADERS,
+    )
+
+    user = (
+        await session.execute(
+            select(AppUser).where(AppUser.external_id == _HEADERS["X-ExeDev-UserID"])
+        )
+    ).scalar_one()
+    [command] = (await session.execute(select(ReplicationCommand))).scalars().all()
+    assert (command.state, command.trigger, command.requested_by) == (
+        "skipped",
+        "manual",
+        user.id,
+    )
 
 
 @pytest.mark.asyncio

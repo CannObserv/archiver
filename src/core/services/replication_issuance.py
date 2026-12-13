@@ -66,6 +66,12 @@ CONTENT_REPLICATE_TOPIC = CONTENT_REPLICATE
 STATE_REQUESTED = "requested"
 STATE_SKIPPED = "skipped"
 
+# What started an occasion (archiver#653), stamped on every row it writes, skips
+# included. ``ck_replication_commands_trigger`` holds the same two values; NULL
+# is a row from before #653, never written by issuance.
+TRIGGER_REVISION = "revision"
+TRIGGER_MANUAL = "manual"
+
 # Local skip reasons — what Archiver decided *before* publishing. Distinct from
 # ``ReplicationFailedEvent.reason``, which is Replicator's vocabulary for what it
 # observed after receiving a command.
@@ -169,6 +175,15 @@ def manual_issuance_refusal(error: ManualIssuanceError) -> tuple[str, str]:
 
 
 @dataclass(frozen=True, slots=True)
+class _Origin:
+    """What started an occasion (archiver#653): one value for all of its rows."""
+
+    trigger: str
+    requested_by: ULID | None = None
+    """The clicking operator; only ever set on a ``TRIGGER_MANUAL`` origin."""
+
+
+@dataclass(frozen=True, slots=True)
 class _Target:
     """One active assignment, with everything a command needs."""
 
@@ -200,11 +215,17 @@ async def issue_for_revision(
             extra={"source_revision_id": str(revision.source_revision_id)},
         )
         return []
-    return _issue_targets(session, revision, targets, requested={t.assignment.id for t in targets})
+    return _issue_targets(
+        session,
+        revision,
+        targets,
+        requested={t.assignment.id for t in targets},
+        origin=_Origin(TRIGGER_REVISION),
+    )
 
 
 async def issue_for_assignment(
-    session: AsyncSession, assignment: InfoItemRepSpec
+    session: AsyncSession, assignment: InfoItemRepSpec, *, requested_by: ULID | None
 ) -> ReplicationCommand | None:
     """Issue one occasion for *assignment* against its item's latest revision.
 
@@ -220,6 +241,10 @@ async def issue_for_assignment(
     Returns ``None`` when the occasion was refused; the skip row is persisted, so
     the refusal is something the dashboard can render rather than a log line.
     Does not commit.
+
+    Every row the occasion writes, a skip included, records ``trigger='manual'``
+    and *requested_by* - the clicking operator's ``app_users.id``, keyword-only
+    and required so a new caller has to say whether it has one (archiver#653).
 
     Raises:
         AssignmentNotActiveError: the assignment has been deactivated.
@@ -240,7 +265,13 @@ async def issue_for_assignment(
     targets = await _active_targets(session, revision)
     if not any(target.assignment.id == assignment.id for target in targets):
         raise AssignmentUnreachableError(assignment.id)
-    issued = _issue_targets(session, revision, targets, requested={assignment.id})
+    issued = _issue_targets(
+        session,
+        revision,
+        targets,
+        requested={assignment.id},
+        origin=_Origin(TRIGGER_MANUAL, requested_by),
+    )
     logger.info(
         "Manual replication requested",
         extra={
@@ -324,6 +355,7 @@ def _issue_targets(
     targets: list[_Target],
     *,
     requested: set,
+    origin: _Origin,
 ) -> list[ReplicationCommand]:
     """Run the issuance pipeline over *targets*, publishing only for *requested*.
 
@@ -333,6 +365,8 @@ def _issue_targets(
     manual re-issue, which must still see a sibling's destination to know its own
     is ambiguous. Nothing outside ``requested`` is written, skips included: a
     sibling that cannot render is not this occasion's business.
+
+    ``origin`` is stamped on every row written, published or skipped.
     """
     # Every caller guarantees a non-empty intersection: ``issue_for_revision``
     # passes every target's id, and ``issue_for_assignment`` raises
@@ -342,7 +376,7 @@ def _issue_targets(
 
     blob_skip = blob_skip_reason(revision)
     if blob_skip is not None:
-        _record_skips(session, revision, wanted, blob_skip)
+        _record_skips(session, revision, wanted, blob_skip, origin=origin)
         logger.warning(
             "Revision cannot be replicated: %s",
             blob_skip,
@@ -372,7 +406,9 @@ def _issue_targets(
             # sibling's broken template would emit one on every click (CR #30).
             wanted_target = target.assignment.id in requested
             if wanted_target:
-                _record_skips(session, revision, [target], SKIP_UNRENDERABLE, detail=str(e))
+                _record_skips(
+                    session, revision, [target], SKIP_UNRENDERABLE, origin=origin, detail=str(e)
+                )
             logger.log(
                 logging.WARNING if wanted_target else logging.DEBUG,
                 "Assignment cannot render a destination; skipping replication",
@@ -403,6 +439,7 @@ def _issue_targets(
                 if str(t.assignment.id) in colliding_keys and t.assignment.id in requested
             ],
             SKIP_DESTINATION_COLLISION,
+            origin=origin,
             detail="; ".join(
                 f"{destination!r} rendered by {', '.join(keys)}"
                 for destination, keys in sorted(collisions.items())
@@ -420,7 +457,9 @@ def _issue_targets(
     for target in renderable:
         if target.assignment.id not in requested or str(target.assignment.id) in colliding_keys:
             continue
-        command = _issue_one(session, revision, target, rendered[str(target.assignment.id)])
+        command = _issue_one(
+            session, revision, target, rendered[str(target.assignment.id)], origin=origin
+        )
         if command is not None:
             issued.append(command)
     return issued
@@ -431,6 +470,8 @@ def _issue_one(
     revision: SourceRevision,
     target: _Target,
     destination: str,
+    *,
+    origin: _Origin,
 ) -> ReplicationCommand | None:
     """Persist the mapping, then enqueue the emit. Returns None on a skip."""
     command_id = str(ULID())
@@ -463,6 +504,7 @@ def _issue_one(
             revision,
             [target],
             SKIP_UNSUPPORTED_COMMAND,
+            origin=origin,
             detail=str(e),
             destination=destination,
         )
@@ -488,6 +530,8 @@ def _issue_one(
         blob_uri=emit.blob_uri,
         object_options=object_options,
         state=STATE_REQUESTED,
+        trigger=origin.trigger,
+        requested_by=origin.requested_by,
     )
     session.add(command)
     session.add(
@@ -546,6 +590,7 @@ def _record_skips(
     targets: Sequence[_Target],
     reason: str,
     *,
+    origin: _Origin,
     detail: str | None = None,
     destination: str | None = None,
 ) -> None:
@@ -570,6 +615,8 @@ def _record_skips(
                 blob_uri=_source_blob_uri(revision),
                 object_options=target.document.get("object_options") or None,
                 state=STATE_SKIPPED,
+                trigger=origin.trigger,
+                requested_by=origin.requested_by,
                 reason=reason,
                 detail=detail,
                 closed_at=now,

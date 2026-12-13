@@ -1,4 +1,4 @@
-"""ReplicationCommand column contracts (archiver#169)."""
+"""ReplicationCommand column contracts (archiver#169, #653)."""
 
 from datetime import UTC, datetime
 
@@ -14,7 +14,11 @@ from src.core.models import (
     RepSpec,
     SourceRevision,
 )
-from src.core.services.replication_issuance import STATE_REQUESTED
+from src.core.services.replication_issuance import (
+    STATE_REQUESTED,
+    TRIGGER_MANUAL,
+    TRIGGER_REVISION,
+)
 
 
 async def _assignment_and_revision(session) -> tuple[InfoItemRepSpec, SourceRevision]:
@@ -38,7 +42,7 @@ async def _assignment_and_revision(session) -> tuple[InfoItemRepSpec, SourceRevi
     return assignment, revision
 
 
-def _command(assignment, revision, state: str) -> ReplicationCommand:
+def _command(assignment, revision, state: str, **kw) -> ReplicationCommand:
     return ReplicationCommand(
         command_id=str(ULID()),
         info_item_rep_spec_id=assignment.id,
@@ -48,6 +52,7 @@ def _command(assignment, revision, state: str) -> ReplicationCommand:
         credentials_alias="alias",
         media_type="text/html",
         state=state,
+        **kw,
     )
 
 
@@ -80,3 +85,30 @@ async def test_issuance_state_constant_is_one_the_database_allows(session):
     assignment, revision = await _assignment_and_revision(session)
     session.add(_command(assignment, revision, STATE_REQUESTED))
     await session.flush()
+
+
+# --- trigger (archiver#653) ---
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_trigger_is_rejected_by_the_database(session):
+    """The vocabulary is closed: a third value would read as neither manual nor
+    automatic on the badge, which is the mislabelling #653 forbids."""
+    assignment, revision = await _assignment_and_revision(session)
+    session.add(_command(assignment, revision, STATE_REQUESTED, trigger="automatic"))
+
+    with pytest.raises(IntegrityError):
+        await session.flush()
+
+
+@pytest.mark.asyncio
+async def test_the_declared_triggers_and_null_are_accepted(session):
+    """NULL stays legal: it is how a row written before #653 reads as unknown."""
+    assignment, revision = await _assignment_and_revision(session)
+    for trigger in (TRIGGER_REVISION, TRIGGER_MANUAL, None):
+        session.add(_command(assignment, revision, STATE_REQUESTED, trigger=trigger))
+    await session.flush()
+
+
+def test_the_trigger_constants_are_the_vocabulary():
+    assert (TRIGGER_REVISION, TRIGGER_MANUAL) == ("revision", "manual")
