@@ -1,10 +1,10 @@
 """Dashboard — Information Items (list, detail, create, sub-resource mutations)."""
 
 import json
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html import escape as html_escape
 from typing import NamedTuple
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -116,6 +116,7 @@ from src.core.tools.swap_primary_source import (
 )
 from src.core.url_canonicalization import canonicalize_url
 from src.core.watch_spec_schema.validator import validate_watch_spec
+from src.dashboard import item_list
 from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
@@ -151,18 +152,11 @@ from src.dashboard.watch_panel import (
 router = APIRouter(prefix="/dashboard/info-items")
 
 _templates = dashboard_templates()
+_LIST_PATH = "/dashboard/info-items/"
 # The name input's maxlength (archiver#474): the column's, read in one place.
 _templates.env.globals["max_item_name_length"] = MAX_NAME_LENGTH
 
 logger = get_logger(__name__)
-
-
-@dataclass
-class _ItemRow:
-    item: InfoItem
-    primary_url: str | None
-    primary_info_source_id: ULID | None
-    observed_at: datetime | None
 
 
 async def _resolve_item(item_id: str, session: AsyncSession) -> InfoItem:
@@ -185,96 +179,81 @@ async def _resolve_item(item_id: str, session: AsyncSession) -> InfoItem:
 @router.get("/", response_class=HTMLResponse)
 async def list_info_items(
     request: Request,
+    q: str | None = None,
     name_contains: str | None = None,
+    status: str | None = None,
+    sort: str | None = None,
+    direction: str | None = Query(default=None, alias="dir"),
     page: Pagination = Depends(pagination),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Paginated list with optional name search."""
-    stmt = select(InfoItem).order_by(InfoItem.created_at, InfoItem.info_item_id)
-    if name_contains:
-        stmt = stmt.where(InfoItem.name.ilike(f"%{name_contains}%"))
-    stmt = stmt.offset(page.offset).limit(page.limit + 1)
+    """Items, filtered live by title or source URL (``q``) and Status, sorted by any column.
 
-    rows = list((await session.execute(stmt)).scalars().all())
-    has_more = len(rows) > page.limit
-    rows = rows[: page.limit]
+    One query (``item_list.list_select``): search, filter, sort and page are SQL,
+    so each holds across pages (archiver#649). ``name_contains`` is the pre-#649
+    search, read when ``q`` is absent.
+    """
+    filters = {
+        "q": item_list.search_text(q, name_contains),
+        "status": item_list.status_filter(status),
+    }
+    filters = {k: v for k, v in filters.items() if v}
+    sort_key, direction = item_list.parse_sort(sort, direction)
 
-    item_ids = [r.info_item_id for r in rows]
-
-    # Batch-load active root bindings to get primary URL
-    primary_bindings: dict[ULID, InfoItemSource] = {}
-    if item_ids:
-        iis_rows = (
-            (
-                await session.execute(
-                    select(InfoItemSource).where(
-                        InfoItemSource.info_item_id.in_(item_ids),
-                        InfoItemSource.deactivated_at.is_(None),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for iis in iis_rows:
-            primary_bindings[iis.info_item_id] = iis
-
-    # Batch-load InfoSource URLs for the primary bindings
-    source_urls: dict[ULID, str | None] = {}
-    primary_source_ids = [b.info_source_id for b in primary_bindings.values()]
-    if primary_source_ids:
-        src_rows = (
-            (
-                await session.execute(
-                    select(InfoSource).where(InfoSource.info_source_id.in_(primary_source_ids))
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for src in src_rows:
-            source_urls[src.info_source_id] = src.url
-
-    # Batch-load most-recent captured_at per primary source
-    observed_by_source: dict[ULID, datetime] = {}
-    if primary_source_ids:
-        obs_rows = (
+    where = []
+    if "q" in filters:
+        where.append(item_list.search_where(filters["q"]))
+    if "status" in filters:
+        where.append(item_list.status_expr() == filters["status"])
+    listed = item_list.list_select().where(*where)
+    rows = list(
+        (
             await session.execute(
-                select(
-                    SourceRevision.info_source_id,
-                    func.max(SourceRevision.captured_at).label("latest"),
-                )
-                .where(SourceRevision.info_source_id.in_(primary_source_ids))
-                .group_by(SourceRevision.info_source_id)
+                listed.order_by(item_list.sort_clause(sort_key, direction), InfoItem.info_item_id)
+                .offset(page.offset)
+                .limit(page.limit + 1)
             )
         ).all()
-        for obs in obs_rows:
-            observed_by_source[obs.info_source_id] = obs.latest
+    )
+    has_more = len(rows) > page.limit
+    rows = rows[: page.limit]
+    total = await session.scalar(select(func.count()).select_from(listed.subquery()))
 
-    items: list[_ItemRow] = []
-    for item in rows:
-        binding = primary_bindings.get(item.info_item_id)
-        primary_url = source_urls.get(binding.info_source_id) if binding else None
-        items.append(
-            _ItemRow(
-                item=item,
-                primary_url=primary_url,
-                primary_info_source_id=binding.info_source_id if binding else None,
-                observed_at=observed_by_source.get(binding.info_source_id) if binding else None,
-            )
+    sort_params = item_list.sort_params(sort_key, direction)
+    columns = []
+    for key, (label, opens) in item_list.SORT_COLUMNS.items():
+        active = key == sort_key
+        link_dir = ("asc" if direction == "desc" else "desc") if active else opens
+        query = urlencode({**filters, **item_list.sort_params(key, link_dir)})
+        columns.append(
+            {
+                "label": label,
+                "href": _LIST_PATH + (f"?{query}" if query else ""),
+                "aria_sort": ("descending" if direction == "desc" else "ascending")
+                if active
+                else None,
+            }
         )
-
     return _templates.TemplateResponse(
         request,
         "info_items/list.html",
         {
             "user": user,
-            "items": items,
+            "items": rows,
+            "total": total,
+            "columns": columns,
             "has_more": has_more,
             "limit": page.limit,
             "offset": page.offset,
-            "name_contains": name_contains or "",
+            "filters": filters,
+            "search": (q if q is not None else name_contains or "").strip(),
+            "statuses": [(k, item_list.STATUS_LABELS[k]) for k in item_list.STATUS_KEYS],
+            "status_labels": item_list.STATUS_LABELS,
+            "status_badges": item_list.STATUS_BADGES,
+            "sort_params": sort_params,
+            "query": urlencode({**filters, **sort_params}),
+            "sort_query": urlencode(sort_params),
         },
     )
 

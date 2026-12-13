@@ -74,6 +74,27 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
 
 ---
 
+## The list's Status
+
+The Information Items list (PAGES.md) shows one **Status** word per item (archiver#649). It reads the same facts as the Watcher panel above, and the first rule that matches wins:
+
+1. `archived`: the item is archived (#361).
+2. `host archived`, then `host paused`: the host's Domain is archived or paused (#360; #647's words).
+3. `not watching`: the item is outside the announced set, the panel's `not_watching`. It is judged before the status row, as the panel judges it.
+4. `paused`: the item's own pause, or Watcher's applied one (a resume still in flight).
+5. `no status`: the panel's `no_status`.
+6. Watcher's health:
+   - `ok`;
+   - `not checked yet` when health is NULL or `unknown`;
+   - anything else is not healthy, and the cell shows the token verbatim (`error`).
+
+Drift and pending badges stay on this page. `src/dashboard/item_list.py` holds the ladder twice:
+
+- `status_expr`, the SQL behind the cell, the `status=` filter and the sort;
+- `status_from_watch`, read off `build_watch_context`'s output.
+
+`tests/dashboard/test_item_list.py` holds the two equal across every case. The sort rank is separate from that precedence: ascending runs not healthy, no status, not checked yet, not watching, paused, host paused, host archived, archived, ok.
+
 ## Partial templates and swap targets
 
 Partial templates under `info_items/`:

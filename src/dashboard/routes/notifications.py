@@ -253,9 +253,9 @@ async def dispatch_log(
 ) -> HTMLResponse:
     """Every composed notification row, newest first, filtered by mode, status, event, item.
 
-    ``item_name`` is a case-insensitive substring of ``InfoItem.name``, unescaped
-    as ``name_contains`` on the items list; ``item`` (a ULID) is URL-only, and
-    the two AND.
+    ``item_name`` is a case-insensitive substring of ``InfoItem.name``, with
+    ``%`` and ``_`` unescaped (the items list's ``q`` escapes them since
+    archiver#649); ``item`` (a ULID) is URL-only, and the two AND.
     """
     filters = {
         "mode": _known(mode, DISPATCH_MODES),
