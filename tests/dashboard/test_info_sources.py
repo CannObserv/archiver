@@ -73,6 +73,12 @@ async def test_list_url_search(client, session):
     assert "needle" in r.text
     assert "unrelated" not in r.text
 
+    # A NUL is dropped, not bound: Postgres text refuses it (#649 CR 1).
+    r = await client.get(_LIST_URL + "?url_contains=nee%00dle", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "needle" in r.text
+    assert "unrelated" not in r.text
+
 
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-sources/{id}

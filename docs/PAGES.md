@@ -113,7 +113,20 @@ each route.
 
 ## Information Items (`/dashboard/info-items/`)
 
-**GET `/dashboard/info-items/`** - paginated list with optional `name_contains` search. Filter panel: search input (flex-fill) + Search button (right-aligned via `margin-left:auto`). Columns: name (link to detail; `archived` badge, #361), Information Source (primary source URL linked to InfoSource detail; `-` if none), Observed (max `captured_at` of the primary source's revisions, `%Y-%m-%d %H:%M`; `-` if none).
+**GET `/dashboard/info-items/`** - paginated list (archiver#649).
+
+- **Filters apply themselves** (HTMX.md § *A list that filters itself*):
+  - **Search** (`q`) is a case-insensitive, literal (`%`/`_` escaped) substring of the title or the active source's URL. A pasted URL also matches in its canonical form. `name_contains` is the pre-#649 name, read when `q` is absent.
+  - **Status** (`status=<key>`).
+- **Columns**, each sortable (HTMX.md § *A column that sorts*; `sort=name|source|status|last_observed|last_changed`, `dir=asc|desc`):
+  - **Name**, a link to the item's detail page.
+  - **Information Source**: the active source's URL, linked to its detail page; `-` if none.
+  - **Status**: a badge from INFO_ITEM_DETAIL.md § *The list's Status*. `archived` left the Name cell for it.
+  - **Last Observed**: `watch_status.last_observed_at`, Watcher's last look.
+  - **Last Changed**: the active source's latest `captured_at`. Until #649 this column was titled "Observed".
+- **Sort order:** the default is Last Observed, newest first, with no params in the URL. Missing values sort last both ways, and ties break on `info_item_id`.
+- **Times** are UTC `%Y-%m-%d %H:%M`, `-` when missing.
+- **One query** (`src/dashboard/item_list.py`): every join is to-one, so search, filter, sort and paging all happen in SQL.
 
 **GET `/dashboard/info-items/new`** - 301 redirect to `/dashboard/register`.
 

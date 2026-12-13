@@ -3,7 +3,9 @@
 import json
 import re
 from datetime import UTC, datetime
+from html import unescape
 from html.parser import HTMLParser
+from urllib.parse import parse_qsl, quote
 
 import pytest
 from sqlalchemy import func, select
@@ -20,11 +22,15 @@ from src.core.models import (
     ReplicationCommand,
     RepSpec,
     SourceRevision,
+    WatchStatus,
 )
 from src.core.services.replication_issuance import ManualIssuanceError
 from src.core.tools.assign_rep_spec import assign_rep_spec
+from src.dashboard.item_list import STATUS_KEYS, STATUS_LABELS
 from src.dashboard.routes import info_items as info_items_routes
 from tests.core._revision import REVISION_PATH, capture_revision, revision_path
+from tests.dashboard._item_states import CASES as STATE_CASES
+from tests.dashboard._item_states import seed as seed_states
 from tests.dashboard.conftest import (
     outside_action_sync_violations,
     poll_sync_violations,
@@ -177,13 +183,15 @@ async def test_list_no_created_column(client, session):
 
 
 @pytest.mark.asyncio
-async def test_list_observed_column_header(client, session):
+async def test_list_last_observed_and_last_changed_headers(client, session):
+    """Ask 4 (#649): "Observed" was the last *change*; it is Last Changed now."""
     session.add(_make_item("Observed Col Item"))
     await session.flush()
 
     r = await client.get(_LIST_URL, headers=_HEADERS)
     assert r.status_code == 200
-    assert "Observed" in r.text
+    headers = [h for h, _ in _parse_list(r.text).headers]
+    assert headers == ["Name", "Information Source", "Status", "Last Observed", "Last Changed"]
 
 
 @pytest.mark.asyncio
@@ -207,51 +215,477 @@ async def test_list_primary_source_links_to_info_source_detail(client, session):
 
 
 @pytest.mark.asyncio
-async def test_list_observed_shows_captured_at_for_primary_source(client, session):
+async def test_list_last_changed_is_the_primary_sources_latest_capture(client, session):
     item = _make_item("Observed Item")
     session.add(item)
     await session.flush()
     source = _make_source("https://example.com/observed-src")
     session.add(source)
     await session.flush()
-    binding = InfoItemSource(
-        info_item_id=item.info_item_id,
-        info_source_id=source.info_source_id,
+    session.add(
+        InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
     )
-    session.add(binding)
-    await session.flush()
-    rev = SourceRevision(
-        info_source_id=source.info_source_id,
-        content_fingerprint="sha256:deadbeef01",
-        captured_at=datetime(2026, 5, 15, 10, 30, 0, tzinfo=UTC),
-    )
-    session.add(rev)
+    for minute in (10, 30):
+        session.add(
+            SourceRevision(
+                info_source_id=source.info_source_id,
+                content_fingerprint=f"sha256:deadbeef{minute}",
+                captured_at=datetime(2026, 5, 15, 10, minute, 0, tzinfo=UTC),
+            )
+        )
     await session.flush()
 
     r = await client.get(_LIST_URL, headers=_HEADERS)
     assert r.status_code == 200
-    assert "2026-05-15 10:30" in r.text
+    row = _parse_list(r.text).row("Observed Item")
+    assert row["Last Changed"] == "2026-05-15 10:30"
+    assert row["Last Observed"] == "—"
 
 
 @pytest.mark.asyncio
-async def test_list_observed_dash_when_no_revision(client, session):
+async def test_list_last_observed_is_watchers_last_observation(client, session):
+    item = _make_item("Watcher Observed Item")
+    session.add(item)
+    await session.flush()
+    session.add(
+        WatchStatus(
+            info_item_id=item.info_item_id,
+            applied_generation=0,
+            applied_active=True,
+            last_observed_at=datetime(2026, 12, 12, 15, 38, 9, tzinfo=UTC),
+            health="ok",
+            occurred_at=datetime(2026, 12, 12, 15, 38, 9, tzinfo=UTC),
+        )
+    )
+    await session.flush()
+
+    r = await client.get(_LIST_URL, headers=_HEADERS)
+    row = _parse_list(r.text).row("Watcher Observed Item")
+    assert row["Last Observed"] == "2026-12-12 15:38"
+    assert row["Last Changed"] == "—"
+
+
+@pytest.mark.asyncio
+async def test_list_last_changed_dash_when_no_revision(client, session):
     item = _make_item("No Rev Item")
     session.add(item)
     await session.flush()
     source = _make_source("https://example.com/no-rev-src")
     session.add(source)
     await session.flush()
-    binding = InfoItemSource(
-        info_item_id=item.info_item_id,
-        info_source_id=source.info_source_id,
+    session.add(
+        InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
     )
-    session.add(binding)
     await session.flush()
 
     r = await client.get(_LIST_URL, headers=_HEADERS)
     assert r.status_code == 200
-    assert "Observed" in r.text
-    assert "—" in r.text
+    assert _parse_list(r.text).row("No Rev Item")["Last Changed"] == "—"
+
+
+# ---------------------------------------------------------------------------
+# GET /dashboard/info-items/ — search, Status, sort (#649)
+# ---------------------------------------------------------------------------
+
+
+class _ListPage(HTMLParser):
+    """The list's table: header labels (with ``aria-sort``) and rows keyed by header."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.headers: list[tuple[str, str | None]] = []
+        self.rows: list[dict[str, str]] = []
+        self.status_keys: list[str] = []
+        self.hidden: dict[str, str] = {}
+        self._cell: list[str] | None = None
+        self._sort: str | None = None
+        self._row: list[str] | None = None
+        self._in_thead = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "thead":
+            self._in_thead = True
+        elif tag == "tr" and not self._in_thead:
+            self._row = []
+        elif tag in ("th", "td"):
+            self._cell = []
+            self._sort = a.get("aria-sort")
+            if tag == "td" and "data-status" in a:
+                self.status_keys.append(a["data-status"])
+        elif tag == "input" and a.get("type") == "hidden":
+            self.hidden[a["name"]] = a.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "thead":
+            self._in_thead = False
+        elif tag in ("th", "td") and self._cell is not None:
+            text = " ".join("".join(self._cell).split()).replace(" ▲", "").replace(" ▼", "")
+            if tag == "th":
+                self.headers.append((text, self._sort))
+            elif self._row is not None:
+                self._row.append(text)
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            self.rows.append(dict(zip([h for h, _ in self.headers], self._row, strict=True)))
+            self._row = None
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
+
+    def names(self) -> list[str]:
+        return [r["Name"] for r in self.rows]
+
+    def row(self, name: str) -> dict[str, str]:
+        (match,) = [r for r in self.rows if r["Name"] == name]
+        return match
+
+    def sorted_by(self) -> list[tuple[str, str]]:
+        return [(h, s) for h, s in self.headers if s is not None]
+
+
+def _parse_list(html: str) -> _ListPage:
+    page = _ListPage()
+    page.feed(html)
+    return page
+
+
+async def _bind(session, item: InfoItem, url: str, *, active: bool = True) -> InfoSource:
+    source = _make_source(url)
+    session.add(source)
+    await session.flush()
+    binding = InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+    if not active:
+        binding.deactivated_at = datetime(2026, 1, 1, tzinfo=UTC)
+    session.add(binding)
+    await session.flush()
+    return source
+
+
+async def _get_list(client, query: str = "") -> _ListPage:
+    r = await client.get(_LIST_URL + query, headers=_HEADERS)
+    assert r.status_code == 200
+    return _parse_list(r.text)
+
+
+@pytest.mark.asyncio
+async def test_list_search_matches_the_title(client, session):
+    session.add_all([_make_item("Alpha Canary"), _make_item("Beta Kestrel")])
+    await session.flush()
+
+    page = await _get_list(client, "?q=canary")
+    assert page.names() == ["Alpha Canary"]
+
+
+@pytest.mark.asyncio
+async def test_list_search_matches_the_source_url(client, session):
+    hit, miss = _make_item("Plain Name One"), _make_item("Plain Name Two")
+    session.add_all([hit, miss])
+    await session.flush()
+    await _bind(session, hit, "https://app.leg.wa.gov/bills/hb-1234")
+    await _bind(session, miss, "https://example.com/other")
+
+    page = await _get_list(client, "?q=HB-1234")
+    assert page.names() == ["Plain Name One"]
+
+
+@pytest.mark.asyncio
+async def test_list_search_hitting_title_and_url_lists_the_item_once(client, session):
+    item = _make_item("wa-prefiled tracker")
+    session.add(item)
+    await session.flush()
+    await _bind(session, item, "https://example.com/wa-prefiled/old", active=False)
+    await _bind(session, item, "https://example.com/wa-prefiled")
+
+    page = await _get_list(client, "?q=wa-prefiled")
+    assert page.names() == ["wa-prefiled tracker"]
+
+
+@pytest.mark.asyncio
+async def test_list_search_skips_a_past_bindings_url(client, session):
+    item = _make_item("Moved Item")
+    session.add(item)
+    await session.flush()
+    await _bind(session, item, "https://example.com/retired-path", active=False)
+    await _bind(session, item, "https://example.com/current-path")
+
+    assert (await _get_list(client, "?q=retired-path")).names() == []
+
+
+@pytest.mark.asyncio
+async def test_list_search_matches_a_pasted_url_in_non_canonical_form(client, session):
+    """Stored URLs are canonical; a pasted one is canonicalized too (#649 D3)."""
+    item = _make_item("Pasted Url Item")
+    session.add(item)
+    await session.flush()
+    await _bind(session, item, "https://example.com/laws/rcw-69")
+
+    page = await _get_list(client, "?q=" + quote("HTTPS://Example.COM//laws/rcw-69#section-2"))
+    assert page.names() == ["Pasted Url Item"]
+
+
+@pytest.mark.asyncio
+async def test_list_search_treats_wildcards_literally(client, session):
+    session.add_all([_make_item("100% compliance"), _make_item("1000 widgets")])
+    await session.flush()
+
+    assert (await _get_list(client, "?q=" + quote("100%"))).names() == ["100% compliance"]
+    assert (await _get_list(client, "?q=_")).names() == []
+
+
+@pytest.mark.asyncio
+async def test_list_search_drops_a_nul_byte_rather_than_500(client, session):
+    """Postgres text refuses NUL: a bound ``%\\x00%`` 500ed the page (#649 CR 1)."""
+    session.add_all([_make_item("Nul Canary"), _make_item("Other Kestrel")])
+    await session.flush()
+
+    assert (await _get_list(client, "?q=Nul%00%20Canary")).names() == ["Nul Canary"]
+    page = await _get_list(client, "?q=%00")
+    assert {"Nul Canary", "Other Kestrel"} <= set(page.names())
+
+
+@pytest.mark.asyncio
+async def test_list_name_contains_is_the_legacy_search(client, session):
+    session.add_all([_make_item("Alpha Canary"), _make_item("Beta Kestrel")])
+    await session.flush()
+
+    assert (await _get_list(client, "?name_contains=Canary")).names() == ["Alpha Canary"]
+    assert (await _get_list(client, "?q=Kestrel&name_contains=Canary")).names() == ["Beta Kestrel"]
+
+
+@pytest.mark.asyncio
+async def test_list_status_shows_each_state(client, session):
+    await seed_states(session, "st649")
+
+    page = await _get_list(client, "?q=st649&limit=100")
+    got = {
+        r["Name"].removeprefix("st649 "): (r["Status"], key)
+        for r, key in zip(page.rows, page.status_keys, strict=True)
+    }
+    expected = {
+        c.slug: (
+            c.status.get("health") if c.expect == "unhealthy" else STATUS_LABELS[c.expect],
+            c.expect,
+        )
+        for c in STATE_CASES
+    }
+    assert got == expected
+
+
+@pytest.mark.asyncio
+async def test_list_archived_badge_left_the_name_cell(client, session):
+    session.add(_make_item("Shelved Item", archived_at=datetime(2026, 1, 1, tzinfo=UTC)))
+    await session.flush()
+
+    row = (await _get_list(client)).row("Shelved Item")
+    assert row["Status"] == "archived"
+
+
+@pytest.mark.asyncio
+async def test_list_status_filter_lists_only_that_status(client, session):
+    await seed_states(session, "sf649")
+
+    for key in STATUS_KEYS:
+        page = await _get_list(client, f"?q=sf649&status={key}&limit=100")
+        assert set(page.status_keys) == {key}, key
+        assert len(page.rows) == sum(1 for c in STATE_CASES if c.expect == key), key
+
+
+@pytest.mark.asyncio
+async def test_list_unknown_status_and_sort_values_are_ignored(client, session):
+    await seed_states(session, "uk649")
+    plain = await _get_list(client, "?q=uk649&limit=100")
+
+    odd = await _get_list(client, "?q=uk649&limit=100&status=bogus&sort=nope&dir=sideways")
+    assert odd.names() == plain.names()
+    assert odd.sorted_by() == [("Last Observed", "descending")]
+    assert "status" not in odd.hidden and "sort" not in odd.hidden
+
+
+async def _sort_fixture(session, tag: str) -> dict[str, InfoItem]:
+    """Five items whose every sortable column orders differently, with NULLs and ties."""
+    t = lambda h: datetime(2026, 12, 1, h, tzinfo=UTC)  # noqa: E731
+    specs = {
+        # name: (url or None, status dict or None, last captured hour or None)
+        "Bravo": ("https://b.example/zz", {"health": "ok", "last_observed_at": t(5)}, 3),
+        "alpha": ("https://c.example/aa", {"health": "error", "last_observed_at": t(9)}, None),
+        "Delta": (None, None, None),
+        "charlie": ("https://a.example/mm", {"health": "ok", "last_observed_at": None}, 7),
+        "Echo": ("https://d.example/kk", None, 1),
+    }
+    items = {}
+    ids = sorted(ULID() for _ in specs)
+    for i, (name, (url, status, captured)) in zip(ids, specs.items(), strict=True):
+        item = _make_item(f"{tag} {name}")
+        item.info_item_id = i
+        session.add(item)
+        await session.flush()
+        if url:
+            source = await _bind(session, item, url)
+            if captured is not None:
+                session.add(
+                    SourceRevision(
+                        info_source_id=source.info_source_id,
+                        content_fingerprint=f"sha256:{name}",
+                        captured_at=t(captured),
+                    )
+                )
+        if status is not None:
+            session.add(
+                WatchStatus(
+                    info_item_id=item.info_item_id,
+                    applied_generation=0,
+                    applied_active=True,
+                    occurred_at=t(0),
+                    **status,
+                )
+            )
+        await session.flush()
+        items[name] = item
+    return items
+
+
+# (sort, dir) -> expected order of _sort_fixture's names (NULLs last both ways).
+_SORTS = {
+    ("name", "asc"): ["alpha", "Bravo", "charlie", "Delta", "Echo"],
+    ("name", "desc"): ["Echo", "Delta", "charlie", "Bravo", "alpha"],
+    ("source", "asc"): ["charlie", "Bravo", "alpha", "Echo", "Delta"],
+    ("source", "desc"): ["Echo", "alpha", "Bravo", "charlie", "Delta"],
+    # unhealthy < no_status < not_watching < ok; Bravo/charlie tie on ok -> id order.
+    ("status", "asc"): ["alpha", "Echo", "Delta", "Bravo", "charlie"],
+    ("status", "desc"): ["Bravo", "charlie", "Delta", "Echo", "alpha"],
+    ("last_observed", "asc"): ["Bravo", "alpha", "Delta", "charlie", "Echo"],
+    ("last_observed", "desc"): ["alpha", "Bravo", "Delta", "charlie", "Echo"],
+    ("last_changed", "asc"): ["Echo", "Bravo", "charlie", "alpha", "Delta"],
+    ("last_changed", "desc"): ["charlie", "Bravo", "Echo", "alpha", "Delta"],
+}
+_LABELS = {
+    "name": "Name",
+    "source": "Information Source",
+    "status": "Status",
+    "last_observed": "Last Observed",
+    "last_changed": "Last Changed",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("sort", "direction"), list(_SORTS))
+async def test_list_every_column_sorts_both_ways_nulls_last(client, session, sort, direction):
+    await _sort_fixture(session, "so649")
+
+    page = await _get_list(client, f"?q=so649&sort={sort}&dir={direction}")
+    assert [n.removeprefix("so649 ") for n in page.names()] == _SORTS[(sort, direction)]
+    want = "ascending" if direction == "asc" else "descending"
+    assert page.sorted_by() == [(_LABELS[sort], want)]
+
+
+@pytest.mark.asyncio
+async def test_list_default_sort_is_last_observed_newest_first(client, session):
+    await _sort_fixture(session, "df649")
+
+    page = await _get_list(client, "?q=df649")
+    assert [n.removeprefix("df649 ") for n in page.names()] == _SORTS[("last_observed", "desc")]
+    assert page.sorted_by() == [("Last Observed", "descending")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sort", list(_LABELS))
+async def test_list_paging_is_stable_under_each_sort(client, session, sort):
+    """Ties everywhere (equal names, URLs absent, one status, one stamp): pages of
+    two partition the rows under each sort and direction, no dupes, no skips."""
+    stamp = datetime(2026, 12, 1, tzinfo=UTC)
+    ids = sorted(ULID() for _ in range(5))
+    for i in reversed(ids):
+        item = _make_item("pg649 same")
+        item.info_item_id = i
+        session.add(item)
+        await session.flush()
+        session.add(
+            WatchStatus(
+                info_item_id=i,
+                applied_generation=0,
+                applied_active=True,
+                health="ok",
+                last_observed_at=stamp,
+                occurred_at=stamp,
+            )
+        )
+    await session.flush()
+
+    for direction in ("asc", "desc"):
+        seen: list[str] = []
+        for offset in (0, 2, 4):
+            r = await client.get(
+                f"{_LIST_URL}?q=pg649&sort={sort}&dir={direction}&limit=2&offset={offset}",
+                headers=_HEADERS,
+            )
+            seen += re.findall(r'href="/dashboard/info-items/([0-9A-Z]{26})"', r.text)
+        assert seen == [str(i) for i in ids], (sort, direction)
+
+
+@pytest.mark.asyncio
+async def test_list_pagination_and_hidden_inputs_carry_filters_and_sort(client, session):
+    for n in range(3):
+        session.add(_make_item(f"carry649 {n}"))
+    await session.flush()
+
+    r = await client.get(
+        f"{_LIST_URL}?q=carry649&status=not_watching&sort=name&dir=desc&limit=1&offset=1",
+        headers=_HEADERS,
+    )
+    links = re.findall(r'class="pagination".*?</nav>', r.text, re.S)[0]
+    for href in re.findall(r'href="([^"]+)"', links):
+        params = dict(parse_qsl(unescape(href).lstrip("?")))
+        assert params["q"] == "carry649"
+        assert params["status"] == "not_watching"
+        assert params["sort"] == "name"
+        assert params["dir"] == "desc"
+        assert params["limit"] == "1"
+    page = _parse_list(r.text)
+    assert page.hidden == {"sort": "name", "dir": "desc"}
+
+
+@pytest.mark.asyncio
+async def test_list_default_sort_leaves_the_url(client, session):
+    for n in range(2):
+        session.add(_make_item(f"bare649 {n}"))
+    await session.flush()
+
+    r = await client.get(f"{_LIST_URL}?q=bare649&limit=1", headers=_HEADERS)
+    page = _parse_list(r.text)
+    assert page.hidden == {}
+    nav = re.findall(r'class="pagination".*?</nav>', r.text, re.S)[0]
+    assert "sort=" not in nav and "dir=" not in nav
+    # The active header flips direction; another column opens at its own default.
+    heads = dict(re.findall(r'<a href="([^"]*)"[^>]*>\s*(Last Observed|Name)', r.text))
+    by_label = {v: dict(parse_qsl(unescape(k).split("?", 1)[1])) for k, v in heads.items()}
+    assert by_label["Last Observed"] == {"q": "bare649", "sort": "last_observed", "dir": "asc"}
+    assert by_label["Name"] == {"q": "bare649", "sort": "name", "dir": "asc"}
+
+
+@pytest.mark.asyncio
+async def test_list_form_filters_itself(client):
+    """HTMX.md § A list that filters itself: the third user (#649)."""
+    r = await client.get(_LIST_URL, headers=_HEADERS)
+    form = re.findall(r"<form[^>]*Information Items[^>]*>", r.text)[0]
+    assert 'hx-get="/dashboard/info-items/"' in form
+    assert 'hx-target="#item-results"' in form and 'hx-select="#item-results"' in form
+    assert 'hx-select-oob="#item-announce:innerHTML"' in form
+    assert 'hx-push-url="true"' in form and 'hx-sync="this:replace"' in form
+    assert "from:#item-q" in form
+    assert "<noscript>" in r.text
+    assert re.search(r'id="item-announce"[^>]*aria-live="polite"', r.text)
+
+
+@pytest.mark.asyncio
+async def test_list_announces_the_count(client, session):
+    for n in range(3):
+        session.add(_make_item(f"count649 {n}"))
+    await session.flush()
+
+    r = await client.get(f"{_LIST_URL}?q=count649&limit=2", headers=_HEADERS)
+    assert re.search(r'id="item-announce"[^>]*>3 items<', r.text)
 
 
 # ---------------------------------------------------------------------------

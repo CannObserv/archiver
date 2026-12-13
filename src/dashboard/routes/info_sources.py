@@ -84,6 +84,7 @@ from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
+from src.dashboard.text_filter import free_text
 from src.dashboard.wait_form import WaitFields, WaitFormError, parse_wait_fields, wait_fields
 
 logger = get_logger(__name__)
@@ -366,7 +367,8 @@ async def list_info_sources(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """Paginated list with optional URL filter."""
+    """Paginated list with optional URL filter (``free_text``: a NUL is dropped)."""
+    url_contains = free_text(url_contains)
     stmt = select(InfoSource).order_by(InfoSource.created_at, InfoSource.info_source_id)
     if url_contains:
         stmt = stmt.where(InfoSource.url.ilike(f"%{url_contains}%"))

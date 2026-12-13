@@ -68,6 +68,7 @@ from src.dashboard.notification_form import (
 )
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.templating import dashboard_templates
+from src.dashboard.text_filter import free_text
 
 logger = get_logger(__name__)
 
@@ -234,11 +235,6 @@ def _item_key(value: str | None) -> ULID | None:
         return None
 
 
-def _text(value: str | None) -> str | None:
-    """A free-text filter, stripped; blank is no filter."""
-    return (value or "").strip() or None
-
-
 @router.get("/log", response_class=HTMLResponse)
 async def dispatch_log(
     request: Request,
@@ -253,16 +249,16 @@ async def dispatch_log(
 ) -> HTMLResponse:
     """Every composed notification row, newest first, filtered by mode, status, event, item.
 
-    ``item_name`` is a case-insensitive substring of ``InfoItem.name``, unescaped
-    as ``name_contains`` on the items list; ``item`` (a ULID) is URL-only, and
-    the two AND.
+    ``item_name`` is a case-insensitive substring of ``InfoItem.name``, with
+    ``%`` and ``_`` unescaped (the items list's ``q`` escapes them since
+    archiver#649); ``item`` (a ULID) is URL-only, and the two AND.
     """
     filters = {
         "mode": _known(mode, DISPATCH_MODES),
         "status": _known(status, DISPATCH_STATUSES),
         "event": _known(event, NOTIFICATION_EVENTS),
         "item": _item_key(item),
-        "item_name": _text(item_name),
+        "item_name": free_text(item_name),
     }
     where = [
         clause

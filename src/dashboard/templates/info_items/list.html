@@ -2,6 +2,15 @@
 {% block title %}Information Items{% endblock %}
 
 {% block content %}
+{#- The filters apply themselves (#649, the third user of HTMX.md § A list that
+   filters itself, after #632 and #645): the form hx-gets this page and selects
+   #item-results, which holds Clear, the table or its empty state, and the
+   pagination. The form stays outside it, so the input being typed in keeps focus.
+   Blank fields leave the request, so the pushed URL names only the filters set.
+   Every column sorts (HTMX.md § A column that sorts): each header is a plain
+   boosted link, and the form carries a non-default sort as hidden inputs.
+   Status is one word per item, from the ladder in src/dashboard/item_list.py
+   (vocabulary: docs/INFO_ITEM_DETAIL.md § The list's Status). -#}
 <div class="entity-section">
   <div class="entity-section__header">
     <h1 class="entity-section__title">Information Items</h1>
@@ -9,76 +18,95 @@
   </div>
 
   <form class="filter-card" method="GET" action="/dashboard/info-items/"
-        aria-label="Search Information Items">
-    <div style="display:flex;gap:var(--space-2);align-items:flex-end;width:100%;">
-      <input id="name-search" type="search" name="name_contains"
-             value="{{ name_contains }}"
-             class="form-input" placeholder="Enter name…" style="flex:1;"
-             aria-label="Name filter">
-      <button type="submit" class="btn">Search</button>
-      {% if name_contains %}
-      <a href="/dashboard/info-items/" class="btn btn--secondary">Clear</a>
-      {% endif %}
+        hx-get="/dashboard/info-items/"
+        hx-trigger="submit, change[target.tagName==='SELECT'], input changed delay:300ms from:#item-q"
+        hx-target="#item-results" hx-select="#item-results" hx-swap="outerHTML"
+        hx-select-oob="#item-announce:innerHTML"
+        hx-push-url="true" hx-sync="this:replace"
+        hx-on::config-request="for (const [k, v] of [...event.detail.formData]) if (v === '') event.detail.formData.delete(k)"
+        aria-label="Filter the Information Items">
+    <div style="display:flex;gap:var(--space-2);align-items:flex-end;flex-wrap:wrap;width:100%;">
+      <label class="text-sm" style="flex:1 1 18rem;min-width:0;">Search
+        <input id="item-q" type="search" name="q" value="{{ search }}"
+               class="form-input" placeholder="Part of the title or the source URL">
+      </label>
+      <label class="text-sm">Status
+        <select name="status" class="form-select" style="width:auto;">
+          <option value="">All</option>
+          {% for value, label in statuses %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label | capitalize }}</option>{% endfor %}
+        </select>
+      </label>
+      {% for name, value in sort_params.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <noscript><button type="submit" class="btn">Filter</button></noscript>
     </div>
   </form>
 
+  {#- Announces the count after a live filter: kept across swaps, as a region a
+     swap inserts isn't reliably announced (HTMX.md); only its text changes. -#}
+  <p id="item-announce" class="sr-only" aria-live="polite">{{ total }} item{{ "" if total == 1 else "s" }}</p>
+  <div id="item-results">
+  {% if filters %}<p><a href="/dashboard/info-items/{{ ('?' ~ sort_query) if sort_query else '' }}" class="btn btn--secondary">Clear filters</a></p>{% endif %}
   {% if items %}
   <div class="table-scroll" tabindex="0" role="region" aria-label="Information Items">
     <table class="data-table" aria-label="Information Items">
       <thead>
         <tr>
-          <th class="data-table__th">Name</th>
-          <th class="data-table__th">Information Source</th>
-          <th class="data-table__th">Observed</th>
+          {% for col in columns %}
+          <th class="data-table__th"{% if col.aria_sort %} aria-sort="{{ col.aria_sort }}"{% endif %}>
+            <a href="{{ col.href }}">{{ col.label }}{% if col.aria_sort %} <span aria-hidden="true">{{ "▼" if col.aria_sort == "descending" else "▲" }}</span>{% endif %}</a>
+          </th>
+          {% endfor %}
         </tr>
       </thead>
       <tbody>
         {% for row in items %}
         <tr>
           <td class="data-table__cell">
-            <a href="/dashboard/info-items/{{ row.item.info_item_id }}">{{ row.item.name }}</a>
-            {% if row.item.archived_at %}
-            <span class="badge badge--warning">archived</span>
-            {% endif %}
+            <a href="/dashboard/info-items/{{ row.info_item_id }}">{{ row.InfoItem.name }}</a>
           </td>
           <td class="data-table__cell">
-            {% if row.primary_info_source_id %}
-            <a href="/dashboard/info-sources/{{ row.primary_info_source_id }}"
-               class="text-sm">{{ row.primary_url or row.primary_info_source_id }}</a>
+            {% if row.source_id %}
+            {#- break-all: one unbroken URL otherwise sets the column's minimum
+                and pushes Last Changed past a desktop viewport (#649). -#}
+            <a href="/dashboard/info-sources/{{ row.source_id }}"
+               class="text-sm" style="word-break:break-all;">{{ row.url or row.source_id }}</a>
             {% else %}
             <span aria-label="none">—</span>
             {% endif %}
           </td>
-          <td class="data-table__cell data-table__cell--muted">
-            {{ row.observed_at.strftime('%Y-%m-%d %H:%M') if row.observed_at else '—' }}
+          <td class="data-table__cell" data-status="{{ row.status }}">
+            <span class="badge badge--{{ status_badges.get(row.status, 'muted') }}">{{ row.health if row.status == "unhealthy" and row.health else status_labels[row.status] }}</span>
+          </td>
+          <td class="data-table__cell data-table__cell--muted" style="white-space:nowrap;">
+            {{ row.last_observed_at.strftime('%Y-%m-%d %H:%M') if row.last_observed_at else '—' }}
+          </td>
+          <td class="data-table__cell data-table__cell--muted" style="white-space:nowrap;">
+            {{ row.last_changed_at.strftime('%Y-%m-%d %H:%M') if row.last_changed_at else '—' }}
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% elif filters %}
+  <p class="text-muted">No Information Items match{% if offset %} on this page{% endif %}.</p>
+  {% elif offset %}
+  <p class="text-muted">No Information Items on this page.</p>
+  {% else %}
+  <p class="text-muted">No Information Items yet. <a href="/dashboard/info-items/new">Create one</a>.</p>
+  {% endif %}
 
   {% if has_more or offset > 0 %}
+  {% set extra = ("&" ~ query) if query else "" %}
   <nav class="pagination" aria-label="Pagination">
     {% if offset > 0 %}
-    <a href="?name_contains={{ name_contains | urlencode }}&limit={{ limit }}&offset={{ [offset - limit, 0]|max }}"
-       class="btn btn--secondary btn--sm">← Previous</a>
+    <a href="{{ '?limit=' ~ limit ~ '&offset=' ~ ([offset - limit, 0] | max) ~ extra }}" class="btn btn--secondary btn--sm">← Previous</a>
     {% endif %}
     {% if has_more %}
-    <a href="?name_contains={{ name_contains | urlencode }}&limit={{ limit }}&offset={{ offset + limit }}"
-       class="btn btn--secondary btn--sm">Next →</a>
+    <a href="{{ '?limit=' ~ limit ~ '&offset=' ~ (offset + limit) ~ extra }}" class="btn btn--secondary btn--sm">Next →</a>
     {% endif %}
   </nav>
   {% endif %}
-
-  {% else %}
-  <p class="text-muted">
-    {% if name_contains %}
-    No Information Items match <strong>{{ name_contains }}</strong>.
-    {% else %}
-    No Information Items yet. <a href="/dashboard/info-items/new">Create one</a>.
-    {% endif %}
-  </p>
-  {% endif %}
+  </div><!-- /#item-results -->
 </div>
 {% endblock %}

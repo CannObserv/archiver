@@ -74,6 +74,18 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
 
 ---
 
+## The list's Status
+
+The Information Items list (PAGES.md) shows one **Status** word per item (archiver#649), read off the facts this panel reads; the first match wins:
+
+1. `archived` (#361); then `host archived`, `host paused` (#360, #647's words).
+2. `not watching`: the panel's `not_watching`, judged before the status row as the panel judges it.
+3. `paused`: the item's own pause or Watcher's applied one (a resume in flight).
+4. `no status`: the panel's `no_status`.
+5. Health: `ok`; `not checked yet` for NULL or `unknown`; any other token is not healthy and shows verbatim (`error`).
+
+Drift and pending badges stay on this page. `src/dashboard/item_list.py` holds the ladder in SQL and over `build_watch_context`'s output, with its sort rank; `tests/dashboard/test_item_list.py` holds the two equal.
+
 ## Partial templates and swap targets
 
 Partial templates under `info_items/`:
