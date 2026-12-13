@@ -5,7 +5,7 @@
 `info_sources.domain_name` names a host with **no FK**, so a host with no row counts as active.
 `PATCH` therefore refuses a name no source could carry (`is_canonical_hostname`, CR 22):
 an `Example.com` row would make suspension a silent no-op.
-Routes and the SDK: [API.md](API.md). The dashboard rows: [PAGES.md](PAGES.md) ยง Domain pages.
+Routes and the SDK: [API.md](API.md). The dashboard screens: [DOMAIN_PAGES.md](DOMAIN_PAGES.md).
 
 ## Suspension is intent
 
@@ -25,7 +25,7 @@ Routes and the SDK: [API.md](API.md). The dashboard rows: [PAGES.md](PAGES.md) ย
 `update_domain` (`src/core/services/domain_policy.py`) is the only write that can flip suspension
 or change the default cadence. It sits behind:
 - the API's `PATCH`, archive and restore;
-- the dashboard's archive, restore and fetch-policy save.
+- the dashboard's pause/resume (#647), archive, restore and fetch-policy save.
 
 It announces the items whose resolved `active` or interval moved, in the write's transaction,
 through the policy path (never a tombstone). A write that moves neither emits nothing.
@@ -33,8 +33,9 @@ through the policy path (never a tombstone). A write that moves neither emits no
 The lock order is items, then the row `FOR UPDATE`, except for one case: a host that is still
 gaining items after the write's three tries locks them after the row, with Postgres's deadlock
 detector as the backstop. A write touching neither suspension nor the cadence (notes, the
-interval) locks only the row, `FOR NO KEY UPDATE`. The dashboard's fetch-policy form posts both
-fields, so its saves take the item locks too. The newcomer retry and the
+interval) locks only the row, `FOR NO KEY UPDATE`. The dashboard's fetch-policy rows post one
+field each (#647), so an interval save locks only the row and a cadence save takes the item
+locks. The newcomer retry and the
 accepted limit for a host with no row are in that module's docstring.
 
 ## The two policy fields

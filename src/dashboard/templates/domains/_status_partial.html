@@ -1,0 +1,80 @@
+{# The domain header's Status and Created grid, and the suspended line under it
+   (archiver#647) - one region, `#domain-status`, swapped whole by the
+   Pause/Resume save (POST .../active) because a flip moves the badge, the
+   control and the line together.
+
+   Requires `domain`, `suspended` and `follow_count` (`_status_context` in
+   routes/domains.py). `swapped` is the save response's alone: it adds the
+   script moving focus to `#domain-heading`, since the button clicked is gone.
+
+   Vocabulary: "paused" is `is_active = false`, the control's word, as the
+   InfoItem Watcher panel says it. An archived host can be paused as well, now
+   that Pause exists, so it wears both badges: Restore then brings it back
+   paused, and the operator can see that before clicking. While archived only
+   Restore is offered - the archive suspends the host either way, and the route
+   refuses a flip under it.
+
+   Pause confirms with the items whose announced `active` moves
+   (`count_items_following_host`): an item paused or archived on its own is not
+   counted. Resume is recovery, like Restore, and asks nothing. Both are HTMX
+   with a method/action fallback (POST→303). Restore stays a full-page POST→303
+   (docs/SCREENS.md, allowed variant): it also brings back the danger zone. #}
+<div id="domain-status">
+  <div class="detail-grid">
+    <div class="detail-grid__item">
+      <span class="detail-grid__label">Status</span>
+      <span class="detail-grid__value">
+        {% if domain.archived_at %}
+        <span class="badge badge--warning">archived</span>
+        {% endif %}
+        {% if not domain.is_active %}
+        <span class="badge badge--muted">paused</span>
+        {% elif not domain.archived_at %}
+        <span class="badge badge--success">active</span>
+        {% endif %}
+      </span>
+      {# Forms are siblings of the value span (not nested inside it) so the
+         markup stays valid. Restore is hoisted here, out of the danger zone (#82). #}
+      {% if domain.archived_at %}
+      <form method="post" action="/dashboard/domains/{{ domain.name }}/restore"
+            style="display:inline;margin-left:var(--space-2);">
+        <button type="submit" class="btn btn--secondary btn--sm">Restore</button>
+      </form>
+      {% else %}
+      {% set pausing = domain.is_active %}
+      {% if follow_count == 0 %}{% set moves = "No watched items will be announced paused." %}
+      {% elif follow_count == 1 %}{% set moves = "Its 1 watched item will be announced paused." %}
+      {% else %}{% set moves = "Its " ~ follow_count ~ " watched items will be announced paused." %}
+      {% endif %}
+      <form method="post" action="/dashboard/domains/{{ domain.name }}/active"
+            hx-post="/dashboard/domains/{{ domain.name }}/active"
+            hx-target="#domain-status" hx-swap="outerHTML"
+            {% if pausing %}hx-confirm="Pause {{ domain.name }}? {{ moves }}"{% endif %}
+            style="display:inline;margin-left:var(--space-2);">
+        <input type="hidden" name="active" value="{{ 'false' if pausing else 'true' }}">
+        <button type="submit" class="btn btn--secondary btn--sm">{{ 'Pause' if pausing else 'Resume' }}</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="detail-grid__item">
+      <span class="detail-grid__label">Created</span>
+      <span class="detail-grid__value text-muted">{{ domain.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+    </div>
+  </div>
+
+  {# Suspension is intent (archiver#360): say what it does on the wire. Its own
+     line, not inside the Status cell, which is too narrow to hold it. #}
+  {% if suspended %}
+  <p class="text-muted text-sm" style="margin:var(--space-2) 0 0;">Suspended: every item on this host is announced paused.</p>
+  {% endif %}
+
+  {% if swapped %}
+  {# Swap response only (docs/SCREENS.md HTMX mutations). Never on full page load. #}
+  <script>
+    (function () {
+      var h = document.getElementById("domain-heading");
+      if (h) { h.focus(); }
+    }());
+  </script>
+  {% endif %}
+<!-- /domain-status --></div>

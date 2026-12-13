@@ -33,7 +33,7 @@ load and are wired only by their `<script>` tag in `base.html`.
 | `repSpecEditor` | `main.js` | JSON editor for RepSpec documents on the create form. |
 | `apiKeyReveal` | `main.js` | One-time raw key display after API key creation. |
 | `domainNotes` | `main.js` | Edit/view toggle for the notes row in the domain detail header panel (#176). Cancel resets the textarea to its `defaultValue`. |
-| `editableField` | `main.js` | Row-level edit/view toggle for a single field, agnostic about the control it wraps (#181). The Watcher panel's editable rows use it. Cancel restores the server-rendered value through `$refs.field`. |
+| `editableField` | `main.js` | Row-level edit/view toggle for a single field, agnostic about the control it wraps (#181). The Watcher panel's editable rows, the InfoItem Name and Organization rows, and the Domain page's two Fetch policy rows (#647) use it. Cancel restores the server-rendered value through `$refs.field`. |
 | `registerWizard` | `main.js` | 4-step registration wizard state: step navigation, field state synced from server-rendered values in `init()` (every `x-model` field must be synced there or validation re-renders wipe it - #53), rolling step-summary bar getters (`urlHostname`, `domainSummary`, `selectorSummary`), Case B source choice (`chooseSource`, `needsSourceChoice`, `sourceChoiceLabel`; #51), Organization (`orgSummary`, `onOrgChange`; #471). |
 | `previewNameDispatch` | `main.js` | One-shot dispatcher: bubbles a `preview-name` event from a JSON data island inside the preview-result fragment. |
 | `urlCheckDispatch` | `main.js` | One-shot dispatcher (#53): bubbles a `url-check` event (`{hostname, case, domain_known}`, plus `source_choice` and `candidates` in Case B, #51) from a JSON data island inside the `_url_check.html` fragment; feeds the wizard's rolling summary bar and Case B choice. |
@@ -100,6 +100,12 @@ Unlike `domainNotes`, the edit half **does** carry the inline `display:none`
 FOUC hint - the `apiKeyRow` trade. There is no no-JS save path to strand:
 `watch-cadence` answers with a bare fragment rather than a 303, and the form
 only ever posted over HTMX.
+
+The Domain page's Fetch policy rows (`domains/_policy_partial.html`, #647) take
+the other trade, `domainNotes`'s: no inline `display:none`, because
+`fetch-policy` answers a non-HTMX POST with a 303 and each row's form keeps its
+`method`/`action` fallback. Each row is its own component, so each Cancel
+restores only its own field; Save swaps `#policy-section` whole.
 
 ## `apiKeyReveal`
 

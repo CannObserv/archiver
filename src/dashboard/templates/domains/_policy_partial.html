@@ -1,12 +1,23 @@
-{# Fetch policy — a row of the domain header .entity-card (archiver#360),
-   swapped in place by the HTMX save (id target), like the notes row above it.
+{# Fetch policy - rows of the domain header .entity-card (archiver#360), swapped
+   in place by either row's HTMX save (id target), like the notes row above it.
 
-   The copy says where each field takes effect, so an operator does not edit
-   one expecting a change on the wire. The minimum interval's sentence follows
-   `fetch_policy_live` (ARCHIVER_FETCH_POLICY_PRODUCER, archiver#366): set only
-   in archiver.service since flip F1 (#438), so production reads live and a
-   dev or test process says it does not publish. The cadence is live in every
-   process (#364): it rides info.registry, which has no producer flag.
+   One view/edit row per field (archiver#647), the `editableField` pattern of
+   the InfoItem cadence editor (#181), Name (#583) and Temporal profile (#365):
+   a readout beside Edit, flipping to the control beside Cancel + Save. Cancel
+   and Escape restore the stored value and hand focus back to Edit, as the
+   Name row does (CR 2). Each
+   row's form posts only its own field; the route leaves the other as stored.
+   It replaced one form saving both fields under a lone Save.
+
+   A brief hint per field, not a paragraph: an existing `.form-hint`, last in
+   the group and shown in both modes, named by the control's
+   `aria-describedby`; margin 0, as the group's gap spaces it. The minimum interval's hint keeps
+   one truth that differs by process: `fetch_policy_live`
+   (ARCHIVER_FETCH_POLICY_PRODUCER, archiver#366) is set only in
+   archiver.service since flip F1 (#438), so a dev or test process says it
+   stores without publishing. The cadence is live in every process (#364): it
+   rides info.registry, which has no producer flag, so its hint carries no flag
+   clause.
 
    The cadence is the shared `cadence_choice` control (archiver#614): the
    dashboard's list (src/dashboard/cadence.py), then Other… and its field. A
@@ -14,44 +25,80 @@
    Other… filled in, and `resolve_cadence` passes it back unfloored, so
    re-saving never refuses the value already there. Other… needs JS to show its
    field; the no-JS fallback still posts the listed values. `stored_interval` comes
-   from the route (`_stored_interval`), which tolerates a malformed stored row.
+   from the route (`_stored_interval`), which tolerates a malformed stored row;
+   `min_interval_text` (`_seconds_text`) renders the interval exactly, so a
+   re-save writes back what is stored; `cadence_text` (`_cadence_text`) labels
+   the cadence as the InfoItem page does.
 
-   Progressive enhancement: method/action fallback posts the same form. #}
+   Progressive enhancement: no inline `display:none` on the edit halves, the
+   `_notes_partial.html` trade - without Alpine both halves render and each
+   form posts through its method/action fallback (POST→303). #}
 {% from "_macros.html" import cadence_choice %}
+{% set action = "/dashboard/domains/" ~ domain.name ~ "/fetch-policy" %}
 <div id="policy-section" style="margin-top:var(--space-4);">
   <h2 id="domain-policy-heading" tabindex="-1" class="notes-heading">Fetch policy</h2>
-  <p class="text-muted text-sm" style="margin:0 0 var(--space-2);">
-    {% if fetch_policy_live %}
-    The minimum interval is live: Archiver publishes it on <code>content.fetch-policy</code>,
-    and a save on an active host reaches Replicator with the next outbox drain.
-    {% else %}
-    Stored. This process does not publish <code>content.fetch-policy</code> (#366): only
-    the production service sets its producer flag, so a save here reaches no consumer.
-    {% endif %}
-    The default cadence is live (#364): it is announced on <code>info.registry</code>
-    for this host's items that set no cadence of their own, and a save re-announces them.
-  </p>
-  <form class="field-row" style="align-items:flex-end;"
-        hx-post="/dashboard/domains/{{ domain.name }}/fetch-policy"
-        hx-target="#policy-section" hx-swap="outerHTML"
-        method="POST" action="/dashboard/domains/{{ domain.name }}/fetch-policy">
-    <div>
-      <label class="form-label" for="policy-min-interval">Minimum interval (seconds)</label>
-      <input id="policy-min-interval" name="min_interval_seconds" type="number"
-             min="0" step="any" required
-             class="form-input form-input--inline"
-             value="{{ domain.min_interval_seconds }}">
+
+  <div class="stack">
+    <div class="field-row-group" x-data="editableField">
+      <label class="field-row__label" for="policy-min-interval">Minimum interval</label>
+      <div class="field-row" x-show="!editing">
+        <div class="field-row__readout">{{ min_interval_text }} s</div>
+        <div class="field-row__actions">
+          <button type="button" class="btn btn--sm btn--secondary" x-ref="edit"
+                  @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
+                  aria-label="Edit minimum interval">Edit</button>
+        </div>
+      </div>
+      <form class="field-row" x-show="editing"
+            hx-post="{{ action }}" hx-target="#policy-section" hx-swap="outerHTML"
+            method="POST" action="{{ action }}"
+            @keydown.escape.prevent="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">
+        <input id="policy-min-interval" name="min_interval_seconds" type="number"
+               min="0" step="any" required x-ref="field"
+               aria-describedby="policy-min-interval-hint"
+               class="form-input form-input--sm"
+               value="{{ min_interval_text }}">
+        <div class="field-row__actions">
+          <button type="button" class="btn btn--sm btn--secondary"
+                  @click="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
+          <button type="submit" class="btn btn--sm btn--primary">Save</button>
+        </div>
+      </form>
+      <p id="policy-min-interval-hint" class="form-hint" style="margin:0;">
+        Least time between requests to this host.
+        {% if fetch_policy_live %}Published on <code>content.fetch-policy</code>.{% else %}Stored only: this process doesn’t publish it (#366).{% endif %}
+      </p>
     </div>
-    <div>
-      <label class="form-label" for="policy-cadence">Default cadence</label>
-      {{ cadence_choice("default_interval", "policy-cadence", stored_interval or "", cadence_labels,
-                        blank_label="None (no domain default)",
-                        select_class="form-select form-select--sm") }}
+
+    <div class="field-row-group" x-data="editableField">
+      <label class="field-row__label" for="policy-cadence">Default cadence</label>
+      <div class="field-row" x-show="!editing">
+        <div class="field-row__readout">{{ cadence_text }}</div>
+        <div class="field-row__actions">
+          <button type="button" class="btn btn--sm btn--secondary" x-ref="edit"
+                  @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
+                  aria-label="Edit default cadence">Edit</button>
+        </div>
+      </div>
+      <form class="field-row" x-show="editing"
+            hx-post="{{ action }}" hx-target="#policy-section" hx-swap="outerHTML"
+            method="POST" action="{{ action }}"
+            @keydown.escape.prevent="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">
+        {{ cadence_choice("default_interval", "policy-cadence", stored_interval or "", cadence_labels,
+                          blank_label="None (no domain default)",
+                          select_class="form-select form-select--sm",
+                          select_attrs='x-ref="field" aria-describedby="policy-cadence-hint"') }}
+        <div class="field-row__actions">
+          <button type="button" class="btn btn--sm btn--secondary"
+                  @click="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
+          <button type="submit" class="btn btn--sm btn--primary">Save</button>
+        </div>
+      </form>
+      <p id="policy-cadence-hint" class="form-hint" style="margin:0;">
+        How often this host’s items are checked when they set no cadence of their own.
+      </p>
     </div>
-    <div class="field-row__actions">
-      <button type="submit" class="btn btn--sm btn--primary">Save</button>
-    </div>
-  </form>
+  </div>
 
   {% if swapped %}
   {# Swap response only: move focus off the removed Save button to the heading

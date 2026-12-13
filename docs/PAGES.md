@@ -59,22 +59,7 @@ in-place save that fixes the document clears it on the next reload, not in the s
 
 ## Domain pages (`/dashboard/domains/`)
 
-**GET `/dashboard/domains/`** - paginated list (#645). Columns: Domain (sorts, `sort=name&dir=asc|desc`: [HTMX.md](HTMX.md) § *A column that sorts*), Sources, Items (= the detail's **Information Items (n)**), Status. Live filters (§ *A list that filters itself*): `q`, a name substring or a pasted URL's host; `status=active|inactive|archived` as the badge reads (legacy `is_active=` honoured). No match: "No domains match." plus Clear, which keeps the sort.
-
-**GET `/dashboard/domains/{name}`** - detail. `.entity-card` header (SCREENS.md § **Header**, `#domain-heading`, #82): eyebrow "Domain", the copyable name, `open_button` on `https://{name}` - `Domain` stores a hostname, not a URL (#176). `.detail-grid`: Status badge, created_at UTC → the **notes row, inside the panel**, read-only with an inline Edit toggle (`domainNotes`, COMPONENTS.md) → the **Fetch policy row** (`domains/_policy_partial.html`, `#policy-section`, archiver#360). That row is a `.field-row` form: a number input for `min_interval_seconds` and the shared cadence control ("None", the list, then Other…; [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md) § `watch-cadence`). Muted copy: the interval's line follows the #366 flag (live since F1); the cadence is live (#364). When the host is inactive or archived, a muted line under the grid reads "Suspended: every item on this host is announced paused." Then two related-collection tables - **Information Items** (bound to this domain's sources by an active `info_item_sources` row; `archived` badge, #361) and **Information Sources**, source URLs carrying `open_button`. Both headings count from a route `COUNT` (#82), both keep their own `limit+1` `has_more` probe, and they page independently on `limit`/`offset` and `item_limit`/`item_offset` (#176) - SCREENS.md §§ **Related-collection tables**, **Two paginated tables on one screen get two windows**. Each has two empty states: an overshot offset gives "No sources/items on this page" plus a link back to that table's first page, an empty collection "No Information Sources registered for this domain yet" / "No Information Items bound to this domain yet". Above the danger zone, **Notification subscriptions (n)** lists the domain-scoped rows with an "Add" link (archiver#363, [NOTIFICATIONS.md](NOTIFICATIONS.md)). **Archive** is a `.danger-zone` block at the bottom, shown only while active (`.btn--danger` + static confirm). **Restore** is recovery, not destruction, so it sits inline in the header Status field beside the "archived" badge (`.btn--secondary`), and the danger zone is then hidden entirely. Both stay full-page POST→303 by design - the *allowed variant* note under SCREENS.md § **HTMX mutations**.
-
-**POST `/dashboard/domains/{name}/notes`** - saves notes. HTMX: swaps `#notes-section` with `domains/_notes_partial.html` in read-only mode, `swapped=True` (focus move) plus a `showFlash` toast. Non-HTMX: 303 to detail, so the form's no-JS fallback lands (SCREENS.md § **HTMX mutations**).
-
-**POST `/dashboard/domains/{name}/fetch-policy`** - form fields `min_interval_seconds`, `default_interval` (`""` clears the cadence) and `default_interval_other`, parsed by `resolve_cadence`. It saves through `update_domain` (archiver#360).
-- **Refused, writing nothing:** a non-number, a negative, `inf` or `nan`, or an interval outside the vocabulary that isn't the one already stored.
-- **HTMX:** swaps `#policy-section` with `swapped=True` (focus to `#domain-policy-heading`) plus a `showFlash` toast, success or error.
-- **Non-HTMX:** 303 to detail. A refusal is then silent.
-
-**POST `/dashboard/domains/{name}/archive`** - sets `archived_at` through `update_domain`, which announces the host's items paused (archiver#360). Redirects 303 to detail. Triggered from the danger-zone Archive button.
-
-**POST `/dashboard/domains/{name}/restore`** - clears `archived_at` through `update_domain`, which re-announces the host's items unless the domain is also inactive. Redirects 303 to detail. Triggered from the header Restore button.
-
-Templates: `domains/list.html`, `domains/detail.html`, `domains/_notes_partial.html`, `domains/_policy_partial.html`.
+The list and detail screens and their routes: [DOMAIN_PAGES.md](DOMAIN_PAGES.md).
 
 ## Registration flow (`/dashboard/register`)
 

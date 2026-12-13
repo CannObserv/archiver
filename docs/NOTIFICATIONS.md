@@ -120,8 +120,8 @@ otherwise. `audit_stored_documents` sweeps the column as kind `notification_cont
   Overview grid) shows `notified_by`: each subscription that hears the item, its scope and
   its events. Each links to its edit page. With none, it links to `/new` with the item
   prefilled.
-- **The domain page** lists its domain-scoped rows, inactive ones badged, above the danger
-  zone, with an "Add a subscription for this domain" link.
+- **The domain page** lists its domain-scoped rows in a table (Title, Status), right after
+  the header card (#647), with an "Add a subscription for this domain" link.
 
 ## Dispatch on events (archiver#369)
 

@@ -80,19 +80,18 @@ WRITABLE_COLUMNS = frozenset(
 )
 
 
+def _on_host(name: str):
+    """The predicate: an item whose active binding's source names ``name``."""
+    return InfoItem.info_item_id.in_(
+        select(InfoItemSource.info_item_id)
+        .join(InfoSource, InfoSource.info_source_id == InfoItemSource.info_source_id)
+        .where(InfoSource.domain_name == name, InfoItemSource.deactivated_at.is_(None))
+    )
+
+
 async def _host_items(session: AsyncSession, name: str, *, lock: bool) -> list[ULID]:
     """Items whose active binding's source names ``name``, in id order."""
-    stmt = (
-        select(InfoItem.info_item_id)
-        .where(
-            InfoItem.info_item_id.in_(
-                select(InfoItemSource.info_item_id)
-                .join(InfoSource, InfoSource.info_source_id == InfoItemSource.info_source_id)
-                .where(InfoSource.domain_name == name, InfoItemSource.deactivated_at.is_(None))
-            )
-        )
-        .order_by(InfoItem.info_item_id)
-    )
+    stmt = select(InfoItem.info_item_id).where(_on_host(name)).order_by(InfoItem.info_item_id)
     if lock:
         stmt = stmt.with_for_update()
     return list((await session.execute(stmt)).scalars())
@@ -259,6 +258,23 @@ def _active_follows_host(watch_active: bool | None, *, archived: bool) -> bool:
     """
     return resolved_active(watch_active, archived=archived, host_suspended=True) != (
         resolved_active(watch_active, archived=archived, host_suspended=False)
+    )
+
+
+async def count_items_following_host(session: AsyncSession, name: str) -> int:
+    """How many of the host's items a suspension flip would announce (archiver#647).
+
+    The dashboard's pause confirm names this count. It is ``_announce_moved``'s
+    suspension test over the host's items, read without locks: an item paused or
+    archived on its own announces ``false`` either side of the flip, so it is not
+    counted.
+    """
+    rows = await session.execute(
+        select(InfoItem.watch_active, InfoItem.archived_at).where(_on_host(name))
+    )
+    return sum(
+        _active_follows_host(watch_active, archived=archived_at is not None)
+        for watch_active, archived_at in rows
     )
 
 

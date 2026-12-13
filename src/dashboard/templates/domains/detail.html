@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import copyable, open_button %}
+{% from "_macros.html" import open_button %}
 
 {% block title %}{{ domain.name }}{% endblock %}
 
@@ -19,46 +19,16 @@
     <div class="entity-card__header">
       <div>
         <p class="eyebrow">Domain</p>
-        <h1 class="entity-card__title" id="domain-heading" tabindex="-1">{{ copyable(domain.name) }}</h1>
+        <h1 class="entity-card__title" id="domain-heading" tabindex="-1">{{ domain.name }}</h1>
       </div>
       {# Domain stores a hostname, not a URL — the openable target is the https
          origin it names. open_button's scheme guard passes it through (#176). #}
       <div>{{ open_button("https://" ~ domain.name) }}</div>
     </div>
 
-    <div class="detail-grid">
-      <div class="detail-grid__item">
-        <span class="detail-grid__label">Status</span>
-        <span class="detail-grid__value">
-          {% if domain.archived_at %}
-          <span class="badge badge--warning">archived</span>
-          {% elif not domain.is_active %}
-          <span class="badge badge--muted">inactive</span>
-          {% else %}
-          <span class="badge badge--success">active</span>
-          {% endif %}
-        </span>
-        {# Restore is recovery, not destructive — hoisted next to the state badge
-           rather than the danger zone (#82). Form is a sibling of the value span
-           (not nested inside it) so the markup stays valid. #}
-        {% if domain.archived_at %}
-        <form method="post" action="/dashboard/domains/{{ domain.name }}/restore"
-              style="display:inline;margin-left:var(--space-2);">
-          <button type="submit" class="btn btn--secondary btn--sm">Restore</button>
-        </form>
-        {% endif %}
-      </div>
-      <div class="detail-grid__item">
-        <span class="detail-grid__label">Created</span>
-        <span class="detail-grid__value text-muted">{{ domain.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
-      </div>
-    </div>
-
-    {# Suspension is intent (archiver#360): say what it does on the wire. Its own
-       line, not inside the Status cell, which is too narrow to hold it. #}
-    {% if suspended %}
-    <p class="text-muted text-sm" style="margin:var(--space-2) 0 0;">Suspended: every item on this host is announced paused.</p>
-    {% endif %}
+    {# Status (Pause/Resume, Restore), Created and the suspended line: one
+       swapped region (archiver#647). #}
+    {% include "domains/_status_partial.html" %}
 
     {# Notes lives inside the header panel (#176) — read-only by default, Edit
        flips it to the textarea. The partial owns #notes-section, the HTMX swap
@@ -66,6 +36,42 @@
     {% include "domains/_notes_partial.html" %}
     {% include "domains/_policy_partial.html" %}
   </div>
+
+  {#- archiver#363 D5: this host's domain-scoped subscriptions, active or not.
+     They hold the row: Domain delete refuses (409) while any exists. Placed
+     right after the header card (archiver#647), a table like the two below. -#}
+  <h2 class="section-heading">Notification subscriptions ({{ subscriptions | length }})</h2>
+  {% if subscriptions %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Notification subscriptions on {{ domain.name }}">
+    <table class="data-table" aria-label="Notification subscriptions on {{ domain.name }}">
+      <thead>
+        <tr>
+          <th class="data-table__th">Title</th>
+          <th class="data-table__th">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sub in subscriptions %}
+        <tr>
+          <td class="data-table__cell">
+            <a href="/dashboard/notifications/{{ sub.id }}/edit">{{ sub.title }}</a>
+          </td>
+          <td class="data-table__cell">
+            {% if sub.is_active %}
+            <span class="badge badge--success">active</span>
+            {% else %}
+            <span class="badge badge--muted">inactive</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-muted">No subscriptions on this domain. Global subscriptions hear its items too.</p>
+  {% endif %}
+  <p class="text-sm"><a href="{{ '/dashboard/notifications/new?scope=domain&domain=' ~ domain.name }}">Add a subscription for this domain</a></p>
 
   {# Linked Information Items — the items these sources back, one hop out via
      the active InfoItemSource binding. Paginated on its own item_* window so
@@ -172,23 +178,6 @@
   {% else %}
   <p class="text-muted">No Information Sources registered for this domain yet.</p>
   {% endif %}
-
-  {#- archiver#363 D5: this host's domain-scoped subscriptions, active or not.
-     They hold the row: Domain delete refuses (409) while any exists. -#}
-  <h2 class="section-heading">Notification subscriptions ({{ subscriptions | length }})</h2>
-  {% if subscriptions %}
-  <ul class="text-sm" style="margin:0 0 var(--space-2);">
-    {% for sub in subscriptions %}
-    <li>
-      <a href="/dashboard/notifications/{{ sub.id }}/edit">{{ sub.title }}</a>
-      {% if not sub.is_active %}<span class="badge badge--muted">inactive</span>{% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="text-muted">No subscriptions on this domain. Global subscriptions hear its items too.</p>
-  {% endif %}
-  <p class="text-sm"><a href="{{ '/dashboard/notifications/new?scope=domain&domain=' ~ domain.name }}">Add a subscription for this domain</a></p>
 
   {# Danger zone — archive only (destructive). Restore is hoisted to the Status
      badge in the header, so once archived there is nothing here to show (#82). #}

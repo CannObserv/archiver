@@ -23,7 +23,11 @@ from src.core.models import (
 )
 from src.core.models.domain import Domain
 from src.core.services import domain_policy, fetch_policy
-from src.core.services.domain_policy import delete_domain, update_domain
+from src.core.services.domain_policy import (
+    count_items_following_host,
+    delete_domain,
+    update_domain,
+)
 from src.core.services.registry_announcement import INFO_REGISTRY_TOPIC, announce_info_item
 
 _SPECS = [{"schema_version": 1, "extraction": {"algorithm": "css", "selector": "body"}}]
@@ -133,6 +137,34 @@ async def test_deactivating_announces_inactive_for_every_item_whose_state_change
     assert announced == {str(on.info_item_id): [False], str(unknown.info_item_id): [False]}
     assert str(paused.info_item_id) not in announced  # false either way
     assert str(elsewhere.info_item_id) not in announced
+
+
+@pytest.mark.asyncio
+async def test_the_following_count_is_what_a_pause_announces(session):
+    """archiver#647: the dashboard's pause confirm names this count, so it must
+    match the fan-out: paused, archived, unbound and elsewhere items are out."""
+    session.add(Domain(name=HOST))
+    on = await _item_on(session, watch_active=True)
+    unknown = await _item_on(session, watch_active=None)
+    await _item_on(session, watch_active=False)
+    archived = await _item_on(session, watch_active=True)
+    archived.archived_at = datetime.now(UTC)
+    unbound = await _item_on(session, watch_active=True)
+    binding = (
+        await session.execute(
+            select(InfoItemSource).where(InfoItemSource.info_item_id == unbound.info_item_id)
+        )
+    ).scalar_one()
+    binding.deactivated_at = datetime.now(UTC)
+    await _item_on(session, "other.example.test")
+    await session.flush()
+
+    count = await count_items_following_host(session, HOST)
+    await update_domain(session, HOST, {"is_active": False}, create=False)
+
+    announced = await _announced(session)
+    assert count == len(announced) == 2
+    assert set(announced) == {str(on.info_item_id), str(unknown.info_item_id)}
 
 
 @pytest.mark.asyncio
