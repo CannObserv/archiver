@@ -106,7 +106,11 @@ async def test_a_policy_row_edits_saves_and_cancels(open_page: OpenPage, factory
 
     cadence_edit = section.get_by_role("button", name="Edit default cadence")
     await cadence_edit.click()
-    await section.locator("#policy-cadence").press("Escape")
+    select = section.locator("#policy-cadence")
+    # Edit focuses the control once Alpine shows it; an Escape before that lands
+    # on the hidden Edit button, outside the form's handler.
+    await expect(select).to_be_focused()
+    await select.press("Escape")
     await expect(cadence_edit).to_be_focused()
 
     await section.get_by_role("button", name="Edit minimum interval").click()
