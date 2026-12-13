@@ -247,7 +247,7 @@ async def list_info_items(
             "limit": page.limit,
             "offset": page.offset,
             "filters": filters,
-            "search": (q if q is not None else name_contains or "").strip(),
+            "search": filters.get("q", ""),
             "statuses": [(k, item_list.STATUS_LABELS[k]) for k in item_list.STATUS_KEYS],
             "status_labels": item_list.STATUS_LABELS,
             "status_badges": item_list.STATUS_BADGES,
