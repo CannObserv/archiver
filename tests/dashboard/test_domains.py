@@ -301,7 +301,7 @@ async def test_the_form_carries_a_non_default_sort_as_hidden_inputs(client, sess
 
 @pytest.mark.asyncio
 async def test_clear_filters_keeps_the_sort(client, session):
-    """Clear drops the filters, not the order (docs/PAGES.md)."""
+    """Clear drops the filters, not the order (docs/DOMAIN_PAGES.md)."""
     await _domains(session, "a.clr-chk.example")
     clear = r'<a href="([^"]*)" class="btn btn--secondary">Clear filters</a>'
     r = await client.get(f"{LIST}?q=clr-chk&dir=desc", headers=_HEADERS)

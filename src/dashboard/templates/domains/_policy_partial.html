@@ -9,7 +9,9 @@
    row's form posts only its own field; the route leaves the other as stored.
    It replaced one form saving both fields under a lone Save.
 
-   A brief hint per field, not a paragraph. The minimum interval's hint keeps
+   A brief hint per field, not a paragraph: an existing `.form-hint`, last in
+   the group and shown in both modes, named by the control's
+   `aria-describedby`; margin 0, as the group's gap spaces it. The minimum interval's hint keeps
    one truth that differs by process: `fetch_policy_live`
    (ARCHIVER_FETCH_POLICY_PRODUCER, archiver#366) is set only in
    archiver.service since flip F1 (#438), so a dev or test process says it
