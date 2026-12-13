@@ -27,7 +27,8 @@
    field; the no-JS fallback still posts the listed values. `stored_interval` comes
    from the route (`_stored_interval`), which tolerates a malformed stored row;
    `min_interval_text` (`_seconds_text`) renders the interval exactly, so a
-   re-save writes back what is stored.
+   re-save writes back what is stored; `cadence_text` (`_cadence_text`) labels
+   the cadence as the InfoItem page does.
 
    Progressive enhancement: no inline `display:none` on the edit halves, the
    `_notes_partial.html` trade - without Alpine both halves render and each
@@ -72,7 +73,7 @@
     <div class="field-row-group" x-data="editableField">
       <label class="field-row__label" for="policy-cadence">Default cadence</label>
       <div class="field-row" x-show="!editing">
-        <div class="field-row__readout">{{ cadence_labels.get(stored_interval) or stored_interval or "None (no domain default)" }}</div>
+        <div class="field-row__readout">{{ cadence_text }}</div>
         <div class="field-row__actions">
           <button type="button" class="btn btn--sm btn--secondary" x-ref="edit"
                   @click="editing = true; $nextTick(function () { $refs.field.focus(); })"

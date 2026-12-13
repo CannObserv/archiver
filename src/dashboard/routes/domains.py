@@ -26,6 +26,7 @@ from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, clamp_pagination, pagination
 from src.dashboard.templating import dashboard_templates
+from src.dashboard.watch_panel import format_interval
 
 router = APIRouter(prefix="/dashboard/domains")
 
@@ -329,6 +330,7 @@ async def detail_domain(
             "cadence_labels": CADENCE_LABELS,
             "stored_interval": _stored_interval(domain),
             "min_interval_text": _seconds_text(domain.min_interval_seconds),
+            "cadence_text": _cadence_text(_stored_interval(domain)),
             "fetch_policy_live": producer_enabled(),
             **await _status_context(session, domain),
             "items": item_rows,
@@ -490,6 +492,17 @@ def _seconds_text(seconds: float) -> str:
     return text.removesuffix(".0")
 
 
+def _cadence_text(interval: str | None) -> str:
+    """The Default cadence readout (CR 5): labelled as the InfoItem page labels it.
+
+    A listed value reads as its label, an off-list one through
+    ``format_interval`` (``~13 hr``), one it cannot parse as stored.
+    """
+    if not interval:
+        return "None (no domain default)"
+    return format_interval(interval) or interval
+
+
 def _stored_interval(domain: Domain) -> str | None:
     """The stored cadence's ``interval``, or ``None``.
 
@@ -599,6 +612,7 @@ async def update_fetch_policy(
             "cadence_labels": CADENCE_LABELS,
             "stored_interval": _stored_interval(domain),
             "min_interval_text": _seconds_text(domain.min_interval_seconds),
+            "cadence_text": _cadence_text(_stored_interval(domain)),
             "fetch_policy_live": producer_enabled(),
             "swapped": True,
         },

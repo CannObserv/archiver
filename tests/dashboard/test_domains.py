@@ -1708,3 +1708,23 @@ async def test_the_interval_renders_exactly_so_a_resave_keeps_it(client, session
     assert f'<div class="field-row__readout">{shown} s</div>' in r.text
     assert f'value="{shown}"' in r.text
     assert float(shown) == stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ({"schema_version": 1, "interval": "6h"}, "Every 6 hours"),
+        ({"schema_version": 1, "interval": "13h"}, "~13 hr"),
+        (None, "None (no domain default)"),
+    ],
+)
+async def test_the_cadence_readout_reads_like_the_item_page(client, session, stored, shown):
+    """CR 5: an off-list interval is labelled through format_interval, not shown raw."""
+    session.add(_make_domain("policy-label.example.com", default_watch_spec=stored))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/policy-label.example.com", headers=_HEADERS)
+
+    readouts = re.findall(r'<div class="field-row__readout">([^<]*)</div>', r.text)
+    assert readouts[1] == shown
