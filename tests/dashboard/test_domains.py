@@ -1691,3 +1691,20 @@ async def test_subscriptions_render_as_a_table(client, session):
     assert re.findall(r'<th class="data-table__th">(\w+)</th>', table) == ["Title", "Status"]
     assert '<span class="badge badge--success">active</span>' in table
     assert '<span class="badge badge--muted">inactive</span>' in table
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [(2.0, "2"), (2.5, "2.5"), (0.1234567, "0.1234567"), (1234567.0, "1234567")],
+)
+async def test_the_interval_renders_exactly_so_a_resave_keeps_it(client, session, stored, shown):
+    """CR 1: a 6-digit ``%g`` rounded the input's value, and Save wrote it back."""
+    session.add(_make_domain("policy-exact.example.com", min_interval_seconds=stored))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/policy-exact.example.com", headers=_HEADERS)
+
+    assert f'<div class="field-row__readout">{shown} s</div>' in r.text
+    assert f'value="{shown}"' in r.text
+    assert float(shown) == stored

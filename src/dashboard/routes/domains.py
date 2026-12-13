@@ -328,6 +328,7 @@ async def detail_domain(
             "offset": page.offset,
             "cadence_labels": CADENCE_LABELS,
             "stored_interval": _stored_interval(domain),
+            "min_interval_text": _seconds_text(domain.min_interval_seconds),
             "fetch_policy_live": producer_enabled(),
             **await _status_context(session, domain),
             "items": item_rows,
@@ -478,6 +479,17 @@ async def update_notes(
 # ---------------------------------------------------------------------------
 
 
+def _seconds_text(seconds: float) -> str:
+    """``min_interval_seconds`` for the readout and the input, exactly (CR 1).
+
+    The shortest text that reads back as the same float, ``.0`` dropped. Not
+    ``%g``: its six significant digits put a rounded value in the input, and
+    Save wrote it back.
+    """
+    text = repr(float(seconds))
+    return text.removesuffix(".0")
+
+
 def _stored_interval(domain: Domain) -> str | None:
     """The stored cadence's ``interval``, or ``None``.
 
@@ -586,6 +598,7 @@ async def update_fetch_policy(
             "domain": domain,
             "cadence_labels": CADENCE_LABELS,
             "stored_interval": _stored_interval(domain),
+            "min_interval_text": _seconds_text(domain.min_interval_seconds),
             "fetch_policy_live": producer_enabled(),
             "swapped": True,
         },

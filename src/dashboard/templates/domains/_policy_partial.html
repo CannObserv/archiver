@@ -21,7 +21,9 @@
    Other… filled in, and `resolve_cadence` passes it back unfloored, so
    re-saving never refuses the value already there. Other… needs JS to show its
    field; the no-JS fallback still posts the listed values. `stored_interval` comes
-   from the route (`_stored_interval`), which tolerates a malformed stored row.
+   from the route (`_stored_interval`), which tolerates a malformed stored row;
+   `min_interval_text` (`_seconds_text`) renders the interval exactly, so a
+   re-save writes back what is stored.
 
    Progressive enhancement: no inline `display:none` on the edit halves, the
    `_notes_partial.html` trade - without Alpine both halves render and each
@@ -35,7 +37,7 @@
     <div class="field-row-group" x-data="editableField">
       <label class="field-row__label" for="policy-min-interval">Minimum interval</label>
       <div class="field-row" x-show="!editing">
-        <div class="field-row__readout">{{ "%g" | format(domain.min_interval_seconds) }} s</div>
+        <div class="field-row__readout">{{ min_interval_text }} s</div>
         <div class="field-row__actions">
           <button type="button" class="btn btn--sm btn--secondary"
                   @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
@@ -49,7 +51,7 @@
                min="0" step="any" required x-ref="field"
                aria-describedby="policy-min-interval-hint"
                class="form-input form-input--sm"
-               value="{{ "%g" | format(domain.min_interval_seconds) }}">
+               value="{{ min_interval_text }}">
         <div class="field-row__actions">
           <button type="button" class="btn btn--sm btn--secondary" @click="cancelEdit()">Cancel</button>
           <button type="submit" class="btn btn--sm btn--primary">Save</button>
