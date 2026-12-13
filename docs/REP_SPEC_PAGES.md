@@ -28,6 +28,6 @@ the same commit. Shared mechanics: [UI.md](UI.md), [HTMX.md](HTMX.md).
 
 **GET `/dashboard/rep-specs/{id}/assignments`** - the Active Assignments section as a standalone fragment, for the poll above (archiver#212). Renders with `swapped=False` so a tick never moves focus.
 
-**POST `/dashboard/rep-specs/{id}/assignments/{aid}/replicate`** - the InfoItem hub's twin, spec-scoped (archiver#171). Issues one replication occasion against the item's latest SourceRevision; the assignment must belong to `{id}` (404 otherwise). Re-renders the whole `rep_specs/_assignments.html` section and moves focus to its heading. Identical outcome handling to the hub route: always 200, always a `showFlash` toast (`success` / `warning` / `error`).
+**POST `/dashboard/rep-specs/{id}/assignments/{aid}/replicate`** - the InfoItem hub's twin, spec-scoped (archiver#171). Issues one replication occasion against the item's latest SourceRevision, recording the clicking operator exactly as the hub does (archiver#653); the assignment must belong to `{id}` (404 otherwise). Re-renders the whole `rep_specs/_assignments.html` section and moves focus to its heading. Identical outcome handling to the hub route: always 200, always a `showFlash` toast (`success` / `warning` / `error`).
 
 It exists because this screen is the natural entry point for "this spec's assignments are all stale", and rendering the state here while forcing a navigation hop per item to act on it makes the diagnosis useless.
