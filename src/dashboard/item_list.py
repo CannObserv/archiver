@@ -46,6 +46,7 @@ from src.core.models import (
 )
 from src.core.services.registry_announcement import announceable_specs_clause
 from src.core.url_canonicalization import canonicalize_url
+from src.dashboard.text_filter import free_text
 
 if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
@@ -213,12 +214,8 @@ def sort_clause(key: str, direction: str) -> ColumnElement:
 
 
 def search_text(q: str | None, name_contains: str | None) -> str | None:
-    """``q``, else the pre-#649 ``name_contains``; stripped, blank is no search.
-
-    A NUL byte is dropped: Postgres text refuses it, and a bound one 500ed the page.
-    """
-    text = (q if q is not None else name_contains or "").replace("\x00", "").strip()
-    return text or None
+    """``q``, else the pre-#649 ``name_contains``, as ``free_text`` reads it."""
+    return free_text(q if q is not None else name_contains)
 
 
 def search_where(text: str) -> ColumnElement[bool]:

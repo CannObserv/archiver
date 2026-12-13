@@ -26,6 +26,7 @@ from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, clamp_pagination, pagination
 from src.dashboard.templating import dashboard_templates
+from src.dashboard.text_filter import free_text
 from src.dashboard.watch_panel import format_interval
 
 router = APIRouter(prefix="/dashboard/domains")
@@ -94,8 +95,9 @@ def _domain_search(q: str | None) -> str | None:
 
     ``source_hostname`` raises on a malformed URL and answers ``None`` on a
     host-less one; either way the raw text stands, and simply matches nothing.
+    ``free_text`` drops a NUL first.
     """
-    text = (q or "").strip()
+    text = free_text(q) or ""
     if "://" in text:
         try:
             return source_hostname(text) or text

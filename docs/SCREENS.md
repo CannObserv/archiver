@@ -314,6 +314,12 @@ app-wide handler in `src/api/errors.py`, which always returns JSON, and HTMX doe
 not swap non-2xx responses, so a 422 on a partial silently does nothing. Clamping
 removes the error path rather than styling it.
 
+**A free-text filter drops a NUL byte** (archiver#649 CR 1): `free_text`
+(`src/dashboard/text_filter.py`) strips it, as Postgres `text` refuses one and a
+bound `%00` 500ed the page. The Information Items `q`, Domains `q`, Information
+Sources `url_contains` and the notification log's `item_name` read through it; a
+new free-text filter does too.
+
 **The params are declared `str`, not `int`, and parsed in the dependency** (#86).
 Under `int` annotations FastAPI coerces *before* the dependency runs, so
 `?limit=abc` answers a browser with a raw JSON envelope. Parsing inside

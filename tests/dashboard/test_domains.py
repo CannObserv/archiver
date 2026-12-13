@@ -143,6 +143,9 @@ async def _domains(session, *names: str, **kwargs) -> None:
         ("http://beta.q-chk.example:8080", ["beta.q-chk.example"]),
         ("%", []),
         ("_", []),
+        # A NUL is dropped, not bound: Postgres text refuses it (#649 CR 1).
+        ("alpha\x00.q-chk", ["alpha.q-chk.example"]),
+        ("https://beta.q-chk\x00.example/", ["beta.q-chk.example"]),
     ],
 )
 async def test_q_is_a_case_insensitive_substring_and_a_url_reduces_to_its_host(

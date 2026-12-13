@@ -109,6 +109,9 @@ async def test_every_row_newest_first(client, session):
         ("item_name=nobody", []),
         ("item_name=", [0, 1, 2, 3]),
         ("item_name=%20%20", [0, 1, 2, 3]),
+        # A NUL is dropped, not bound: Postgres text refuses it (#649 CR 1).
+        ("item_name=oth%00er", [2]),
+        ("item_name=%00", [0, 1, 2, 3]),
         ("item_name=item&status=failed", [2]),
     ],
 )
