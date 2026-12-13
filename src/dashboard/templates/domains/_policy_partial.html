@@ -3,7 +3,9 @@
 
    One view/edit row per field (archiver#647), the `editableField` pattern of
    the InfoItem cadence editor (#181), Name (#583) and Temporal profile (#365):
-   a readout beside Edit, flipping to the control beside Cancel + Save. Each
+   a readout beside Edit, flipping to the control beside Cancel + Save. Cancel
+   and Escape restore the stored value and hand focus back to Edit, as the
+   Name row does (CR 2). Each
    row's form posts only its own field; the route leaves the other as stored.
    It replaced one form saving both fields under a lone Save.
 
@@ -39,21 +41,23 @@
       <div class="field-row" x-show="!editing">
         <div class="field-row__readout">{{ min_interval_text }} s</div>
         <div class="field-row__actions">
-          <button type="button" class="btn btn--sm btn--secondary"
+          <button type="button" class="btn btn--sm btn--secondary" x-ref="edit"
                   @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
                   aria-label="Edit minimum interval">Edit</button>
         </div>
       </div>
       <form class="field-row" x-show="editing"
             hx-post="{{ action }}" hx-target="#policy-section" hx-swap="outerHTML"
-            method="POST" action="{{ action }}">
+            method="POST" action="{{ action }}"
+            @keydown.escape.prevent="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">
         <input id="policy-min-interval" name="min_interval_seconds" type="number"
                min="0" step="any" required x-ref="field"
                aria-describedby="policy-min-interval-hint"
                class="form-input form-input--sm"
                value="{{ min_interval_text }}">
         <div class="field-row__actions">
-          <button type="button" class="btn btn--sm btn--secondary" @click="cancelEdit()">Cancel</button>
+          <button type="button" class="btn btn--sm btn--secondary"
+                  @click="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
           <button type="submit" class="btn btn--sm btn--primary">Save</button>
         </div>
       </form>
@@ -68,20 +72,22 @@
       <div class="field-row" x-show="!editing">
         <div class="field-row__readout">{{ cadence_labels.get(stored_interval) or stored_interval or "None (no domain default)" }}</div>
         <div class="field-row__actions">
-          <button type="button" class="btn btn--sm btn--secondary"
+          <button type="button" class="btn btn--sm btn--secondary" x-ref="edit"
                   @click="editing = true; $nextTick(function () { $refs.field.focus(); })"
                   aria-label="Edit default cadence">Edit</button>
         </div>
       </div>
       <form class="field-row" x-show="editing"
             hx-post="{{ action }}" hx-target="#policy-section" hx-swap="outerHTML"
-            method="POST" action="{{ action }}">
+            method="POST" action="{{ action }}"
+            @keydown.escape.prevent="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">
         {{ cadence_choice("default_interval", "policy-cadence", stored_interval or "", cadence_labels,
                           blank_label="None (no domain default)",
                           select_class="form-select form-select--sm",
                           select_attrs='x-ref="field" aria-describedby="policy-cadence-hint"') }}
         <div class="field-row__actions">
-          <button type="button" class="btn btn--sm btn--secondary" @click="cancelEdit()">Cancel</button>
+          <button type="button" class="btn btn--sm btn--secondary"
+                  @click="cancelEdit(); $nextTick(function () { $refs.edit.focus(); })">Cancel</button>
           <button type="submit" class="btn btn--sm btn--primary">Save</button>
         </div>
       </form>

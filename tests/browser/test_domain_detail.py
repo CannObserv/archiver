@@ -91,10 +91,23 @@ async def test_a_policy_row_edits_saves_and_cancels(open_page: OpenPage, factory
     box = section.locator("#policy-min-interval")
     await expect(box).to_be_focused()
     await box.fill("7")
-    # Cancel discards client-side.
+    # Cancel discards client-side and hands focus back to Edit (CR 2).
+    edit = section.get_by_role("button", name="Edit minimum interval")
     await section.get_by_role("button", name="Cancel").first.click()
     await expect(readouts.first).to_have_text("2 s")
     await expect(box).to_have_value("2")
+    await expect(edit).to_be_focused()
+    # Escape does the same.
+    await edit.click()
+    await box.fill("9")
+    await box.press("Escape")
+    await expect(box).to_have_value("2")
+    await expect(edit).to_be_focused()
+
+    cadence_edit = section.get_by_role("button", name="Edit default cadence")
+    await cadence_edit.click()
+    await section.locator("#policy-cadence").press("Escape")
+    await expect(cadence_edit).to_be_focused()
 
     await section.get_by_role("button", name="Edit minimum interval").click()
     await box.fill("5")
