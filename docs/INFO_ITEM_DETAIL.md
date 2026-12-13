@@ -76,24 +76,15 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
 
 ## The list's Status
 
-The Information Items list (PAGES.md) shows one **Status** word per item (archiver#649). It reads the same facts as the Watcher panel above, and the first rule that matches wins:
+The Information Items list (PAGES.md) shows one **Status** word per item (archiver#649), read off the facts this panel reads; the first match wins:
 
-1. `archived`: the item is archived (#361).
-2. `host archived`, then `host paused`: the host's Domain is archived or paused (#360; #647's words).
-3. `not watching`: the item is outside the announced set, the panel's `not_watching`. It is judged before the status row, as the panel judges it.
-4. `paused`: the item's own pause, or Watcher's applied one (a resume still in flight).
-5. `no status`: the panel's `no_status`.
-6. Watcher's health:
-   - `ok`;
-   - `not checked yet` when health is NULL or `unknown`;
-   - anything else is not healthy, and the cell shows the token verbatim (`error`).
+1. `archived` (#361); then `host archived`, `host paused` (#360, #647's words).
+2. `not watching`: the panel's `not_watching`, judged before the status row as the panel judges it.
+3. `paused`: the item's own pause or Watcher's applied one (a resume in flight).
+4. `no status`: the panel's `no_status`.
+5. Health: `ok`; `not checked yet` for NULL or `unknown`; any other token is not healthy and shows verbatim (`error`).
 
-Drift and pending badges stay on this page. `src/dashboard/item_list.py` holds the ladder twice:
-
-- `status_expr`, the SQL behind the cell, the `status=` filter and the sort;
-- `status_from_watch`, read off `build_watch_context`'s output.
-
-`tests/dashboard/test_item_list.py` holds the two equal across every case. The sort rank is separate from that precedence: ascending runs not healthy, no status, not checked yet, not watching, paused, host paused, host archived, archived, ok.
+Drift and pending badges stay on this page. `src/dashboard/item_list.py` holds the ladder in SQL and over `build_watch_context`'s output, with its sort rank; `tests/dashboard/test_item_list.py` holds the two equal.
 
 ## Partial templates and swap targets
 

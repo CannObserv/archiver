@@ -202,12 +202,7 @@ Each control applies itself; no Filter button (the notification log, archiver#63
 
 ## A column that sorts
 
-The Domains list's Domain column (archiver#645), the first. The Information Items list (#649) is the second, and the first where every column sorts:
-
-- Its `<th>` labels are all links. A link opens its column at that column's natural direction: ascending for text and Status, newest first for timestamps. Only the sorted column carries `aria-sort`.
-- It sorts in SQL `NULLS LAST` both ways.
-
-The next sortable table follows these.
+The Domains list's Domain column (archiver#645); then the Information Items list (#649), where every `<th>` is a link opening its column at its natural direction (text and Status ascending, timestamps newest first), `NULLS LAST` both ways. The next sortable table follows these.
 
 - **Params** `sort=<column>&dir=asc|desc`, checked against a dict of sortable columns; an unknown value is the default, never a 422 (SCREENS.md: the dashboard clamps). The query ends in the primary key: the #149 `order_by` guard can't read a column from a variable, and a non-unique column needs the tie-break.
 - **The default leaves the URL:** both params are emitted together, and only off the default (`_sort_params`, `routes/domains.py`).
