@@ -213,8 +213,11 @@ def sort_clause(key: str, direction: str) -> ColumnElement:
 
 
 def search_text(q: str | None, name_contains: str | None) -> str | None:
-    """``q``, else the pre-#649 ``name_contains``; stripped, blank is no search."""
-    text = (q if q is not None else name_contains or "").strip()
+    """``q``, else the pre-#649 ``name_contains``; stripped, blank is no search.
+
+    A NUL byte is dropped: Postgres text refuses it, and a bound one 500ed the page.
+    """
+    text = (q if q is not None else name_contains or "").replace("\x00", "").strip()
     return text or None
 
 

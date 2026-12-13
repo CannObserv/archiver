@@ -435,6 +435,17 @@ async def test_list_search_treats_wildcards_literally(client, session):
 
 
 @pytest.mark.asyncio
+async def test_list_search_drops_a_nul_byte_rather_than_500(client, session):
+    """Postgres text refuses NUL: a bound ``%\\x00%`` 500ed the page (#649 CR 1)."""
+    session.add_all([_make_item("Nul Canary"), _make_item("Other Kestrel")])
+    await session.flush()
+
+    assert (await _get_list(client, "?q=Nul%00%20Canary")).names() == ["Nul Canary"]
+    page = await _get_list(client, "?q=%00")
+    assert {"Nul Canary", "Other Kestrel"} <= set(page.names())
+
+
+@pytest.mark.asyncio
 async def test_list_name_contains_is_the_legacy_search(client, session):
     session.add_all([_make_item("Alpha Canary"), _make_item("Beta Kestrel")])
     await session.flush()
