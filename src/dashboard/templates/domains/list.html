@@ -31,7 +31,7 @@
       <label class="text-sm">Status
         <select name="status" class="form-select" style="width:auto;">
           <option value="">All</option>
-          {% for value in ("active", "inactive", "archived") %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ value | capitalize }}</option>{% endfor %}
+          {% for value in ("active", "paused", "archived") %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ value | capitalize }}</option>{% endfor %}
         </select>
       </label>
       {% for name, value in sort_params.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
@@ -73,7 +73,7 @@
             {% if domain.archived_at %}
             <span class="badge badge--warning">archived</span>
             {% elif not domain.is_active %}
-            <span class="badge badge--muted">inactive</span>
+            <span class="badge badge--muted">paused</span>
             {% else %}
             <span class="badge badge--success">active</span>
             {% endif %}

@@ -1,4 +1,5 @@
-"""Dashboard — Domain pages (list, detail, archive/restore, notes and fetch-policy edit)."""
+"""Dashboard — Domain pages (list, detail, pause/resume, archive/restore, notes and
+fetch-policy edit)."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_db_session
 from src.core.models import InfoItem, InfoItemSource, InfoSource, NotificationSubscription
 from src.core.models.domain import Domain
-from src.core.services.domain_policy import update_domain
+from src.core.services.domain_policy import count_items_following_host, update_domain
 from src.core.services.fetch_policy import producer_enabled
 from src.core.services.registry_announcement import domain_suspended
 from src.core.url_canonicalization import source_hostname
@@ -68,15 +69,18 @@ async def _get_domain_or_404(name: str, session: AsyncSession) -> Domain:
 # ---------------------------------------------------------------------------
 
 
-#: Status filter values, matching the list's badge (archived, then inactive,
+#: Status filter values, matching the list's badge (archived, then paused,
 #: then active): a value lists exactly the rows that wear its badge (#645).
+#: "paused" is ``is_active = false``, the Pause/Resume control's word (#647).
 _STATUS_WHERE = {
     "active": (Domain.is_active.is_(True), Domain.archived_at.is_(None)),
-    "inactive": (Domain.is_active.is_(False), Domain.archived_at.is_(None)),
+    "paused": (Domain.is_active.is_(False), Domain.archived_at.is_(None)),
     "archived": (Domain.archived_at.is_not(None),),
 }
 #: The pre-#645 ``is_active=`` links, read on the badge's meaning.
-_LEGACY_IS_ACTIVE = {"true": "active", "false": "inactive"}
+_LEGACY_IS_ACTIVE = {"true": "active", "false": "paused"}
+#: The pre-#647 status value, before the badge said "paused".
+_LEGACY_STATUS = {"inactive": "paused"}
 #: Sortable columns; one today. The query ends in ``Domain.id`` whatever the
 #: column: the #149 guard can't read a column from a variable, and the next,
 #: non-unique column needs the tie-break anyway.
@@ -100,7 +104,8 @@ def _domain_search(q: str | None) -> str | None:
 
 
 def _domain_status(status: str | None, is_active: str | None) -> str | None:
-    """A known ``status``, else the legacy ``is_active`` alias, else no filter."""
+    """A known ``status`` or its legacy name, else the ``is_active`` alias, else no filter."""
+    status = _LEGACY_STATUS.get(status or "", status)
     if status in _STATUS_WHERE:
         return status
     return _LEGACY_IS_ACTIVE.get(is_active or "")
@@ -324,7 +329,7 @@ async def detail_domain(
             "cadence_labels": CADENCE_LABELS,
             "stored_interval": _stored_interval(domain),
             "fetch_policy_live": producer_enabled(),
-            "suspended": domain_suspended(domain),
+            **await _status_context(session, domain),
             "items": item_rows,
             "item_total": item_total,
             "item_has_more": item_has_more,
@@ -341,6 +346,85 @@ async def detail_domain(
             ),
         },
     )
+
+
+async def _status_context(session: AsyncSession, domain: Domain) -> dict[str, object]:
+    """What ``domains/_status_partial.html`` reads beyond the domain (archiver#647).
+
+    ``follow_count`` - the items a pause would announce paused - is read only
+    while Pause is offered: an active, unarchived host.
+    """
+    offers_pause = domain.is_active and domain.archived_at is None
+    return {
+        "suspended": domain_suspended(domain),
+        "follow_count": (
+            await count_items_following_host(session, domain.name) if offers_pause else 0
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# POST /dashboard/domains/{name}/active  (HTMX pause/resume, archiver#647)
+# ---------------------------------------------------------------------------
+
+_ACTIVE_VALUES = {"true": True, "false": False}
+
+
+@router.post("/{name}/active")
+async def set_domain_active(
+    name: str,
+    request: Request,
+    active: str = Form(default=""),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    """Pause (``active=false``) or resume (``active=true``) the host.
+
+    Writes ``is_active`` through ``update_domain``, which announces on
+    ``info.registry`` the host's items whose resolved ``active`` moves
+    (archiver#360). Refused, writing nothing, on an archived host - the archive
+    suspends it either way, so Restore comes first - or an unknown direction.
+
+    HTMX requests get ``_status_partial.html`` (badge, control, suspended line)
+    and a toast, success or refusal, with focus moved to ``#domain-heading``.
+    Non-HTMX requests get POST→303 back to detail; a refusal is then silent.
+    """
+    domain = await _get_domain_or_404(name, session)
+    if domain.archived_at is not None:
+        refusal = "This host is archived: restore it first."
+    elif active not in _ACTIVE_VALUES:
+        refusal = "Choose pause or resume."
+    else:
+        refusal = None
+        domain = await update_domain(
+            session, name, {"is_active": _ACTIVE_VALUES[active]}, create=False
+        )
+        if domain is None:  # deleted since the read above
+            raise DashboardNotFound(f"Domain {name!r} not found")
+        await session.commit()
+        await session.refresh(domain)
+
+    if not request.headers.get("HX-Request"):
+        return RedirectResponse(url=f"/dashboard/domains/{name}", status_code=303)
+
+    response = _templates.TemplateResponse(
+        request,
+        "domains/_status_partial.html",
+        {
+            "user": user,
+            "domain": domain,
+            **await _status_context(session, domain),
+            "swapped": True,
+        },
+    )
+    if refusal is not None:
+        flash = {"level": "error", "body": refusal}
+    elif domain.is_active:
+        flash = {"level": "success", "body": f"Resumed {name}: its items are announced as before."}
+    else:
+        flash = {"level": "success", "body": f"Paused {name}: its items are announced paused."}
+    response.headers["HX-Trigger"] = json.dumps({"showFlash": flash})
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -406,11 +490,18 @@ def _stored_interval(domain: Domain) -> str | None:
     return interval if isinstance(interval, str) else None
 
 
-def _policy_refusal(
-    domain: Domain, min_interval_seconds: str, default_interval: str, default_interval_other: str
-) -> tuple[str | None, str]:
-    """``(refusal, interval)``: why the posted policy is refused (``None`` when
-    it may be stored), and the cadence to store (``""`` clears it).
+def _policy_changes(
+    domain: Domain,
+    min_interval_seconds: str | None,
+    default_interval: str | None,
+    default_interval_other: str,
+) -> tuple[str | None, dict[str, object]]:
+    """``(refusal, changes)``: why the post is refused (``None`` when it may be
+    stored), and the columns to write.
+
+    Each field is its own view/edit row (archiver#647), so a post carries one
+    field or both; an absent field is left as stored, and a post with neither
+    is refused. A blank ``default_interval`` clears the cadence.
 
     The cadence goes through ``resolve_cadence`` like the item cadence editor
     (archiver#614): a listed value, or Other… held to the grammar and a
@@ -418,23 +509,32 @@ def _policy_refusal(
     unfloored - an imported or API-set value must not strand the operator on
     re-save. The API takes the full grammar.
     """
-    try:
-        seconds = float(min_interval_seconds)
-    except ValueError:
-        return "The minimum interval must be a number of seconds.", ""
-    if not math.isfinite(seconds) or seconds < 0:
-        return "The minimum interval must be a finite number of seconds, 0 or more.", ""
-    try:
-        interval = resolve_cadence(
-            default_interval, default_interval_other, stored=_stored_interval(domain)
+    changes: dict[str, object] = {}
+    if min_interval_seconds is None and default_interval is None:
+        return "Nothing to save.", changes
+    if min_interval_seconds is not None:
+        try:
+            seconds = float(min_interval_seconds.strip())
+        except ValueError:
+            return "The minimum interval must be a number of seconds.", changes
+        if not math.isfinite(seconds) or seconds < 0:
+            return "The minimum interval must be a finite number of seconds, 0 or more.", changes
+        changes["min_interval_seconds"] = seconds
+    if default_interval is not None:
+        try:
+            interval = resolve_cadence(
+                default_interval.strip(), default_interval_other, stored=_stored_interval(domain)
+            )
+        except CadenceRefused as e:
+            return str(e), {}
+        if interval:
+            ok, _errors = validate_domain_watch_spec({"schema_version": 1, "interval": interval})
+            if not ok:
+                return f"“{interval}” is not a valid interval.", {}
+        changes["default_watch_spec"] = (
+            {"schema_version": 1, "interval": interval} if interval else None
         )
-    except CadenceRefused as e:
-        return str(e), ""
-    if interval:
-        ok, _errors = validate_domain_watch_spec({"schema_version": 1, "interval": interval})
-        if not ok:
-            return f"“{interval}” is not a valid interval.", ""
-    return None, interval
+    return None, changes
 
 
 @router.post("/{name}/fetch-policy")
@@ -447,30 +547,29 @@ async def update_fetch_policy(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """Store the host's minimum interval (live since F1) and default cadence (live, #364).
+    """Store the host's minimum interval (live since F1) and/or default cadence (live, #364).
 
-    An empty ``default_interval`` clears the cadence. HTMX requests get the
-    re-rendered ``_policy_partial.html`` and a toast, success or refusal; a
-    refusal writes nothing. Non-HTMX requests get POST→303 back to detail, the
-    notes row's fallback - a refusal is then silent (the page shows the stored
-    values), the price of a no-JS path on an operator screen.
+    Each row posts its own field (archiver#647); a field absent from the post is
+    left as stored, so an interval-only save touches no ``ANNOUNCING_COLUMNS``
+    and takes no item locks. An empty ``default_interval`` clears the cadence.
+    HTMX requests get the re-rendered ``_policy_partial.html`` and a toast,
+    success or refusal; a refusal writes nothing. Non-HTMX requests get POST→303
+    back to detail, the notes row's fallback - a refusal is then silent (the
+    page shows the stored values), the price of a no-JS path on an operator
+    screen.
     """
     domain = await _get_domain_or_404(name, session)
-    refusal, interval = _policy_refusal(
-        domain, min_interval_seconds.strip(), default_interval.strip(), default_interval_other
+    # Presence, not value: FastAPI hands a blank field its default, and a blank
+    # cadence is a real post (it clears the cadence).
+    posted = (await request.form()).keys()
+    refusal, changes = _policy_changes(
+        domain,
+        min_interval_seconds if "min_interval_seconds" in posted else None,
+        default_interval if "default_interval" in posted else None,
+        default_interval_other,
     )
     if refusal is None:
-        domain = await update_domain(
-            session,
-            name,
-            {
-                "min_interval_seconds": float(min_interval_seconds),
-                "default_watch_spec": (
-                    {"schema_version": 1, "interval": interval} if interval else None
-                ),
-            },
-            create=False,
-        )
+        domain = await update_domain(session, name, changes, create=False)
         if domain is None:  # deleted since the read above (CR 4)
             raise DashboardNotFound(f"Domain {name!r} not found")
         await session.commit()

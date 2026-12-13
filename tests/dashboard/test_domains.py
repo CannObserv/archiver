@@ -10,9 +10,16 @@ import pytest
 from sqlalchemy import select
 from ulid import ULID
 
-from src.core.models import InfoItem, InfoItemSource, InfoSource
+from src.core.models import (
+    ChangesOutboxRow,
+    InfoItem,
+    InfoItemSource,
+    InfoSource,
+    NotificationSubscription,
+)
 from src.core.models.domain import Domain
 from src.core.services import fetch_policy
+from src.core.services.registry_announcement import INFO_REGISTRY_TOPIC
 
 _HEADERS = {"X-ExeDev-UserID": "ext-dom", "X-ExeDev-Email": "dom@example.com"}
 
@@ -331,10 +338,12 @@ async def test_pagination_carries_q_status_sort_and_dir(client, session):
             ],
         ),
         ("status=active", ["live.st-chk.example"]),
+        ("status=paused", ["off.st-chk.example"]),
+        # archiver#647: the pre-"paused" value is still honoured.
         ("status=inactive", ["off.st-chk.example"]),
         ("status=archived", ["arch.st-chk.example", "both.st-chk.example"]),
         (
-            "status=paused",
+            "status=bogus",
             [
                 "arch.st-chk.example",
                 "both.st-chk.example",
@@ -371,10 +380,10 @@ async def test_the_status_select_offers_the_badge_values(client, session):
     assert [(v, label) for v, _, label in options] == [
         ("", "All"),
         ("active", "Active"),
-        ("inactive", "Inactive"),
+        ("paused", "Paused"),
         ("archived", "Archived"),
     ]
-    assert [v for v, sel, _ in options if sel] == ["inactive"]
+    assert [v for v, sel, _ in options if sel] == ["paused"]
     assert 'name="is_active"' not in form
     assert "onchange" not in form
 
@@ -898,12 +907,20 @@ async def test_domain_detail_badges_an_archived_item(client, session):
 
 
 @pytest.mark.asyncio
-async def test_domain_detail_items_section_sits_between_header_and_sources(client, session):
+async def test_domain_detail_sections_run_header_subscriptions_items_sources(client, session):
+    """archiver#647: subscriptions sit between the header card and the items."""
     await _domain_with_items(session, "items-order.example.com", 1)
 
     r = await client.get("/dashboard/domains/items-order.example.com", headers=_HEADERS)
     assert r.status_code == 200
-    assert r.text.index("Information Items (") < r.text.index("Information Sources (")
+    marks = [
+        'id="policy-section"',
+        "Notification subscriptions (",
+        "Information Items (",
+        "Information Sources (",
+        "danger-zone",
+    ]
+    assert [r.text.index(m) for m in marks] == sorted(r.text.index(m) for m in marks)
 
 
 @pytest.mark.asyncio
@@ -1021,16 +1038,23 @@ async def test_domain_detail_shows_fetch_policy_and_where_each_takes_effect(clie
     assert 'id="policy-section"' in r.text
     assert 'value="2.5"' in r.text
     assert re.search(r'<option value="6h"\s+selected', r.text)
-    assert "#366" in r.text and "#364" in r.text  # where each takes effect
+    # archiver#647: read-only first, a readout per field.
+    readouts = re.findall(r'<div class="field-row__readout">([^<]*)</div>', r.text)
+    assert readouts == ["2.5 s", "Every 6 hours"]
+    # A brief hint per field, not the paragraph.
+    assert "Least time between requests to this host." in r.text
+    assert "checked when they set no cadence of their own" in r.text
+    assert "a save re-announces them" not in r.text
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("flag", [None, "1"])
-async def test_fetch_policy_copy_follows_the_producer_flag(client, session, monkeypatch, flag):
-    """archiver#366, #438: the interval's copy follows this process's flag.
+async def test_fetch_policy_hint_follows_the_producer_flag(client, session, monkeypatch, flag):
+    """archiver#366, #438, #647: the interval's hint follows this process's flag.
 
-    Since F1 only ``archiver.service`` sets it, so the flag-off copy is a dev or
-    test process's, and Watcher no longer produces anywhere."""
+    Since F1 only ``archiver.service`` sets it, so the flag-off clause is a dev
+    or test process's. The cadence's hint carries no flag clause: it rides
+    info.registry, which has no producer flag (#364)."""
     if flag is None:
         monkeypatch.delenv(fetch_policy.PRODUCER_ENV, raising=False)
     else:
@@ -1042,21 +1066,18 @@ async def test_fetch_policy_copy_follows_the_producer_flag(client, session, monk
     saved = await client.post(
         "/dashboard/domains/policy-flag.example.com/fetch-policy",
         headers={**_HEADERS, "HX-Request": "true"},
-        data={"min_interval_seconds": "2", "default_interval": ""},
+        data={"min_interval_seconds": "2"},
     )
 
     for text in (detail.text, saved.text):
         if flag is None:
-            assert "This process does not publish" in text
-            assert "Watcher" not in text
-            assert "Archiver publishes it on" not in text
+            assert "Stored only: this process doesn’t publish it (#366)." in text
+            assert "Published on" not in text
         else:
-            assert "Watcher's value applies" not in text
-            assert "Archiver publishes it on <code>content.fetch-policy</code>" in text
-        # The cadence is live wherever the process runs (#364): announced on
-        # info.registry, which has no producer flag.
-        assert "announced on <code>info.registry</code>" in text
-        assert "flip F2" not in text
+            assert "Published on <code>content.fetch-policy</code>." in text
+            assert "doesn’t publish" not in text
+        assert "Watcher" not in text
+        assert "checked when they set no cadence of their own" in text
 
 
 @pytest.mark.asyncio
@@ -1305,4 +1326,368 @@ async def test_the_suspension_line_follows_domain_suspended(client, session, kwa
 
     r = await client.get(f"/dashboard/domains/{name}", headers=_HEADERS)
 
-    assert ("announced paused" in r.text) is shown
+    assert ("Suspended: every item on this host is announced paused." in r.text) is shown
+
+
+# ---------------------------------------------------------------------------
+# archiver#647: heading, status control, policy rows, subscriptions
+# ---------------------------------------------------------------------------
+
+
+def _status(text: str) -> str:
+    """The ``#domain-status`` region: the detail grid and the suspended line."""
+    start = text.index('id="domain-status"')
+    return text[start : text.index("<!-- /domain-status -->", start)]
+
+
+async def _host_with_mixed_items(session, host: str, **domain_kwargs) -> list[InfoItem]:
+    """Three items on ``host``: one following it, one paused, one archived."""
+    session.add(_make_domain(host, **domain_kwargs))
+    await session.flush()
+    items = [
+        InfoItem(name=f"{host} follows"),
+        InfoItem(name=f"{host} paused", watch_active=False),
+        InfoItem(name=f"{host} archived", archived_at=datetime.now(UTC)),
+    ]
+    for i, item in enumerate(items):
+        src = _make_source(f"https://{host}/{i}", host)
+        session.add_all([src, item])
+        await session.flush()
+        session.add(_bind(item, src))
+    await session.flush()
+    return items
+
+
+async def _registry_rows(session, items: list[InfoItem]) -> dict[str, bool | None]:
+    """The latest ``info.registry`` ``active`` each of ``items`` was announced with."""
+    ids = [str(i.info_item_id) for i in items]
+    rows = (
+        await session.execute(
+            select(ChangesOutboxRow.payload)
+            .where(ChangesOutboxRow.topic == INFO_REGISTRY_TOPIC)
+            .where(ChangesOutboxRow.payload["info_item_id"].astext.in_(ids))
+            .order_by(ChangesOutboxRow.id)
+        )
+    ).scalars()
+    return {p["info_item_id"]: p["active"] for p in rows}
+
+
+@pytest.mark.asyncio
+async def test_the_heading_is_the_plain_name_without_copy(client, session):
+    session.add(_make_domain("no-copy.example.com"))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/no-copy.example.com", headers=_HEADERS)
+
+    heading = r.text.split('id="domain-heading"')[1].split("</h1>")[0]
+    assert heading.endswith(">no-copy.example.com")
+    assert "Copy" not in heading and "clipboard" not in heading
+    assert "Open ↗" in r.text
+
+
+@pytest.mark.asyncio
+async def test_an_active_host_offers_pause_with_a_confirm_naming_the_items_that_move(
+    client, session
+):
+    """Only the item that follows its host moves: paused and archived ones announce
+    false either way (``_active_follows_host``)."""
+    await _host_with_mixed_items(session, "pause-offer.example.com")
+
+    r = await client.get("/dashboard/domains/pause-offer.example.com", headers=_HEADERS)
+
+    status = _status(r.text)
+    assert '<span class="badge badge--success">active</span>' in status
+    assert 'hx-post="/dashboard/domains/pause-offer.example.com/active"' in status
+    assert 'name="active" value="false"' in status
+    assert ">Pause</button>" in status
+    assert (
+        'hx-confirm="Pause pause-offer.example.com? Its 1 watched item will be announced paused."'
+        in status
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("count", "sentence"),
+    [
+        (0, "No watched items will be announced paused."),
+        (2, "Its 2 watched items will be announced paused."),
+    ],
+)
+async def test_the_pause_confirm_counts_in_words(client, session, count, sentence):
+    host = f"pause-count-{count}.example.com"
+    await _domain_with_items(session, host, count)
+
+    r = await client.get(f"/dashboard/domains/{host}", headers=_HEADERS)
+
+    assert f'hx-confirm="Pause {host}? {sentence}"' in _status(r.text)
+
+
+@pytest.mark.asyncio
+async def test_a_paused_host_offers_resume_without_a_confirm(client, session):
+    session.add(_make_domain("resume-offer.example.com", is_active=False))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/resume-offer.example.com", headers=_HEADERS)
+
+    status = _status(r.text)
+    assert '<span class="badge badge--muted">paused</span>' in status
+    assert "inactive" not in status
+    assert 'name="active" value="true"' in status
+    assert ">Resume</button>" in status
+    assert "hx-confirm" not in status
+    # The suspended line rides the same swapped region.
+    assert "announced paused" in status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("is_active", "paused_badge"), [(True, False), (False, True)])
+async def test_an_archived_host_offers_restore_alone_and_badges_a_pause_under_it(
+    client, session, is_active, paused_badge
+):
+    """Archived and paused is reachable now: Restore would bring it back paused."""
+    host = f"arch-{is_active}.example.com"
+    session.add(_make_domain(host, is_active=is_active, archived_at=datetime.now(UTC)))
+    await session.flush()
+
+    r = await client.get(f"/dashboard/domains/{host}", headers=_HEADERS)
+
+    status = _status(r.text)
+    assert '<span class="badge badge--warning">archived</span>' in status
+    assert ('<span class="badge badge--muted">paused</span>' in status) is paused_badge
+    assert f"/dashboard/domains/{host}/restore" in status
+    assert "/active" not in status
+
+
+@pytest.mark.asyncio
+async def test_pause_suspends_the_host_and_announces_the_items_that_move(client, session):
+    items = await _host_with_mixed_items(session, "pause-do.example.com")
+
+    r = await client.post(
+        "/dashboard/domains/pause-do.example.com/active",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"active": "false"},
+    )
+
+    assert r.status_code == 200
+    assert 'id="domain-status"' in r.text
+    assert ">Resume</button>" in r.text
+    assert 'getElementById("domain-heading")' in r.text
+    assert '"level": "success"' in r.headers["HX-Trigger"]
+    domain = (await session.execute(_domain_q("pause-do.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.is_active is False
+    # Only the item following its host moved; the other two announce false either way.
+    assert await _registry_rows(session, items) == {str(items[0].info_item_id): False}
+
+
+@pytest.mark.asyncio
+async def test_resume_reactivates_the_host_and_reannounces_its_items(client, session):
+    items = await _host_with_mixed_items(session, "resume-do.example.com", is_active=False)
+
+    r = await client.post(
+        "/dashboard/domains/resume-do.example.com/active",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"active": "true"},
+    )
+
+    assert '"level": "success"' in r.headers["HX-Trigger"]
+    assert ">Pause</button>" in r.text
+    domain = (await session.execute(_domain_q("resume-do.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.is_active is True
+    assert await _registry_rows(session, items) == {str(items[0].info_item_id): None}
+
+
+@pytest.mark.asyncio
+async def test_pause_refuses_on_an_archived_host_and_writes_nothing(client, session):
+    items = await _host_with_mixed_items(
+        session, "pause-arch.example.com", archived_at=datetime.now(UTC)
+    )
+
+    r = await client.post(
+        "/dashboard/domains/pause-arch.example.com/active",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"active": "false"},
+    )
+
+    assert r.status_code == 200
+    trigger = r.headers["HX-Trigger"]
+    assert '"level": "error"' in trigger and "restore it first" in trigger
+    domain = (await session.execute(_domain_q("pause-arch.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.is_active is True
+    assert await _registry_rows(session, items) == {}
+
+
+@pytest.mark.asyncio
+async def test_pause_refuses_an_unknown_direction(client, session):
+    session.add(_make_domain("pause-bad.example.com"))
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/pause-bad.example.com/active",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"active": "maybe"},
+    )
+
+    assert '"level": "error"' in r.headers["HX-Trigger"]
+    domain = (await session.execute(_domain_q("pause-bad.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.is_active is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archived", [False, True])
+async def test_pause_without_htmx_redirects(client, session, archived):
+    kwargs = {"archived_at": datetime.now(UTC)} if archived else {}
+    session.add(_make_domain(f"pause-nojs-{archived}.example.com", **kwargs))
+    await session.flush()
+
+    r = await client.post(
+        f"/dashboard/domains/pause-nojs-{archived}.example.com/active",
+        headers=_HEADERS,
+        data={"active": "false"},
+        follow_redirects=False,
+    )
+
+    assert r.status_code == 303
+    assert r.headers["location"] == f"/dashboard/domains/pause-nojs-{archived}.example.com"
+    domain = (await session.execute(_domain_q(f"pause-nojs-{archived}.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert domain.is_active is archived  # an archived host is refused, unchanged
+
+
+@pytest.mark.asyncio
+async def test_pause_404_when_absent(client):
+    r = await client.post(
+        "/dashboard/domains/nope.example.com/active", headers=_HEADERS, data={"active": "false"}
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_status_region_focus_script_is_swap_only(client, session):
+    session.add(_make_domain("status-focus.example.com"))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/status-focus.example.com", headers=_HEADERS)
+
+    assert 'getElementById("domain-heading")' not in r.text
+
+
+def _policy_forms(text: str) -> list[str]:
+    return re.findall(r'<form class="field-row".*?</form>', text, flags=re.S)
+
+
+@pytest.mark.asyncio
+async def test_each_policy_field_is_its_own_view_edit_row(client, session):
+    """No lone two-field Save: each row edits and posts its own field."""
+    session.add(_make_domain("policy-rows.example.com"))
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/policy-rows.example.com", headers=_HEADERS)
+
+    section = r.text.split('id="policy-section"')[1]
+    assert section.count('x-data="editableField"') == 2
+    forms = _policy_forms(section)
+    assert len(forms) == 2
+    interval, cadence = forms
+    assert 'name="min_interval_seconds"' in interval and "default_interval" not in interval
+    assert 'name="default_interval"' in cadence and "min_interval_seconds" not in cadence
+    for form in forms:
+        # The no-JS fallback posts each form normally.
+        assert (
+            'method="POST" action="/dashboard/domains/policy-rows.example.com/fetch-policy"' in form
+        )
+        assert ">Cancel</button>" in form and ">Save</button>" in form
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("posted", "expected"),
+    [
+        ({"min_interval_seconds": "4"}, (4.0, {"schema_version": 1, "interval": "6h"})),
+        ({"default_interval": "1d"}, (2.0, {"schema_version": 1, "interval": "1d"})),
+        ({"default_interval": ""}, (2.0, None)),
+    ],
+)
+async def test_a_policy_row_saves_only_its_own_field(client, session, posted, expected):
+    session.add(
+        _make_domain(
+            "policy-one.example.com",
+            min_interval_seconds=2.0,
+            default_watch_spec={"schema_version": 1, "interval": "6h"},
+        )
+    )
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/policy-one.example.com/fetch-policy",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data=posted,
+    )
+
+    assert '"level": "success"' in r.headers["HX-Trigger"]
+    domain = (await session.execute(_domain_q("policy-one.example.com"))).scalar_one()
+    await session.refresh(domain)
+    assert (domain.min_interval_seconds, domain.default_watch_spec) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_policy_post_with_neither_field_is_refused(client, session):
+    session.add(_make_domain("policy-none.example.com"))
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/policy-none.example.com/fetch-policy",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={},
+    )
+
+    assert '"level": "error"' in r.headers["HX-Trigger"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_policy_row_comes_back_showing_the_stored_value(client, session):
+    session.add(_make_domain("policy-back.example.com", min_interval_seconds=2.0))
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/policy-back.example.com/fetch-policy",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"min_interval_seconds": "-3"},
+    )
+
+    assert '"level": "error"' in r.headers["HX-Trigger"]
+    assert '<div class="field-row__readout">2 s</div>' in r.text
+    assert 'value="2"' in r.text
+
+
+@pytest.mark.asyncio
+async def test_subscriptions_render_as_a_table(client, session):
+    domain = _make_domain("subs-table.example.com")
+    session.add(domain)
+    await session.flush()
+    session.add_all(
+        [
+            NotificationSubscription(
+                title=title,
+                scope="domain",
+                domain_id=domain.id,
+                events=["change_detected"],
+                remote_channel_id="01M5APS9R7A0QEDB9522MRA4CT",
+                is_active=active,
+            )
+            for title, active in (("On", True), ("Off", False))
+        ]
+    )
+    await session.flush()
+
+    r = await client.get("/dashboard/domains/subs-table.example.com", headers=_HEADERS)
+
+    table = r.text.split('aria-label="Notification subscriptions on subs-table.example.com"')[2]
+    table = table.split("</table>")[0]
+    assert re.findall(r'<th class="data-table__th">(\w+)</th>', table) == ["Title", "Status"]
+    assert '<span class="badge badge--success">active</span>' in table
+    assert '<span class="badge badge--muted">inactive</span>' in table
