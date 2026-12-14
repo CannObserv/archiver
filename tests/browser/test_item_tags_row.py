@@ -42,7 +42,9 @@ async def test_the_tag_input_spans_the_row_and_fits_the_card(
 
     row = await page.locator("#ii-tags").bounding_box()
     field = await page.locator("#ii-tags-input").bounding_box()
-    add = await page.get_by_role("button", name="Add", exact=True).bounding_box()
+    add = (
+        await page.locator("#ii-tags").get_by_role("button", name="Add", exact=True).bounding_box()
+    )
     card = await page.locator("section[aria-label='Overview'] .entity-card").bounding_box()
     assert row is not None and field is not None and add is not None and card is not None
 
