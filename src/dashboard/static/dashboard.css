@@ -552,9 +552,11 @@ a.badge:hover { text-decoration: underline; }
 .tag-chip__remove:hover,
 .tag-chip__remove:focus-visible { color: var(--color-danger); }
 .tag-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-/* The input takes the row beside Add, as Name's does in its .field-row
-   (archiver#652); min-width: 0 lets it shrink rather than wrap Add at 320 px. */
-.tag-add .form-input { flex: 1 1 auto; min-width: 0; }
+/* The input takes the row beside Add (archiver#652). A zero basis, because a
+   wrapping flex line breaks on the basis: `auto` would be the input's
+   intrinsic width, and Add would wrap once the row got narrower than it.
+   min-width: 0 then lets it shrink below that width too. */
+.tag-add .form-input { flex: 1 1 0; min-width: 0; }
 .tag-add [role="alert"] { flex-basis: 100%; }
 
 /* ─── Status pills (SourceRevision cache state) ──────────────────────────── */
