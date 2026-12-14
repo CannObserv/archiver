@@ -45,7 +45,13 @@
    `reason` is a producer-owned token for a failure and an Archiver-local one for
    a skip, deliberately from disjoint vocabularies (see replication_issuance).
    Shown verbatim rather than prettified: this is the string an operator will
-   grep the logs and CannObserv/replicator for. #}
+   grep the logs and CannObserv/replicator for.
+
+   The provenance line ends with what started the occasion (archiver#653):
+   "automatic" for `trigger='revision'`, "manual" for Replicate now. A NULL
+   trigger is a row from before #653 and gets no note at all, so an old row
+   never reads as either. #}
+{% set _REPLICATION_TRIGGER = {"revision": "automatic", "manual": "manual"} %}
 {% set _REPLICATION_BADGE = {
      "complete": "success",
      "requested": "info",
@@ -65,6 +71,9 @@
 <div class="text-muted text-xs" style="margin-top:var(--space-1);word-break:break-all;">
   <code>{{ command.command_id }}</code>
   · {% if command.closed_at %}{{ command.closed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}issued {{ command.issued_at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}
+  {%- if command.trigger in _REPLICATION_TRIGGER %}
+  · <span data-replication-trigger="{{ command.trigger }}">{{ _REPLICATION_TRIGGER[command.trigger] }}</span>
+  {%- endif %}
 </div>
 {%- endif -%}
 {%- endmacro %}

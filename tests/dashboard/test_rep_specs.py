@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from ulid import ULID
 
 from src.core.models import (
+    AppUser,
     InfoItem,
     InfoItemRepSpec,
     InfoItemSource,
@@ -883,6 +884,30 @@ async def test_replicate_now_from_the_rep_spec_screen(client, session):
     assert 'getElementById("rep-spec-assignments-heading")' in r.text
     assert "requested" in r.text
     assert read_flash(r)["showFlash"]["level"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_rep_spec_replicate_records_the_operator_who_clicked(client, session):
+    """archiver#653: the RepSpec screen's click is as manual as the hub's."""
+    spec, assignment = await _spec_with_replicable_assignment(
+        session, name="Clicked Spec", url="https://example.com/clicked-spec"
+    )
+
+    r = await client.post(
+        f"/dashboard/rep-specs/{spec.rep_spec_id}/assignments/{assignment.id}/replicate",
+        headers=_HEADERS,
+    )
+
+    assert r.status_code == 200
+    user = (
+        await session.execute(
+            select(AppUser).where(AppUser.external_id == _HEADERS["X-ExeDev-UserID"])
+        )
+    ).scalar_one()
+    [command] = (await session.execute(select(ReplicationCommand))).scalars().all()
+    assert (command.trigger, command.requested_by) == ("manual", user.id)
+    # The shared badge macro carries the note here too.
+    assert re.findall(r'data-replication-trigger="[^"]*"[^>]*>([^<]*)<', r.text) == ["manual"]
 
 
 @pytest.mark.asyncio

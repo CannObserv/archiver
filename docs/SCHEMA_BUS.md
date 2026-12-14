@@ -42,6 +42,13 @@ keeps the registry tables; identifiers are verbatim there and here.
     (#541); `closed_at` keeps its first stamp.
   - A skip is a *row*, not a log line. Absent one, the dashboard renders a replication that
     silently did not happen as "not yet" forever (archiver#171).
+  - **`trigger` + `requested_by`** (archiver#653) — what started the occasion. `trigger` is
+    `revision` (automatic: `issue_for_revision` on a new SourceRevision) or `manual` (**Replicate
+    now**: `issue_for_assignment`), held by `ck_replication_commands_trigger`. `requested_by` is
+    the clicking operator's `app_users.id` (`ON DELETE SET NULL`), set only on `manual` rows. Both
+    are written on **every** row an occasion produces, skips included — a refused click is still a
+    manual occasion. **`trigger` NULL = a row written before #653**, read as unknown and never
+    back-filled; `requested_by` cannot stand in for it, being NULL on automatic and old rows alike.
 - **`PersistCommand`** (`persist_commands`) — one `content.persist` occasion (archiver#276);
   `ReplicationCommand`'s shape. States `requested` → `persisted` | `failed` | `abandoned`. The
   only link from an outcome to the registry: persist facts carry no domain ids. A success stamps

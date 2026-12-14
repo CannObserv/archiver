@@ -20,6 +20,15 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.56.0 (2026-12-13)
+
+[service] **`replication_commands` records what started an occasion, and who clicked** (archiver#653). One migration (`bf445569c2c5`). No API or SDK change: no route reads or writes the table, and the OpenAPI snapshot moves only its `info.version`.
+
+- **`trigger`**: nullable `VARCHAR(20)`, `ck_replication_commands_trigger` holding `'revision'` (automatic, on a new SourceRevision) or `'manual'` (**Replicate now**). Written on every row an occasion produces, skip rows included: a refused click is still a manual occasion.
+  - `NULL` means **unknown**: only rows written before this migration have it. Not back-filled.
+- **`requested_by`**: nullable ULID, FK to `app_users.id` `ON DELETE SET NULL`, the operator who clicked. Set on manual rows only; an id rather than an email, so the production read role reads it.
+- Expand-only: the previous release's ORM never names either column, and a NULL passes the CHECK.
+
 ## v4.55.0 (2026-12-08)
 
 [both] **`propose-selectors` proposes for the body's media type, and each candidate names its algorithm** (archiver#2). **SDK 5.23.0**: `SelectorCandidate.algorithm`.

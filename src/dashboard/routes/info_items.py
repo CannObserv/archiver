@@ -1656,7 +1656,7 @@ async def replicate_assignment_now(
     refusal: ManualIssuanceError | None = None
     issued: ReplicationCommand | None = None
     try:
-        issued = await issue_for_assignment(session, assignment)
+        issued = await issue_for_assignment(session, assignment, requested_by=user.id)
     except ManualIssuanceError as e:
         # No rollback: every refusal path raises before writing anything, and a
         # rollback here would only risk discarding the caller's own work.

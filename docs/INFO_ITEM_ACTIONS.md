@@ -87,6 +87,8 @@ Rungs 1 to 3 re-enable the button, and the next click mints a fresh `command_id`
 
 It exists because a new assignment on *stable* content otherwise never replicates - issuance is triggered by a new revision, and a stable InfoItem may never produce one.
 
+**Replicate now records who clicked** (archiver#653): every row the occasion writes, a recorded skip included, carries `trigger='manual'` and `requested_by` = the operator's `app_users.id`, from both this route and its RepSpec-scoped twin. An automatic occasion carries `trigger='revision'` and no `requested_by`. The Replication column's provenance line shows it as `manual` / `automatic` ([INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md)); before #653 the only trace was the `Manual replication requested` journal line.
+
 Every issue button - both scoped tables and the picker's prompt (archiver#308) - is guarded twice: `hx-confirm` because the target is a permanent store, `hx-disabled-elt="this"` because htmx does not deduplicate concurrent requests from an element.
 
 "Every outcome flashes" also depends on the poll yielding to the click (archiver#220): unsynced, a poll that landed first swapped the section out from under the action and discarded its response - swap, focus and toast - so the operator saw nothing on a fresh button, and a second click is a second occasion. Hence the `drop` sync (HTMX.md § *A section that polls and takes actions*).

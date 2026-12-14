@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from ulid import ULID
 
 from src.core.models import (
+    AppUser,
     ChangesOutboxRow,
     InfoItem,
     InfoItemRepSpec,
@@ -39,6 +40,8 @@ from src.core.services.replication_issuance import (
     SKIP_UNSUPPORTED_COMMAND,
     STATE_REQUESTED,
     STATE_SKIPPED,
+    TRIGGER_MANUAL,
+    TRIGGER_REVISION,
     AssignmentNotActiveError,
     AssignmentUnreachableError,
     NoActiveSourceError,
@@ -527,7 +530,7 @@ async def test_manual_issue_uses_the_latest_revision_of_the_active_binding(sessi
     await _revision(session, info_source, fingerprint=FP_A)
     newest = await _revision(session, info_source, fingerprint=FP_B, captured_at=CAPTURED_AT_LATER)
 
-    command = await issue_for_assignment(session, assignment)
+    command = await issue_for_assignment(session, assignment, requested_by=None)
 
     assert command is not None
     assert command.source_revision_id == newest.source_revision_id
@@ -541,7 +544,7 @@ async def test_manual_issue_enqueues_the_outbox_row_in_the_caller_transaction(se
     assignment = await _assigned_item(session, info_source)
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, assignment)
+    command = await issue_for_assignment(session, assignment, requested_by=None)
     await session.flush()
 
     rows = (
@@ -564,7 +567,7 @@ async def test_manual_issue_touches_only_the_requested_assignment(session, info_
     second = await _assigned_item(session, info_source, slug="beta")
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, first)
+    command = await issue_for_assignment(session, first, requested_by=None)
 
     assert command.info_item_rep_spec_id == first.id
     commands = await _commands(session)
@@ -580,7 +583,7 @@ async def test_manual_issue_refuses_a_deactivated_assignment(session, info_sourc
     await _revision(session, info_source)
 
     with pytest.raises(AssignmentNotActiveError):
-        await issue_for_assignment(session, assignment)
+        await issue_for_assignment(session, assignment, requested_by=None)
 
     assert await _commands(session) == []
 
@@ -600,7 +603,7 @@ async def test_manual_issue_refuses_when_the_item_has_no_active_binding(session,
     await _revision(session, info_source)
 
     with pytest.raises(NoActiveSourceError):
-        await issue_for_assignment(session, assignment)
+        await issue_for_assignment(session, assignment, requested_by=None)
 
 
 @pytest.mark.asyncio
@@ -608,7 +611,7 @@ async def test_manual_issue_refuses_when_the_source_has_no_revision_yet(session,
     assignment = await _assigned_item(session, info_source)
 
     with pytest.raises(NoRevisionError):
-        await issue_for_assignment(session, assignment)
+        await issue_for_assignment(session, assignment, requested_by=None)
 
     assert await _commands(session) == []
 
@@ -625,7 +628,7 @@ async def test_latest_revision_for_item_is_the_one_a_manual_issue_replicates(ses
 
     assert revision is not None
     assert revision.source_revision_id == newest.source_revision_id
-    command = await issue_for_assignment(session, assignment)
+    command = await issue_for_assignment(session, assignment, requested_by=None)
     assert command.source_revision_id == revision.source_revision_id
 
 
@@ -685,7 +688,7 @@ async def test_manual_issue_records_a_skip_when_the_blob_is_gone(session, info_s
         content_cache_uri=None,
     )
 
-    assert await issue_for_assignment(session, assignment) is None
+    assert await issue_for_assignment(session, assignment, requested_by=None) is None
 
     commands = await _commands(session)
     assert [(c.state, c.reason) for c in commands] == [(STATE_SKIPPED, SKIP_BLOB_ABSENT)]
@@ -701,7 +704,7 @@ async def test_manual_issue_keeps_the_full_collision_domain(session, info_source
     await _assigned_item(session, info_source, slug="two", document=fixed)
     await _revision(session, info_source)
 
-    assert await issue_for_assignment(session, first) is None
+    assert await issue_for_assignment(session, first, requested_by=None) is None
 
     commands = await _commands(session)
     assert [(c.info_item_rep_spec_id, c.state, c.reason) for c in commands] == [
@@ -733,7 +736,7 @@ async def test_manual_issue_refuses_when_the_assignment_is_not_in_its_own_domain
     )
 
     with pytest.raises(AssignmentUnreachableError):
-        await issue_for_assignment(session, assignment)
+        await issue_for_assignment(session, assignment, requested_by=None)
 
     assert await _commands(session) == []
 
@@ -758,7 +761,7 @@ async def test_a_sibling_that_cannot_render_does_not_warn_on_the_manual_path(
     await _revision(session, info_source)
 
     with caplog.at_level("WARNING"):
-        assert await issue_for_assignment(session, healthy) is not None
+        assert await issue_for_assignment(session, healthy, requested_by=None) is not None
 
     assert "cannot render a destination" not in caplog.text
 
@@ -802,7 +805,7 @@ async def test_manual_issue_on_stable_content_uses_the_permanent_store(session, 
         content_cache_expires_at=datetime.now(UTC) - timedelta(days=23),
     )
 
-    command = await issue_for_assignment(session, assignment)
+    command = await issue_for_assignment(session, assignment, requested_by=None)
 
     assert command is not None
     assert command.blob_uri == PERMANENT_URI
@@ -906,3 +909,139 @@ async def test_an_occasion_after_a_rename_renders_the_new_path(session, info_sou
 
     assert before.destination.startswith("organizations/wa_lcb/")
     assert after.destination.startswith("organizations/wa_cannabis_board/")
+
+
+# ---------------------------------------------------------------------------
+# What started the occasion — archiver#653
+# ---------------------------------------------------------------------------
+#
+# Every row an occasion writes carries its trigger, skip rows included: a manual
+# click that is refused is still a manual occasion. ``requested_by`` alone could
+# not say this - it is NULL on automatic rows and on rows from before #653 alike.
+
+
+@pytest.fixture
+async def operator(session) -> AppUser:
+    user = AppUser(external_id="ext-653-op", email="op653@example.com")
+    session.add(user)
+    await session.flush()
+    return user
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_occasion_is_marked_revision_with_no_operator(session, info_source):
+    await _assigned_item(session, info_source)
+    revision = await _revision(session, info_source)
+
+    await issue_for_revision(session, revision)
+
+    assert [(c.state, c.trigger, c.requested_by) for c in await _commands(session)] == [
+        (STATE_REQUESTED, TRIGGER_REVISION, None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_automatic_skip_is_marked_revision_too(session, info_source):
+    await _assigned_item(session, info_source)
+    revision = await _revision(session, info_source, content_cache_uri=None)
+
+    await issue_for_revision(session, revision)
+
+    assert [(c.state, c.trigger, c.requested_by) for c in await _commands(session)] == [
+        (STATE_SKIPPED, TRIGGER_REVISION, None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_manual_occasion_is_marked_manual_with_the_operator(session, info_source, operator):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+
+    command = await issue_for_assignment(session, assignment, requested_by=operator.id)
+
+    assert (command.state, command.trigger, command.requested_by) == (
+        STATE_REQUESTED,
+        TRIGGER_MANUAL,
+        operator.id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_manual_occasion_without_an_operator_is_still_manual(session, info_source):
+    """``requested_by`` is optional; the trigger is not. A caller with no user in
+    hand still records that nothing automatic started this."""
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+
+    command = await issue_for_assignment(session, assignment, requested_by=None)
+
+    assert (command.trigger, command.requested_by) == (TRIGGER_MANUAL, None)
+
+
+async def _blob_absent(session, info_source):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source, content_cache_uri=None)
+    return assignment
+
+
+async def _unrenderable(session, info_source):
+    assignment = await _assigned_item(session, info_source)
+    item = await session.get(InfoItem, assignment.info_item_id)
+    item.rep_fields = {"info_item": {"slug": "not a segment"}}
+    await session.flush()
+    await _revision(session, info_source)
+    return assignment
+
+
+async def _colliding(session, info_source):
+    fixed = _document(path_template="archive/{source_revision.id}.html", required_fields=[])
+    assignment = await _assigned_item(session, info_source, slug="one", document=fixed)
+    await _assigned_item(session, info_source, slug="two", document=fixed)
+    await _revision(session, info_source)
+    return assignment
+
+
+async def _unsupported(session, info_source):
+    assignment = await _assigned_item(session, info_source, document=_document(provider="s3"))
+    await _revision(session, info_source)
+    return assignment
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [
+        (_blob_absent, SKIP_BLOB_ABSENT),
+        (_unrenderable, SKIP_UNRENDERABLE),
+        (_colliding, SKIP_DESTINATION_COLLISION),
+        (_unsupported, SKIP_UNSUPPORTED_COMMAND),
+    ],
+    ids=["blob-absent", "unrenderable", "collision", "unsupported-command"],
+)
+async def test_a_refused_manual_occasion_still_records_both(
+    session, info_source, operator, setup, reason
+):
+    """Every ``_record_skips`` call site, including ``_issue_one``'s own."""
+    assignment = await setup(session, info_source)
+
+    assert await issue_for_assignment(session, assignment, requested_by=operator.id) is None
+
+    assert [(c.state, c.reason, c.trigger, c.requested_by) for c in await _commands(session)] == [
+        (STATE_SKIPPED, reason, TRIGGER_MANUAL, operator.id)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_operator_outlives_their_rows_as_null(session, info_source, operator):
+    """``ON DELETE SET NULL``: deleting the user keeps the occasion, and its
+    trigger still says manual."""
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    command = await issue_for_assignment(session, assignment, requested_by=operator.id)
+    await session.flush()
+
+    await session.delete(operator)
+    await session.flush()
+    await session.refresh(command)
+
+    assert (command.trigger, command.requested_by) == (TRIGGER_MANUAL, None)
