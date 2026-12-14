@@ -25,6 +25,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.main import app as real_app
@@ -408,3 +409,5 @@ def test_dashboard_handlers_are_the_installed_ones():
     assert installed[StarletteHTTPException] is dashboard_errors.dashboard_http_exception
     assert installed[RequestValidationError] is dashboard_errors.dashboard_request_validation
     assert installed[DashboardNotFound] is dashboard_errors.dashboard_not_found
+    # #650: a NUL byte is a 400 page, and the slot must be the dashboard's copy.
+    assert installed[DBAPIError] is dashboard_errors.dashboard_dbapi_error

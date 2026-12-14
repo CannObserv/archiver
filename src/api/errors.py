@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.core.logging import get_logger
@@ -214,11 +215,52 @@ async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONRespons
     return JSONResponse(status_code=500, content={"detail": env.model_dump(exclude_none=True)})
 
 
+#: SQLSTATEs Postgres raises for a value it cannot store: ``22021`` a byte that
+#: is not UTF-8 (a NUL byte, which ``text`` refuses outright) and ``22P05`` an
+#: escape sequence ``jsonb`` cannot decode. Both come from client input, so both
+#: are a 422 at the API, not a 500 (archiver#650).
+_UNSTORABLE_TEXT_SQLSTATES = frozenset({"22021", "22P05"})
+
+UNSTORABLE_TEXT_MESSAGE = "text may not contain a NUL character"
+
+
+def is_unstorable_text(exc: DBAPIError) -> bool:
+    """Whether the driver refused a value for a character it cannot store.
+
+    The SQLAlchemy asyncpg adapter copies ``sqlstate``/``pgcode`` onto the
+    translated ``exc.orig``, so the check is by SQLSTATE rather than by the
+    driver's exception class - the class names change between releases, the
+    code does not.
+    """
+    return getattr(exc.orig, "sqlstate", None) in _UNSTORABLE_TEXT_SQLSTATES
+
+
+async def dbapi_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+    """A driver refusal a caller can fix: 422, once, for every route.
+
+    Only the unstorable-character case is answered here. Every other
+    ``DBAPIError`` is a genuine server fault and keeps the unhandled path, so a
+    caller never learns from a status code that a query or a connection failed.
+    Asked at WARNING without a traceback: this is input, not a crash.
+    """
+    if not is_unstorable_text(exc):
+        return await unhandled_exception_handler(request, exc)
+    logger.warning(
+        "Rejected a value Postgres cannot store",
+        extra={"path": request.url.path, "sqlstate": getattr(exc.orig, "sqlstate", None)},
+    )
+    env = ErrorEnvelope(kind="body", message=UNSTORABLE_TEXT_MESSAGE, errors=[])
+    return JSONResponse(status_code=422, content={"detail": env.model_dump(exclude_none=True)})
+
+
 def register_error_handlers(app: FastAPI) -> None:
-    """Attach the three global handlers to ``app``.
+    """Attach the four global handlers to ``app``.
 
     Must be called once during app construction, *after* ``app = FastAPI(...)``.
+    ``dashboard_dbapi_error`` replaces the ``DBAPIError`` slot on the real app
+    and delegates every non-dashboard path back here.
     """
     app.add_exception_handler(RequestValidationError, request_validation_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(DBAPIError, dbapi_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

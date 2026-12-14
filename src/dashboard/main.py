@@ -5,12 +5,14 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
 from src.dashboard.build_header import BuildHeaderMiddleware
 from src.dashboard.deps import DashboardAuthRequired, require_same_origin
 from src.dashboard.errors import (
+    dashboard_dbapi_error,
     dashboard_http_exception,
     dashboard_not_found,
     dashboard_request_validation,
@@ -40,11 +42,11 @@ async def _dashboard_auth_redirect(
 def register_dashboard(app: FastAPI) -> None:
     """Mount static files, register exception handlers, include dashboard routers.
 
-    **Call after ``register_error_handlers(app)``.** Each of the three wrapping
-    handlers below takes the app's only slot for its exception class and
-    delegates non-dashboard paths back to the API handler it wrapped; installed
-    in the other order, the API's would replace *these* and a browser would be
-    back to reading JSON (#178).
+    **Call after ``register_error_handlers(app)``.** Each wrapping handler below
+    takes the app's only slot for its exception class and delegates
+    non-dashboard paths back to the API handler it wrapped; installed in the
+    other order, the API's would replace *these* and a browser would be back to
+    reading JSON (#178).
     """
     static_dir = Path(__file__).parent / "static"
     # Cache-Control per request: immutable only for the live build's URL (#584).
@@ -60,6 +62,10 @@ def register_dashboard(app: FastAPI) -> None:
     app.add_exception_handler(Exception, dashboard_unhandled_exception)
     app.add_exception_handler(StarletteHTTPException, dashboard_http_exception)
     app.add_exception_handler(RequestValidationError, dashboard_request_validation)
+    # A NUL byte in a form field or a path param is a 400 page, not a 500 crash
+    # page: Postgres refuses it, the operator typed it, and the driver names no
+    # field (#650). Starlette picks this over the Exception handler by MRO.
+    app.add_exception_handler(DBAPIError, dashboard_dbapi_error)
     # include_in_schema=False on every router: dashboard routes are HTML +
     # proxy-header auth, and clients/python/scripts/regen.sh generates the SDK
     # from app.openapi() - any leaked path becomes public client surface (#87).

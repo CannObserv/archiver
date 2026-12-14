@@ -320,6 +320,14 @@ bound `%00` 500ed the page. The Information Items `q`, Domains `q`, Information
 Sources `url_contains` and the notification log's `item_name` read through it; a
 new free-text filter does too.
 
+**Anywhere else, a NUL answers a 400 page, not a 500** (archiver#650). A path
+param (`/dashboard/domains/a%00b`) or a form field reaches a bound statement
+that `free_text` never saw, and Postgres refuses it with SQLSTATE 22021.
+`dashboard_dbapi_error` renders the 400 page saying the input held a character
+that cannot be stored; the API answers the same exception with a 422 envelope
+(see [CONVENTIONS.md](CONVENTIONS.md) § Error envelope). Only that SQLSTATE pair
+is handled - any other database error is still a crash page with an incident id.
+
 **The params are declared `str`, not `int`, and parsed in the dependency** (#86).
 Under `int` annotations FastAPI coerces *before* the dependency runs, so
 `?limit=abc` answers a browser with a raw JSON envelope. Parsing inside

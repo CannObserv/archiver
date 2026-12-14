@@ -109,6 +109,18 @@ unchanged for `/api/v1` and the SDK. Registration order is load-bearing, and the
 whole mechanism is described in [HTMX.md](HTMX.md) § Failures are surfaced, not
 swallowed (archiver#178).
 
+**A character Postgres cannot store is a client error, not a 500**
+(archiver#650). `text` refuses a NUL byte (SQLSTATE 22021) and `jsonb` refuses
+an escape it cannot decode (22P05), both as a `DBAPIError` whose `.orig` carries
+the SQLSTATE. One handler - `dbapi_error_handler` in `src/api/errors.py`, wrapped
+for the browser by `dashboard_dbapi_error` - answers 422 with
+`kind="body"` and the message "text may not contain a NUL character" on the API,
+a 400 page on `/dashboard`, and logs at WARNING without a traceback. It is
+matched by SQLSTATE, not by the driver's exception class, whose names move
+between releases. Every other `DBAPIError` is a genuine fault and keeps the 500
+and its incident id, so a caller never learns from a status code that a query or
+a connection failed.
+
 Examples:
 
 ```python

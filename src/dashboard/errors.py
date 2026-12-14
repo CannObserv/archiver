@@ -48,10 +48,13 @@ import secrets
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.errors import (
+    dbapi_error_handler,
     http_exception_handler,
+    is_unstorable_text,
     request_validation_handler,
     unhandled_exception_handler,
 )
@@ -68,6 +71,12 @@ _CRASH_HEADING = "Something went wrong"
 _CRASH_MESSAGE = (
     "The dashboard could not complete that request. Nothing further was attempted; "
     "work already confirmed is unaffected."
+)
+
+# A NUL byte in a path param or a form field is the caller's typo, not our
+# crash: Postgres refuses it (SQLSTATE 22021) and the page says what to remove.
+_UNSTORABLE_TEXT_MESSAGE = (
+    "That input held a character that cannot be stored - a NUL byte. Remove it and try again."
 )
 
 # FastAPI's stock detail strings, which read as terse machine output on a page.
@@ -164,6 +173,25 @@ async def dashboard_unhandled_exception(request: Request, exc: Exception) -> Res
     )
 
 
+async def dashboard_dbapi_error(request: Request, exc: DBAPIError) -> Response:
+    """A driver refusal on a dashboard path: 400, not a 500 crash page.
+
+    The value came from a URL or a form, so the operator can fix it; said once
+    here rather than at every route. Any other ``DBAPIError`` is still a crash
+    and keeps the incident id (archiver#650).
+    """
+    if not _is_dashboard(request):
+        return await dbapi_error_handler(request, exc)
+    if not is_unstorable_text(exc):
+        return await dashboard_unhandled_exception(request, exc)
+
+    logger.warning(
+        "Rejected a value Postgres cannot store",
+        extra={"path": request.url.path, "sqlstate": getattr(exc.orig, "sqlstate", None)},
+    )
+    return _render(request, status_code=400, message=_UNSTORABLE_TEXT_MESSAGE)
+
+
 async def dashboard_http_exception(request: Request, exc: StarletteHTTPException) -> Response:
     """HTTPException: the envelope's ``message`` is author-written prose - show it."""
     if not _is_dashboard(request):
@@ -226,6 +254,7 @@ async def dashboard_not_found(request: Request, exc: DashboardNotFound) -> Respo
 
 
 __all__ = [
+    "dashboard_dbapi_error",
     "dashboard_http_exception",
     "dashboard_not_found",
     "dashboard_request_validation",
