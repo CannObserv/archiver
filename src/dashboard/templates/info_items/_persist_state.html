@@ -9,27 +9,17 @@
   revision, or None (no active binding, or never captured): then no block.
 
   Static by design: persists close in about a second, so a `requested` reading
-  stays until a reload. Badges are `replication_state`'s modifiers. Revision
-  persists only: a capture's persist renders on its source's capture card.
-  Never a `gs://` path: the copy is named, not linked.
+  stays until a reload. Badges: `_persist_badge.html`, shared with Revision
+  History's Persisted column (archiver#652). Revision persists only: a
+  capture's persist renders on its source's capture card. Never a `gs://`
+  path: the copy is named, not linked.
 #}
-{% set _PERSIST_BADGE = {
-     "persisted": ("success", "Persisted"),
-     "no_blob": ("muted", "Nothing to persist"),
-     "not_issued": ("muted", "Not persisted"),
-     "requested": ("info", "Requested"),
-     "retrying": ("info", "Retrying"),
-     "stalled": ("warning", "Requested"),
-     "failed": ("danger", "Failed"),
-     "abandoned": ("warning", "Abandoned"),
-     "capped": ("danger", "Abandoned"),
-     "unstamped": ("warning", "Unstamped"),
-   } %}
+{% from "info_items/_persist_badge.html" import persist_badge %}
 {% if persist %}
 <div id="ii-persist" style="margin:var(--space-4) 0;">
   <h3 id="ii-persist-heading" style="margin-bottom:var(--space-2);font-size:1rem;">Persistence</h3>
   <p style="margin:0;">
-    <span class="badge badge--{{ _PERSIST_BADGE.get(persist.reading, ('neutral',))[0] }}">{{ _PERSIST_BADGE.get(persist.reading, (none, persist.reading))[1] }}</span>
+    {{ persist_badge(persist.reading) }}
     <span class="text-sm text-muted">
     {%- if persist.reading == "persisted" %} · since {{ persist.persisted_at.strftime('%Y-%m-%d %H:%M UTC') }}
     {%- elif persist.reading == "no_blob" %} · no raw blob recorded for this revision

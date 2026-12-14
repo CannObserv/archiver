@@ -14,7 +14,10 @@ whole-set `PUT` is [API.md](API.md)'s.
 Each tag is a `badge--muted` chip in a `.tag-chips` list, in stored (sorted)
 order, with a `.tag-chip__remove` × whose `aria-label` names the tag; no tags
 is a muted "No tags". Below, the `.tag-add` form: one `form-input--sm`
-("Add tag(s), comma-separated") and **Add**. No edit gesture: the row is always
+("Add tag(s), comma-separated") and **Add**. The input grows to take the row
+beside Add (`flex: 1 1 auto; min-width: 0`, archiver#652), as Name's input does,
+and shrinks rather than wrapping Add at 320 px; `tests/browser/test_item_tags_row.py`
+pins it at 1280, 390 and 320 px. No edit gesture: the row is always
 editable, as Watcher's was, and on an archived item too (archive is watch-only).
 
 ## Add and remove

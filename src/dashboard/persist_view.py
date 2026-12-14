@@ -1,4 +1,4 @@
-"""InfoItem detail's Persistence block: the latest revision's persist reading (archiver#299).
+"""InfoItem detail's persist readings: the Persistence block and Revision History (#299, #652).
 
 Pure. ``persist_view`` takes the revision *Replicate now* would read and its
 digest's ledger rows (``persist_issuance.revision_store_commands``, newest

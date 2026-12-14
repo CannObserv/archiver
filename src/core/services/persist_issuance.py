@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 from co_core.pure.adapters.bus.streams import CONTENT_PERSIST
@@ -259,20 +260,34 @@ async def revision_store_commands(session: AsyncSession, digest: str) -> list[Pe
     digest, because a re-issue may come from another carrier
     (``_freshest_carrier``), and outside the captures bucket (#380 D4). Read-only.
     """
-    return list(
-        (
-            await session.execute(
-                select(PersistCommand)
-                .where(
-                    PersistCommand.content_fingerprint == digest,
-                    _store_filter(PersistCommand.blob_uri, captures_store=False),
-                )
-                .order_by(PersistCommand.issued_at.desc(), PersistCommand.command_id.desc())
+    return (await revision_store_commands_by_digest(session, [digest])).get(digest, [])
+
+
+async def revision_store_commands_by_digest(
+    session: AsyncSession, digests: Iterable[str]
+) -> dict[str, list[PersistCommand]]:
+    """``revision_store_commands`` for many digests in one read (archiver#652).
+
+    Each digest that has rows maps to them, newest first; one with none is
+    absent. No digests, no read. Revision History's Persisted column calls it
+    once for every listed revision.
+    """
+    wanted = sorted(set(digests))
+    if not wanted:
+        return {}
+    by_digest: dict[str, list[PersistCommand]] = {}
+    for command in (
+        await session.execute(
+            select(PersistCommand)
+            .where(
+                PersistCommand.content_fingerprint.in_(wanted),
+                _store_filter(PersistCommand.blob_uri, captures_store=False),
             )
+            .order_by(PersistCommand.issued_at.desc(), PersistCommand.command_id.desc())
         )
-        .scalars()
-        .all()
-    )
+    ).scalars():
+        by_digest.setdefault(command.content_fingerprint, []).append(command)
+    return by_digest
 
 
 async def reap_open_persists(

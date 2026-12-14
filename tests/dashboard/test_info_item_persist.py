@@ -15,7 +15,8 @@ Covers the ``#ii-persist`` block on GET /dashboard/info-items/{id}:
    past the reaper's horizon; failed; abandoned; at the re-issue cap
 4. Which ledger rows: the digest's, in the revisions' store; capture persists
    and other digests never count
-5. What it costs: one read when persisted, two otherwise
+5. What it costs: one read when persisted, two otherwise (plus the
+   Revision History column's one, archiver#652)
 """
 
 from __future__ import annotations
@@ -418,12 +419,13 @@ async def test_a_persisted_revision_reads_no_ledger(client, session, test_engine
 
 @pytest.mark.asyncio
 async def test_an_unpersisted_revision_reads_the_ledger_once(client, session, test_engine):
+    """Once for this block; Revision History's Persisted column (#652) reads it once more."""
     item, source = await _item_with_source(session)
     revision = await _revision(session, source)
     await _persist(session, revision, state="abandoned", ago=timedelta(hours=9))
     await _persist(session, revision)
 
-    assert len(_ledger_reads(await _statements(client, test_engine, item))) == 1
+    assert len(_ledger_reads(await _statements(client, test_engine, item))) == 2
 
 
 @pytest.mark.asyncio

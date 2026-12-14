@@ -45,6 +45,7 @@ from src.core.services.persist_issuance import (
     persist_missing_captures,
     reap_open_persists,
     revision_store_commands,
+    revision_store_commands_by_digest,
 )
 from src.core.services.persist_writeback import (
     STATE_ABANDONED,
@@ -393,6 +394,46 @@ async def test_revision_store_commands_are_the_digests_newest_first(session):
 
     rows = await revision_store_commands(session, DIGEST)
     assert [r.command_id for r in rows] == [newest.command_id, oldest.command_id]
+
+
+@pytest.mark.asyncio
+async def test_revision_store_commands_by_digest_groups_each_digest_newest_first(session):
+    """Revision History's batch (archiver#652): the single-digest read's rows, per digest."""
+    revision = await _revision(session)
+    carrier = await _revision(session, url="https://example.com/same-bytes")
+    other = await _revision(session, url="https://example.com/other", digest=OTHER_DIGEST)
+    unasked = await _revision(session, url="https://example.com/unasked", digest="c" * 64)
+    oldest = await _raw_command(session, revision, state=STATE_ABANDONED, age=HORIZON * 3)
+    newest = await _raw_command(session, carrier, age=timedelta(seconds=1))
+    failed = await _raw_command(session, other, state=STATE_FAILED, age=timedelta(seconds=2))
+    await _raw_command(session, unasked)
+    capture = await _stored_capture(session, digest=DIGEST)
+    session.add(
+        PersistCommand(
+            command_id="pcmd-capture-bucket-batch",
+            capture_command_id=capture.command_id,
+            content_fingerprint=DIGEST,
+            blob_uri=f"gs://co-gcs-captures/temp/{DIGEST}.bin",
+            media_type="image/png",
+            state=STATE_REQUESTED,
+        )
+    )
+    await session.flush()
+
+    rows = await revision_store_commands_by_digest(
+        session, [DIGEST, OTHER_DIGEST, DIGEST, "d" * 64]
+    )
+    assert {d: [r.command_id for r in cs] for d, cs in rows.items()} == {
+        DIGEST: [newest.command_id, oldest.command_id],
+        OTHER_DIGEST: [failed.command_id],
+    }
+    assert rows[DIGEST] == await revision_store_commands(session, DIGEST)
+
+
+@pytest.mark.asyncio
+async def test_revision_store_commands_by_digest_of_nothing_reads_nothing(session):
+    with patch.object(session, "execute", side_effect=AssertionError("read the ledger")):
+        assert await revision_store_commands_by_digest(session, []) == {}
 
 
 # --- the permanent store ---

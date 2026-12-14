@@ -43,7 +43,11 @@ from src.core.services.info_item_name import (
 from src.core.services.info_item_name import (
     InfoItemNotFoundError as RenameItemNotFoundError,
 )
-from src.core.services.persist_issuance import is_persistable, revision_store_commands
+from src.core.services.persist_issuance import (
+    is_persistable,
+    revision_store_commands,
+    revision_store_commands_by_digest,
+)
 from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
@@ -124,7 +128,7 @@ from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
 from src.dashboard.pagination import Pagination, pagination
-from src.dashboard.persist_view import persist_view
+from src.dashboard.persist_view import PersistView, persist_view
 from src.dashboard.rep_fields_block import (
     FieldRow,
     FieldsFormError,
@@ -453,6 +457,26 @@ async def _item_persist_context(info_source_id: ULID | None, session: AsyncSessi
     return {"persist": persist_view(revision, commands, now=datetime.now(UTC))}
 
 
+async def _revision_persist_context(
+    revisions: list[SourceRevision], session: AsyncSession
+) -> dict[ULID, PersistView]:
+    """Revision History's Persisted column: each listed revision's reading (archiver#652).
+
+    The column's one builder. One ledger read for the whole table, keyed on the
+    digests that need it - unpersisted with bytes to keep - and none when no
+    row does; ``persist_view`` then decides each row, as it does the block's.
+    """
+    ledger = await revision_store_commands_by_digest(
+        session,
+        (r.blob_fingerprint for r in revisions if not is_persisted(r) and is_persistable(r)),
+    )
+    now = datetime.now(UTC)
+    return {
+        r.source_revision_id: persist_view(r, ledger.get(r.blob_fingerprint, []), now=now)
+        for r in revisions
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
@@ -575,6 +599,7 @@ async def detail_info_item(
             **picker_ctx,
             "revisions": revisions,
             "rev_sources_by_id": rev_sources_by_id,
+            "rev_persist": await _revision_persist_context(revisions, session),
             "stored_findings": finding_views(info_item_findings(item)),
             "notified_by": [
                 (sub, event_labels(events))
