@@ -128,7 +128,7 @@ from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
 from src.dashboard.pagination import Pagination, pagination
-from src.dashboard.persist_view import PersistView, persist_view
+from src.dashboard.persist_view import persist_view
 from src.dashboard.rep_fields_block import (
     FieldRow,
     FieldsFormError,
@@ -457,12 +457,11 @@ async def _item_persist_context(info_source_id: ULID | None, session: AsyncSessi
     return {"persist": persist_view(revision, commands, now=datetime.now(UTC))}
 
 
-async def _revision_persist_context(
-    revisions: list[SourceRevision], session: AsyncSession
-) -> dict[ULID, PersistView]:
-    """Revision History's Persisted column: each listed revision's reading (archiver#652).
+async def _revision_persist_context(revisions: list[SourceRevision], session: AsyncSession) -> dict:
+    """Everything Revision History's Persisted column reads (archiver#652).
 
-    The column's one builder. One ledger read for the whole table, keyed on the
+    The column's one builder: ``rev_persist``, each listed revision's
+    ``PersistView`` by ``source_revision_id``. One ledger read for the whole table, keyed on the
     digests that need it - unpersisted with bytes to keep - and none when no
     row does; ``persist_view`` then decides each row, as it does the block's.
     """
@@ -472,8 +471,10 @@ async def _revision_persist_context(
     )
     now = datetime.now(UTC)
     return {
-        r.source_revision_id: persist_view(r, ledger.get(r.blob_fingerprint, []), now=now)
-        for r in revisions
+        "rev_persist": {
+            r.source_revision_id: persist_view(r, ledger.get(r.blob_fingerprint, []), now=now)
+            for r in revisions
+        }
     }
 
 
@@ -578,6 +579,8 @@ async def detail_info_item(
             .all()
         )
 
+    rev_persist_ctx = await _revision_persist_context(revisions, session)
+
     # The per-item Watcher deeplink retired with archiver#142. It was keyed on
     # `watcher_item_id` — Watcher's primary key, which announcements never hand
     # back — so there is no per-item URL left to build. Watcher exposes no lookup
@@ -599,7 +602,7 @@ async def detail_info_item(
             **picker_ctx,
             "revisions": revisions,
             "rev_sources_by_id": rev_sources_by_id,
-            "rev_persist": await _revision_persist_context(revisions, session),
+            **rev_persist_ctx,
             "stored_findings": finding_views(info_item_findings(item)),
             "notified_by": [
                 (sub, event_labels(events))
