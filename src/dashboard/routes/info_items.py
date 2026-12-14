@@ -43,7 +43,11 @@ from src.core.services.info_item_name import (
 from src.core.services.info_item_name import (
     InfoItemNotFoundError as RenameItemNotFoundError,
 )
-from src.core.services.persist_issuance import is_persistable, revision_store_commands
+from src.core.services.persist_issuance import (
+    is_persistable,
+    revision_store_commands,
+    revision_store_commands_by_digest,
+)
 from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
@@ -453,6 +457,27 @@ async def _item_persist_context(info_source_id: ULID | None, session: AsyncSessi
     return {"persist": persist_view(revision, commands, now=datetime.now(UTC))}
 
 
+async def _revision_persist_context(revisions: list[SourceRevision], session: AsyncSession) -> dict:
+    """Everything Revision History's Persisted column reads (archiver#652).
+
+    The column's one builder: ``rev_persist``, each listed revision's
+    ``PersistView`` by ``source_revision_id``. One ledger read for the whole table, keyed on the
+    digests that need it - unpersisted with bytes to keep - and none when no
+    row does; ``persist_view`` then decides each row, as it does the block's.
+    """
+    ledger = await revision_store_commands_by_digest(
+        session,
+        (r.blob_fingerprint for r in revisions if not is_persisted(r) and is_persistable(r)),
+    )
+    now = datetime.now(UTC)
+    return {
+        "rev_persist": {
+            r.source_revision_id: persist_view(r, ledger.get(r.blob_fingerprint, []), now=now)
+            for r in revisions
+        }
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
@@ -554,6 +579,8 @@ async def detail_info_item(
             .all()
         )
 
+    rev_persist_ctx = await _revision_persist_context(revisions, session)
+
     # The per-item Watcher deeplink retired with archiver#142. It was keyed on
     # `watcher_item_id` — Watcher's primary key, which announcements never hand
     # back — so there is no per-item URL left to build. Watcher exposes no lookup
@@ -575,6 +602,7 @@ async def detail_info_item(
             **picker_ctx,
             "revisions": revisions,
             "rev_sources_by_id": rev_sources_by_id,
+            **rev_persist_ctx,
             "stored_findings": finding_views(info_item_findings(item)),
             "notified_by": [
                 (sub, event_labels(events))

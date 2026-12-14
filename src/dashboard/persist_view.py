@@ -1,10 +1,12 @@
-"""InfoItem detail's Persistence block: the latest revision's persist reading (archiver#299).
+"""InfoItem detail's persist readings: the Persistence block and Revision History (#299, #652).
 
-Pure. ``persist_view`` takes the revision *Replicate now* would read and its
-digest's ledger rows (``persist_issuance.revision_store_commands``, newest
-first) and decides which of the block's readings applies. Every rule it rests
-on is the service's own predicate, called rather than restated, so the block
-cannot drift from what issuance, the reaper and replication do:
+Pure. ``persist_view`` takes one revision - the block's is the one *Replicate
+now* would read, the column's each listed one - and its digest's ledger rows
+(``persist_issuance.revision_store_commands``, or ``..._by_digest`` for the
+column's one batched read; newest first), and decides which reading applies.
+Every rule it rests on is the service's own predicate, called rather than
+restated, so neither view can drift from what issuance, the reaper and
+replication do:
 
 - **persisted** is ``replication_issuance.is_persisted``, which is also what
   makes ``_source_blob_uri`` read the permanent store. It comes from the

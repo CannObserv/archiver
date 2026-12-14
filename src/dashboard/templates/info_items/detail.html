@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import copyable, open_button, stored_document_notice %}
+{% from "_macros.html" import open_button, stored_document_notice %}
+{% from "info_items/_persist_badge.html" import persist_badge %}
 {% block title %}{{ item.name }}{% endblock %}
 
 {% block content %}
@@ -15,7 +16,7 @@
           <p class="eyebrow">Information Item</p>
           {% include "info_items/_name_heading.html" %}
           <p class="entity-card__id text-sm text-muted" style="margin:var(--space-1) 0 var(--space-2);">
-            {{ copyable(item.info_item_id) }}
+            <code>{{ item.info_item_id }}</code>
           </p>
           {% set primary_src = sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else none %}
           <p style="margin:0;">
@@ -40,16 +41,6 @@
           <span class="detail-grid__value">{{ item.description }}</span>
         </div>
         {% endif %}
-        {% if item.owner %}
-        <div class="detail-grid__item">
-          <span class="detail-grid__label">Owner</span>
-          <span class="detail-grid__value">{{ item.owner }}</span>
-        </div>
-        {% endif %}
-        <div class="detail-grid__item">
-          <span class="detail-grid__label">Created</span>
-          <span class="detail-grid__value text-muted">{{ item.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
-        </div>
         {% include "info_items/_org_row.html" %}
         {% include "info_items/_tags_row.html" %}
         {#- archiver#363 D5: who hears this item - subscriptions_for's answer per
@@ -66,6 +57,17 @@
             <a href="{{ '/dashboard/notifications/new?scope=item&info_item_id=' ~ item.info_item_id }}">Add one</a>
             {% endfor %}
           </span>
+        </div>
+        {#- archiver#652: Owner and Created last, plain cells sharing the last row. -#}
+        {% if item.owner %}
+        <div class="detail-grid__item">
+          <span class="detail-grid__label">Owner</span>
+          <span class="detail-grid__value">{{ item.owner }}</span>
+        </div>
+        {% endif %}
+        <div class="detail-grid__item">
+          <span class="detail-grid__label">Created</span>
+          <span class="detail-grid__value text-muted">{{ item.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
         </div>
       </div>
     </div>
@@ -164,7 +166,8 @@
 
   {# ── Section 4: Revision History ──────────────────────────────────── #}
   {# Sourced from source_revisions across the item's InfoSource bindings —
-     active primary plus previous primaries — newest first (archiver#101). #}
+     active primary plus previous primaries — newest first (archiver#101).
+     Persisted: each row's persist reading, one batched ledger read (archiver#652). #}
   <section aria-label="Revision History" style="margin-bottom:var(--space-5);">
     <h2 class="section-heading">
       Revision History{% if revisions %} ({{ revisions | length }}){% endif %}
@@ -179,6 +182,7 @@
             <th class="data-table__th">Source</th>
             <th class="data-table__th">Captured</th>
             <th class="data-table__th">Cache</th>
+            <th class="data-table__th">Persisted</th>
           </tr>
         </thead>
         <tbody>
@@ -210,6 +214,11 @@
               {% else %}
               <span class="status-pill status-pill--missing">—</span>
               {% endif %}
+            </td>
+            {#- archiver#652: rev_persist, from _revision_persist_context. -#}
+            <td class="data-table__cell">
+              {% set rp = rev_persist[rev.source_revision_id] %}
+              {{ persist_badge(rp.reading, rp.persisted_at) }}
             </td>
           </tr>
           {% endfor %}

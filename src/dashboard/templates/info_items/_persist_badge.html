@@ -1,0 +1,24 @@
+{#- One persist reading as a badge (archiver#299, #652): the map the Persistence
+   block in section 5 and Revision History's Persisted column both read, so the
+   two cannot word or colour a reading differently. Readings are
+   `src/dashboard/persist_view.py`'s; modifiers are `replication_state`'s.
+
+   `persist_badge(reading, persisted_at=none)`: pass `persisted_at` for a
+   compact cell, where no "since" text follows - a persisted reading then
+   carries its date in the badge's title. -#}
+{% set _PERSIST_BADGE = {
+     "persisted": ("success", "Persisted"),
+     "no_blob": ("muted", "Nothing to persist"),
+     "not_issued": ("muted", "Not persisted"),
+     "requested": ("info", "Requested"),
+     "retrying": ("info", "Retrying"),
+     "stalled": ("warning", "Requested"),
+     "failed": ("danger", "Failed"),
+     "abandoned": ("warning", "Abandoned"),
+     "capped": ("danger", "Abandoned"),
+     "unstamped": ("warning", "Unstamped"),
+   } %}
+{% macro persist_badge(reading, persisted_at=none) -%}
+<span class="badge badge--{{ _PERSIST_BADGE.get(reading, ('neutral',))[0] }}"
+{%- if reading == "persisted" and persisted_at %} title="Persisted {{ persisted_at.strftime('%Y-%m-%d %H:%M UTC') }}"{% endif %}>{{ _PERSIST_BADGE.get(reading, (none, reading))[1] }}</span>
+{%- endmacro %}

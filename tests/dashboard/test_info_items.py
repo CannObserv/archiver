@@ -811,19 +811,66 @@ async def test_detail_returns_200_with_name(client, session):
     assert "Detail Canary" in r.text
 
 
+def _overview(html: str) -> str:
+    """The Overview section alone, up to the Information Sources section."""
+    start = html.index('aria-label="Overview"')
+    return html[start : html.index('aria-label="Information Sources"', start)]
+
+
 @pytest.mark.asyncio
-async def test_detail_ulid_uses_shared_copyable_macro(client, session):
-    """The ULID copy affordance uses the shared, hardened `copyable` macro
-    (value bound via |tojson → writeText(v)), not an inline writeText('...')."""
-    item = _make_item("Copyable Canary")
+async def test_detail_header_shows_the_ulid_without_a_copy_button(client, session):
+    """#652: the ULID stays, as plain text in <code>; the Copy button goes (as #647's Domain)."""
+    item = _make_item("Plain ULID Canary")
     session.add(item)
     await session.flush()
 
     r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
     assert r.status_code == 200
-    assert "navigator.clipboard" in r.text
-    assert "writeText(v)" in r.text
-    assert "writeText('" not in r.text
+    header = _overview(r.text)
+    header = header[: header.index('class="detail-grid"')]
+    assert f"<code>{item.info_item_id}</code>" in header
+    assert "Copy" not in header
+    assert "navigator.clipboard" not in header
+    assert "<button" not in header
+
+
+@pytest.mark.asyncio
+async def test_detail_overview_order_puts_owner_and_created_last(client, session):
+    """#652: Name, Description, Organization, Tags, Notified by, then Owner and Created."""
+    item = _make_item("Order Canary", description="Ordered fields", owner="ops@example.com")
+    session.add(item)
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    grid = _overview(r.text)
+    markers = [
+        'id="ii-name"',
+        ">Description<",
+        'id="ii-org"',
+        'id="ii-tags"',
+        'id="ii-notified-by"',
+        ">Owner<",
+        ">Created<",
+    ]
+    positions = [grid.index(m) for m in markers]
+    assert positions == sorted(positions)
+    # Owner and Created are plain auto-fill cells, sharing the last row.
+    for label in (">Owner<", ">Created<"):
+        cell = grid[grid.rindex("<div", 0, grid.index(label)) : grid.index(label)]
+        assert 'class="detail-grid__item"' in cell
+
+
+@pytest.mark.asyncio
+async def test_detail_overview_without_owner_ends_on_created(client, session):
+    item = _make_item("Ownerless Canary")
+    session.add(item)
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
+    grid = _overview(r.text)
+    assert ">Owner<" not in grid
+    assert grid.index('id="ii-notified-by"') < grid.index(">Created<")
 
 
 @pytest.mark.asyncio
