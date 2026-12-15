@@ -953,11 +953,14 @@ async def _identifier_refusal(
             f"Not added: this item already holds {name} {e.existing_value}, "
             f"and a {name} takes one value per item.",
         )
-    return _identifier_refused(
-        request,
-        f"Not removed: a {name} is never removed once set. "
-        "Deleting the item is the only way to free it.",
-    )
+    if isinstance(e, info_item_identifiers.IdentifierLockedError):
+        return _identifier_refused(
+            request,
+            f"Not removed: a {name} is never removed once set. "
+            "Deleting the item is the only way to free it.",
+        )
+    # A refusal added to the service later: its own words, not a wrong reason (CR 6).
+    return _identifier_refused(request, f"Not changed: {e}.")
 
 
 @router.post("/{item_id}/identifiers", response_class=HTMLResponse)
