@@ -1013,12 +1013,14 @@ async def remove_identifier(
     """
     item = await _resolve_item(item_id, session)
     try:
-        await info_item_identifiers.remove_identifier(
-            session, item.info_item_id, ULID.from_str(identifier_id)
-        )
+        wanted = ULID.from_str(identifier_id)
+    except ValueError:
+        return await _identifiers_row(request, item, session, "remove")
+    try:
+        await info_item_identifiers.remove_identifier(session, item.info_item_id, wanted)
     except info_item_identifiers.InfoItemNotFoundError as e:
         raise DashboardNotFound("Information Item not found") from e
-    except (ValueError, info_item_identifiers.IdentifierNotFoundError):
+    except info_item_identifiers.IdentifierNotFoundError:
         pass
     except info_item_identifiers.IdentifierLockedError as e:
         await session.rollback()

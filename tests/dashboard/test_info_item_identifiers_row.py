@@ -364,3 +364,14 @@ async def test_removing_one_already_gone_answers_with_the_row(client, session):
 
     assert r.status_code == 200
     assert 'id="ii-identifiers"' in r.text
+
+
+@pytest.mark.asyncio
+async def test_removing_an_id_that_is_not_a_ulid_answers_with_the_row(client, session):
+    """A mangled post: nothing to find, so nothing changes, as for one already gone."""
+    item = await _item(session)
+
+    r = await client.post(_remove(item, "not-a-ulid"), headers=_HEADERS)
+
+    assert r.status_code == 200
+    assert 'id="ii-identifiers"' in r.text
