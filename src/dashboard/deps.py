@@ -125,6 +125,30 @@ async def require_same_origin(request: Request) -> None:
     raise_envelope(403, "auth", _REFUSED_MESSAGE)
 
 
+_TOKEN_CTX_HEADER = "X-ExeDev-Token-Ctx"
+_TOKEN_REFUSED_MESSAGE = (
+    "This dashboard does not accept an exe.dev VM token. Tokens are for machine "
+    "callers of the API; sign in with a browser to use the dashboard."
+)
+
+
+def _refuse_vm_token(request: Request) -> None:
+    """Refuse a request the proxy authenticated by a ``ctx``-signed VM token (#665).
+
+    The proxy gives a token caller the same identity pair a browser gets, so the
+    token would otherwise hold every dashboard write. Presence decides, whatever
+    the value; the value is not logged. A token minted without ``ctx`` carries no
+    such header and cannot be told from a browser (docs/API_KEYS.md § Off-VM callers).
+    """
+    if _TOKEN_CTX_HEADER not in request.headers:
+        return
+    logger.warning(
+        "Dashboard request refused: exe.dev VM token",
+        extra={"method": request.method, "path": request.url.path},
+    )
+    raise_envelope(403, "auth", _TOKEN_REFUSED_MESSAGE)
+
+
 class DashboardAuthRequired(Exception):
     """Raised when proxy auth headers are absent; triggers a login redirect."""
 
@@ -169,7 +193,12 @@ async def get_dashboard_user(
     next read raises ``MissingGreenlet``. A route that reads and then waits ends
     its own read the same way. No other dependency takes the session. These
     rules are pinned by ``tests/dashboard/test_transaction_scope.py``.
+
+    **A VM-token caller is refused first** (403, ``_refuse_vm_token``, #665),
+    before any read: every dashboard route resolves this dependency, pinned by
+    ``tests/dashboard/test_vm_token_refusal.py``.
     """
+    _refuse_vm_token(request)
     external_id = request.headers.get("X-ExeDev-UserID")
     email = request.headers.get("X-ExeDev-Email")
     if not external_id or not email:

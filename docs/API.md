@@ -19,7 +19,7 @@ stamp, and a route that reads then waits commits first
 
 ## Authoring tools + assignment endpoints (v2)
 
-The Archiver exposes authoring helpers under `/api/v1/tools/*` and mutating sub-resource routes under `/api/v1/info-items/{id}/*`. All routes use `X-API-Key` auth (only `/health` and `/openapi.json` are open). Each route has an ergonomic SDK wrapper on `ArchiverClient` (v5.x; see [CHANGELOG.md](../CHANGELOG.md) for version history).
+The Archiver exposes authoring helpers under `/api/v1/tools/*` and mutating sub-resource routes under `/api/v1/info-items/{id}/*`. All routes use `X-API-Key` auth (only `/health` and `/openapi.json` are open); a caller off the VM also sends an exe.dev VM token, through `ArchiverClient(headers=, httpx_args=)` (SDK 5.25.0, [API_KEYS.md](API_KEYS.md) § Off-VM callers). Each route has an ergonomic SDK wrapper on `ArchiverClient` (v5.x; see [CHANGELOG.md](../CHANGELOG.md) for version history).
 
 **Domain endpoints (v4.1+):**
 

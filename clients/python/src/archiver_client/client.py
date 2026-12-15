@@ -14,6 +14,7 @@ Async-only. No sync facade.
 from __future__ import annotations
 
 import datetime
+from collections.abc import Mapping
 from types import TracebackType
 from typing import Any
 
@@ -255,9 +256,46 @@ from archiver_client.generated.models.temporal_profile_out import TemporalProfil
 from archiver_client.generated.models.temporal_profile_put import TemporalProfilePut
 from archiver_client.generated.types import UNSET, Unset
 
+_API_KEY_HEADER = "X-API-Key"
+# Keyword arguments the generated client passes to httpx.AsyncClient itself: one
+# more in ``httpx_args`` would be a TypeError on the first request, not here.
+_RESERVED_HTTPX_ARGS = frozenset(
+    {"base_url", "cookies", "headers", "timeout", "verify", "follow_redirects"}
+)
+
+
+def _extra_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """Copy a caller's headers, refusing any that would displace ``X-API-Key``."""
+    extra = dict(headers or {})
+    if any(name.lower() == _API_KEY_HEADER.lower() for name in extra):
+        raise ValueError(f"headers must not set {_API_KEY_HEADER}; pass api_key instead")
+    return extra
+
+
+def _extra_httpx_args(httpx_args: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Copy a caller's ``httpx.AsyncClient`` arguments, refusing ones the client sets."""
+    extra = dict(httpx_args or {})
+    clashes = sorted(_RESERVED_HTTPX_ARGS.intersection(extra))
+    if clashes:
+        raise ValueError(
+            f"httpx_args must not set {', '.join(clashes)}; ArchiverClient sets them itself"
+        )
+    return extra
+
 
 class ArchiverClient:
-    """Async client for the Archiver service."""
+    """Async client for the Archiver service.
+
+    ``headers`` and ``httpx_args`` (5.25.0, archiver#665) serve an off-VM caller:
+    ``headers`` rides every request (the exe.dev proxy's
+    ``X-Exedev-Authorization``), and ``httpx_args`` reaches the
+    ``httpx.AsyncClient`` constructor (``transport=`` an
+    ``httpx.AsyncBaseTransport`` for the caller's own retry policy). Both are
+    copied. Neither may displace what the client sets itself: a header named
+    ``X-API-Key`` in any case, or an ``httpx_args`` key among ``base_url``,
+    ``cookies``, ``headers``, ``timeout``, ``verify`` and ``follow_redirects``,
+    raises ``ValueError``. ``repr`` shows no header value.
+    """
 
     def __init__(
         self,
@@ -266,7 +304,11 @@ class ArchiverClient:
         api_key: str,
         timeout: float = 10.0,
         cache_ttl_seconds: float = 60.0,
+        headers: Mapping[str, str] | None = None,
+        httpx_args: Mapping[str, Any] | None = None,
     ) -> None:
+        extra_headers = _extra_headers(headers)
+        extra_httpx_args = _extra_httpx_args(httpx_args)
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._mask = (api_key[:3] + "***") if api_key else "***"
@@ -274,9 +316,11 @@ class ArchiverClient:
         self._gen_client = AuthenticatedClient(
             base_url=self._base_url,
             token=api_key,
-            auth_header_name="X-API-Key",
+            auth_header_name=_API_KEY_HEADER,
             prefix="",
+            headers=extra_headers,
             timeout=httpx.Timeout(timeout),
+            httpx_args=extra_httpx_args,
             raise_on_unexpected_status=False,
         )
 

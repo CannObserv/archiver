@@ -104,6 +104,26 @@ async with ArchiverClient(base_url="http://localhost:8000", api_key="...") as cl
     )
 ```
 
+### From off the VM (5.25.0, archiver#665)
+
+Archiver sits behind the exe.dev proxy's login gate. A machine caller off the VM
+sends an exe.dev VM token beside its key, and may mount its own async transport:
+
+```python
+ArchiverClient(
+    base_url="https://co-registrar.exe.xyz",
+    api_key=api_key,
+    headers={"X-Exedev-Authorization": f"Bearer {vm_token}"},
+    httpx_args={"transport": my_async_transport},  # an httpx.AsyncBaseTransport
+)
+```
+
+Both are copied. A header named `X-API-Key` (any case), or an `httpx_args` key the
+client sets itself (`base_url`, `cookies`, `headers`, `timeout`, `verify`,
+`follow_redirects`), raises `ValueError`; `timeout` stays its own argument. `repr`
+shows no header value. The token's minting and the dashboard rule it meets:
+[docs/API_KEYS.md](../../docs/API_KEYS.md) § Off-VM callers.
+
 ## Regenerate after a server schema change
 
 ```bash
