@@ -120,6 +120,7 @@ SIGBLOB=$(printf '%s' "$PERMISSIONS" \
   | sed '1d;$d' | b64url)
 printf 'CO_ARCHIVER_EXEDEV_TOKEN=exe0.%s.%s\n' "$PAYLOAD" "$SIGBLOB" >> "$CLI_ENV"
 rm ~/.ssh/exe_dev_co_cli                       # the token is minted; the key's job is done
+unset PERMISSIONS PAYLOAD SIGBLOB EXP          # the token's parts leave the shell
 ```
 
 - **The signing key is an account SSH key**, broader than the token it signs, so
