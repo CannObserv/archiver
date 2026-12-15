@@ -15,9 +15,10 @@ Organization and Tags. Its context is `_identifiers_row_context` (`item`,
 `identifiers`, `identifier_types`), registered in
 `tests/dashboard/test_partial_contracts.py`: the page and both swaps spread it.
 
-- **Each identifier** is one `.identifier-list__item`, by type slug then value:
-  the type's `display_name`, the value verbatim in the shared `copyable` macro
-  (`<code>` + Copy; a long value breaks anywhere), then either a
+- **Each identifier** is one `.identifier-list__item` of a `.identifier-list`, by
+  type slug then value: the type's `display_name` (`.identifier-list__type`,
+  semibold), the value verbatim in the shared `copyable` macro (`<code>` +
+  Copy; a long value breaks anywhere), then either a
   `.tag-chip__remove` × whose `aria-label` names type and value, or, for an
   immutable type (`co_ulid`), the muted note "Locked: never removed once set".
   No disabled button: the note says why there is none. No identifiers is a
