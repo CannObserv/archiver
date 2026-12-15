@@ -25,6 +25,7 @@ from src.core.models import (
     SourceRevision,
     WatchStatus,
 )
+from src.core.services import info_item_identifiers
 from src.core.services.replication_issuance import ManualIssuanceError
 from src.dashboard.item_list import STATUS_KEYS, STATUS_LABELS
 from tests.core._revision import REVISION_PATH, capture_revision, revision_path
@@ -421,6 +422,23 @@ async def test_list_search_matches_a_pasted_url_in_non_canonical_form(client, se
 
     page = await _get_list(client, "?q=" + quote("HTTPS://Example.COM//laws/rcw-69#section-2"))
     assert page.names() == ["Pasted Url Item"]
+
+
+@pytest.mark.asyncio
+async def test_list_search_finds_an_item_by_a_pasted_identifier(client, session):
+    """An identifier value matches exactly, beside title and URL (#664)."""
+    hit, miss = _make_item("Holds The Ulid"), _make_item("Holds Nothing")
+    session.add_all([hit, miss])
+    await session.flush()
+    await info_item_identifiers.add_identifier(
+        session, hit.info_item_id, "co_ulid", "01M478GDK3377JY5DJW1AC5TV7"
+    )
+
+    page = await _get_list(client, "?q=%2001M478GDK3377JY5DJW1AC5TV7%20")
+    assert page.names() == ["Holds The Ulid"]
+    # Exact, as the API's lookup: part of a value, or another case, is no match.
+    assert (await _get_list(client, "?q=01M478GDK3377JY5DJW1AC5TV")).names() == []
+    assert (await _get_list(client, "?q=01m478gdk3377jy5djw1ac5tv7")).names() == []
 
 
 @pytest.mark.asyncio
