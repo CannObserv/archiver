@@ -1,0 +1,10 @@
+{#- A Path fields group's path line (archiver#654): where its fields send the
+   destination, or why they don't yet. Included by `_rep_fields_group.html`
+   (read-only and in the form) and by `_rep_fields_readout.html` (out of
+   band), so the three always read alike. Requires `group`.
+
+   One child element: the read-only line is a flex `.field-row__readout`, which
+   would drop the space between "Path" and the path as two flex items. With no
+   revision the path renders against the example occasion, and says so, as
+   Destinations says "No revision yet". -#}
+{% if group.path %}<span>Path{% if group.example %}, for an example revision:{% endif %} <code>{{ group.path }}</code></span>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}

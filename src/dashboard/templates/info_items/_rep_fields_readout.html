@@ -11,6 +11,6 @@
 {% include "info_items/_rep_fields_status.html" %}
 {% endfor %}
 <p id="rf-{{ aid }}-path" hx-swap-oob="true" class="text-sm" style="margin:var(--space-1) 0;word-break:break-all;">
-  {% if group.path %}Path <code>{{ group.path }}</code>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}
+  {% include "info_items/_rep_fields_path.html" %}
 </p>
 {% endfor %}

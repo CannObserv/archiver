@@ -132,7 +132,9 @@ class FieldGroup:
     ``rows`` are the Path fields block's rows for this spec alone. ``scope`` is the
     keys its form owns: the rows and the stored overrides beneath them, which
     is what ``merge_scoped`` replaces on save. ``path``/``problem`` say where
-    the stored bag sends it, as ``judge_path`` reads it.
+    the stored bag sends it, as ``judge_path`` reads it. ``example`` is true when
+    that path renders against the stand-in occasion (no revision yet), so the
+    block can say so rather than pass the zeros off as the real path.
     """
 
     assignment_id: ULID
@@ -141,6 +143,7 @@ class FieldGroup:
     scope: tuple[str, ...]
     path: str | None
     problem: str | None
+    example: bool = False
 
 
 def build_field_groups(
@@ -175,6 +178,7 @@ def build_field_groups(
                 scope=scope,
                 path=path,
                 problem=problem,
+                example=occasion.is_example,
             )
         )
     return tuple(groups)

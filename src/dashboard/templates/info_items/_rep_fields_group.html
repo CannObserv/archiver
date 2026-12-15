@@ -51,7 +51,7 @@
     </div>
     <div class="field-row" style="margin-top:var(--space-1);">
       <div class="field-row__readout text-sm" style="word-break:break-all;">
-        {% if group.path %}Path <code>{{ group.path }}</code>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}
+        {% include "info_items/_rep_fields_path.html" %}
       </div>
       <div class="field-row__actions">
         <button type="button" id="rf-edit-{{ aid }}" class="btn btn--sm btn--secondary"
@@ -119,7 +119,7 @@
       </table>
     </div>
     <p id="rf-{{ aid }}-path" class="text-sm" style="margin:var(--space-1) 0;word-break:break-all;">
-      {% if group.path %}Path <code>{{ group.path }}</code>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}
+      {% include "info_items/_rep_fields_path.html" %}
     </p>
     <div class="form-actions">
       <button type="button" class="btn btn--sm btn--secondary"

@@ -7,7 +7,8 @@ What the HTML tests can't see:
   and ``aria-expanded`` follows. Its open state lives on the section, which no
   swap replaces, so a poll tick that re-renders the table keeps the row open,
   and htmx gives the toggle its focus back by id.
-- A Path fields group's Escape restores the stored values and focuses Edit.
+- A Path fields group's Escape restores the stored values and focuses Edit,
+  and its read-only path line keeps the space after "Path".
 - The Add flow and an open history fit a phone: the page never scrolls sideways.
 """
 
@@ -191,6 +192,10 @@ async def test_escape_in_a_path_fields_group_restores_it_and_focuses_edit(
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{seeded.item_id}")
     await htmx_bound(page, f"#rf-group-{seeded.aid}")
+    # The read-only path line is a flex row: "Path" and the path must not
+    # become two flex items, which drops the space between them.
+    readout = page.locator(f"#rf-group-{seeded.aid} .field-row__readout")
+    assert (await readout.inner_text()).startswith("Path organizations/wslcb/")
 
     await page.locator(f"#rf-edit-{seeded.aid}").click()
     field = page.locator(f"#rf-group-{seeded.aid} form input[type=text]").first

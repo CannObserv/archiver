@@ -73,6 +73,7 @@
         hx-target-409="#rf-add-flash"
         hx-swap="innerHTML"
         hx-disabled-elt="find button[type=submit]"
+        hx-disinherit="hx-disabled-elt"
         style="margin-top:var(--space-3);">
     <input type="hidden" name="rep_spec_id" value="{{ entry.rep_spec_id }}">
     {% for key in picked.scope %}<input type="hidden" name="field_scope" value="{{ key }}">{% endfor %}

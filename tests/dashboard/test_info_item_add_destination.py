@@ -644,7 +644,11 @@ async def test_assign_disables_its_button_in_flight(client, session):
     text = await _get(client, item, add=1, spec=spec.rep_spec_id)
 
     form = text[text.index('<form id="rf-add-form"') :]
-    assert 'hx-disabled-elt="find button[type=submit]"' in form[: form.index(">")]
+    root = form[: form.index(">")]
+    assert 'hx-disabled-elt="find button[type=submit]"' in root
+    # The live readout inside the form would inherit it, and its `find` from a
+    # div with no button logs an htmx error on every keystroke (#654, 8001).
+    assert 'hx-disinherit="hx-disabled-elt"' in root
 
 
 @pytest.mark.asyncio

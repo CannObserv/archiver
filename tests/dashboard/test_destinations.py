@@ -1,5 +1,6 @@
 """The Destinations view model and its Path fields groups (archiver#654). Pure."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from ulid import ULID
@@ -93,3 +94,20 @@ def test_a_group_renders_its_path_once_ready_and_says_why_not_otherwise():
 
     assert ready.path == f"o/liquor_board/{example_occasion().source_revision_id}.html"
     assert needs.path is None and needs.problem == "Needs org.title"
+
+
+def test_a_group_says_when_its_path_is_for_an_example_revision():
+    """With no revision the path renders against zeros: Destinations says "No
+    revision yet", so the group must not pass the zeros off as the real path."""
+    spec = _assigned(_spec("A", ["org.title_slug"]))
+    real = replace(example_occasion(), source_revision_id=str(ULID()))
+
+    example = build_field_groups(
+        {"org": {"title": "T"}}, [spec], occasion=example_occasion(), org=None, item_name="X"
+    )[0]
+    latest = build_field_groups(
+        {"org": {"title": "T"}}, [spec], occasion=real, org=None, item_name="X"
+    )[0]
+
+    assert example.example is True
+    assert latest.example is False

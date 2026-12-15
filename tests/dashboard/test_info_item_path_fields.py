@@ -22,7 +22,14 @@ import pytest
 from sqlalchemy import select
 from ulid import ULID
 
-from src.core.models import InfoItem, InfoItemRepSpec, InfoItemSource, InfoSource, RepSpec
+from src.core.models import (
+    InfoItem,
+    InfoItemRepSpec,
+    InfoItemSource,
+    InfoSource,
+    RepSpec,
+    SourceRevision,
+)
 
 _HEADERS = {"X-ExeDev-UserID": "ext-path-fields", "X-ExeDev-Email": "pathfields@example.com"}
 _ORG_TEMPLATE = "orgs/{org.title_slug}/{source_revision.id}.html"
@@ -195,6 +202,42 @@ async def test_the_group_shows_where_the_stored_fields_send_the_destination(clie
 
     assert "orgs/board/" in group
     assert f'id="rf-{a.id}-path"' in group
+
+
+@pytest.mark.asyncio
+async def test_with_no_revision_the_path_is_labelled_an_example(client, session):
+    """Destinations says "No revision yet": the zeros here must not pass as the real path."""
+    item, (a,) = await _item(
+        session, "PF example", {"org": {"title": "Board"}}, _spec("Org", ["org.title_slug"])
+    )
+
+    group = _group(await _block(client, item), a)
+
+    assert "Path, for an example revision: <code>orgs/board/" in group
+
+
+@pytest.mark.asyncio
+async def test_with_a_revision_the_path_is_the_latest_revisions(client, session):
+    item, (a,) = await _item(
+        session, "PF real", {"org": {"title": "Board"}}, _spec("Org", ["org.title_slug"])
+    )
+    binding = await session.scalar(
+        select(InfoItemSource).where(InfoItemSource.info_item_id == item.info_item_id)
+    )
+    revision = SourceRevision(
+        info_source_id=binding.info_source_id,
+        content_fingerprint="sha256:" + "d" * 64,
+        captured_at=datetime(2026, 5, 2, tzinfo=UTC),
+        content_cache_uri="file:///blobs/d.bin",
+        source_media_type="text/html",
+    )
+    session.add(revision)
+    await session.flush()
+
+    group = _group(await _block(client, item), a)
+
+    assert f"<span>Path <code>orgs/board/{revision.source_revision_id}.html</code></span>" in group
+    assert "example revision" not in group
 
 
 @pytest.mark.asyncio
