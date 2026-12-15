@@ -104,49 +104,9 @@ which calls the same core functions without these routes.
 | Record a SourceRevision (idempotent) | `POST /source-revisions` | `post_source_revision(...)` |
 | Clear cache fields | `PATCH /source-revisions/{id}` | `patch_source_revision_cache(id, content_cache_uri=None, content_cache_expires_at=None)` |
 
-### Identifiers (archiver#661)
-
-Power Map's identifier pattern, ported (CannObserv/power-map `docs/IDENTIFIERS.md`): a catalog of
-identifier types and any number of `(type, value)` pairs per InfoItem, so a new identifier needs a
-catalog row, not an endpoint. Tables and the database rules: [SCHEMA.md](SCHEMA.md)
-`identifier_types`, `info_item_identifiers`.
-
-- **The catalog.** `GET /identifier-types` (`read`) is the `Page` envelope, ordered by slug; read it
-  rather than hardcoding slugs. Each type: `id, slug, entity_type, display_name, full_name,
-  one_item_per_value, one_value_per_item, immutable, value_pattern`. Power Map's list is bare,
-  carries `is_internal` and has an ETag; this one is paginated like every Archiver list, has no
-  internal types (an item is reached by its own `info_item_id`) and no ETag. `POST
-  /identifier-types` (`admin`) adds one; a taken slug is a 409. No route edits or deletes a type:
-  one in use keeps the rules its rows were written under.
-- **`co_ulid`** is seeded: the WordPress post's `ulid`. One item per value, one value per item,
-  immutable, and `^[0-9A-HJKMNP-TV-Z]{26}$` (26 uppercase Crockford base32: WordPress refuses
-  anything else, cannabis.observer-wordpress#1311). Power Map records the same ulid under its
-  `*_cannabis_observer` types (`person_`, `org_`, `role_`, `role_assignment_`), so the cohort keeps
-  one external id per WordPress post. The slug departs from that family's `<entity>_cannabis_observer`
-  spelling because the design and its clients name it `co_ulid` (CannObserv/cli#1556).
-- **Writes.** `POST /info-items` takes `identifiers: [{type_slug, value}]`; `POST
-  /info-items/{id}/identifiers` takes one (`create`). The POST answers **201** on a new row and
-  **200** with the existing row when the item already holds that exact pair, so a re-run is
-  harmless. `DELETE …/identifiers/{identifier_id}` (`create`) answers 204. Values are stored
-  verbatim: never trimmed or case-folded.
-- **The lookup.** `GET /info-items?identifier_type=co_ulid&identifier_value=…` (both or neither: one
-  alone is a 422) answers with the holder, or an empty page; a repeatable type answers with every
-  holder. It combines with `archived`. The register-once idiom is look up, then create on a miss.
-- **Refusals**, with Power Map's codes in `errors[].code`:
-
-| Code | Status | When | `data` |
-|---|---|---|---|
-| `unknown_identifier_type` | 422 | no type has the slug (also on the lookup, at `/identifier_type`) | |
-| `identifier_value_invalid` | 422 | the value fails the type's `value_pattern` (a full match) | |
-| `identifier_conflict` | 409; 422 within one create | a one-value type, and the item already holds (or the create lists) another value | `existing_value` |
-| `identifier_taken` | 409 | a one-item type's value another item holds; also a race lost at the unique index | `holder_info_item_id` |
-| `identifier_locked` | 409 | `DELETE` of an immutable type's value; deleting the item is the only way to free it | |
-
-  A create's refusals name the entry, `/identifiers/<i>/…`, and create nothing.
-  `DELETE /info-items/{id}` cascades the item's identifiers, so its `co_ulid` is free for a
-  re-registration.
-- **Not on the bus.** Identifiers are no announcement's business: no consumer reads one, and none
-  of these writes emits.
+**Identifiers** (archiver#661): identifier types (`co_ulid` seeded), `(type, value)` pairs per item,
+the lookup, the refusal codes and the mapping to Power Map's `*_cannabis_observer` types:
+[IDENTIFIERS.md](IDENTIFIERS.md).
 
 **Created paused** (archiver#661). `POST /info-items` takes `watch_active`, written before the
 item's first `info.registry` announcement, so `false` reaches Watcher on that frame and Watcher
@@ -295,7 +255,7 @@ timestamp, and a call that changes nothing announces nothing - and announce only
 item, like the policy PUTs. `PUT /watch-active` on an archived item is accepted and stored; the wire
 stays `active=false` until restore. Archive is watch-only and does not gate delete.
 `GET /info-items?archived=true|false` filters on it; omitted returns both. It combines with the
-identifier lookup ([Identifiers](#identifiers-archiver661)).
+identifier lookup ([IDENTIFIERS.md](IDENTIFIERS.md)).
 
 **Temporal profiles (archiver#365):** one per item, a singular resource. `PUT` is a whole-document
 create-or-replace (no 409), evaluated for today (UTC): `resolved_interval` is the top tier of the
@@ -303,6 +263,6 @@ announced cadence, announced when it moved. Shape errors and a window that has a
 write re-arms `fired_at`) are 422 envelopes with paths; a missing item, or a missing profile on
 `GET`/`DELETE`, is a 404. The daily boundary and the post-actions: [SCHEMA.md](SCHEMA.md).
 
-**Pagination:** `GET /info-items`, `GET /info-sources`, and `GET /rep-specs` return a `Page` envelope — `{items, has_more, limit, offset}`. All accept `limit` (default 100, max 500) and `offset` (default 0) query params. Ordering is stable: `(created_at, id)`. `has_more` is computed via a `limit+1` probe — no total count. SDK methods `list_info_items` / `list_info_sources` / `list_rep_specs` return `PageInfoItemOut` / `PageInfoSourceOut` / `PageRepSpecOut`; pass `limit`/`offset` to forward to the server.
+**Pagination:** `GET /info-items`, `GET /info-sources`, `GET /rep-specs` and `GET /identifier-types` return a `Page` envelope — `{items, has_more, limit, offset}`. All accept `limit` (default 100, max 500) and `offset` (default 0) query params. Ordering is stable: `(created_at, id)`, except the identifier-type catalog, by `slug`. `has_more` is computed via a `limit+1` probe — no total count. SDK methods `list_info_items` / `list_info_sources` / `list_rep_specs` return `PageInfoItemOut` / `PageInfoSourceOut` / `PageRepSpecOut`; pass `limit`/`offset` to forward to the server.
 
 **SDK version history:** see [CHANGELOG.md](../CHANGELOG.md).

@@ -177,7 +177,7 @@ document; the dashboard's Registry badge reports the count
   trigger (`trg_identifiers_entity`) because its table names several entity types; this one names
   one, so a plain FK suffices. `immutable` and `value_pattern` are the service's
   (`src/core/services/info_item_identifiers.py`, the one writer). Never announced. API and codes:
-  [API.md](API.md#identifiers-archiver661).
+  [IDENTIFIERS.md](IDENTIFIERS.md).
 - **`Domain`** (`domains`) — per-host policy (#360): [DOMAINS.md](DOMAINS.md).
 - **`NotificationSubscription`** (`notification_subscriptions`, archiver#363) — who hears which
   events, and how: [NOTIFICATIONS.md](NOTIFICATIONS.md).

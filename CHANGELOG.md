@@ -22,7 +22,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 
 ## v4.57.0 (2026-12-15)
 
-[both] **Information Item identifiers, after Power Map's pattern; create paused** (archiver#661, CannObserv/cli#1567 Step 5). One migration (`d3a7c1e5b9f2`). **SDK 5.24.0** (`sdk-v5.24.0`). Contract: [docs/API.md](docs/API.md#identifiers-archiver661).
+[both] **Information Item identifiers, after Power Map's pattern; create paused** (archiver#661, CannObserv/cli#1567 Step 5). One migration (`d3a7c1e5b9f2`). **SDK 5.24.0** (`sdk-v5.24.0`). Contract: [docs/IDENTIFIERS.md](docs/IDENTIFIERS.md).
 
 - **Identifier types:** `GET /identifier-types` (`read`, `Page`, by slug) and `POST /identifier-types` (`admin`; 409 on a taken slug). Each type: `id, slug, entity_type, display_name, full_name, one_item_per_value, one_value_per_item, immutable, value_pattern`. Seeded with **`co_ulid`**, the WordPress post `ulid`: one item per value, one value per item, immutable, `^[0-9A-HJKMNP-TV-Z]{26}$`.
 - **Identifiers per item:** `InfoItemOut.identifiers` (`[{id, type_id, type_slug, value, created_at}]`, by slug then value; `[]` when none) on every route that answers with an item, `find-info-items` included. Additive.
