@@ -886,10 +886,14 @@ async def _identifiers_row_context(item: InfoItem, session: AsyncSession) -> dic
 
     ``identifiers`` pairs each held row with its type, by slug then value;
     ``identifier_types`` is the whole catalog, the Add form's choices.
+
+    The held rows are read first: a type is never deleted, so the later catalog
+    read covers every type they name, even one created and attached in between
+    (each statement sees what committed before it, CR 4).
     """
+    held = await info_item_identifiers.identifiers_for(session, [item.info_item_id])
     types = await info_item_identifiers.all_types(session)
     by_id = {t.id: t for t in types}
-    held = await info_item_identifiers.identifiers_for(session, [item.info_item_id])
     return {
         "item": item,
         "identifiers": [
