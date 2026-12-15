@@ -961,10 +961,13 @@ async def add_identifier(
     """HTMX: attach (``type_slug``, ``value``) to the item (archiver#664).
 
     The value is trimmed (a paste carries whitespace) and NUL-free, as every
-    dashboard text input; nothing left is a 422. A pair the item already holds
-    changes nothing. Success re-renders the row, focus back in the value input.
+    dashboard text input; nothing left is a 422. The slug loses any NUL too,
+    which Postgres would refuse with a 500, so a forged one is an unknown type.
+    A pair the item already holds changes nothing. Success re-renders the row,
+    focus back in the value input.
     """
     item = await _resolve_item(item_id, session)
+    type_slug = type_slug.replace("\x00", "")
     wanted = free_text(value)
     if wanted is None:
         return _identifier_refused(request, "No value given.")

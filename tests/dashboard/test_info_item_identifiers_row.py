@@ -268,6 +268,19 @@ async def test_an_unknown_type_is_refused(client, session):
 
 
 @pytest.mark.asyncio
+async def test_a_nul_in_the_type_is_refused_not_a_500(client, session):
+    # Postgres text refuses NUL: bound as the slug it raised, and the add 500ed (CR 1).
+    item = await _item(session)
+
+    r = await client.post(
+        _add(item), headers=_HEADERS, data={"type_slug": "nope\x00", "value": "x"}
+    )
+
+    assert r.status_code == 422
+    assert "unknown identifier type" in r.text
+
+
+@pytest.mark.asyncio
 async def test_a_value_past_the_column_is_refused(client, session):
     item = await _item(session)
     await _mutable_type(session)
