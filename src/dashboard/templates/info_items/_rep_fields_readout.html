@@ -1,7 +1,16 @@
-{#- The live readout (GET .../rep-fields/readout, archiver#307): every row's
-   status cell for the unsaved input, swapped out of band by id. The trigger
-   element uses `hx-swap="none"`, so nothing else in the response lands. -#}
-{% for row in rows %}
+{#- The live readout (GET .../rep-fields/readout, archiver#307, #654): one
+   Path fields group's status cells and its path for the unsaved input,
+   swapped out of band by id. The trigger element uses `hx-swap="none"`, so
+   nothing else in the response lands. `groups` is empty, and so is this, for
+   a group not on the item. -#}
+{% for group in groups %}
+{% set aid = group.assignment_id | string %}
+{% for row in group.rows %}
 {% set oob = true %}
+{% set status_id = "rf-" ~ aid ~ "-status-" ~ row.dom_id %}
 {% include "info_items/_rep_fields_status.html" %}
+{% endfor %}
+<p id="rf-{{ aid }}-path" hx-swap-oob="true" class="text-sm" style="margin:var(--space-1) 0;word-break:break-all;">
+  {% if group.path %}Path <code>{{ group.path }}</code>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}
+</p>
 {% endfor %}

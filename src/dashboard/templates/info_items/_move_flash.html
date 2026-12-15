@@ -1,11 +1,12 @@
-{#- A write that did not store, swapped into its form's flash: the Rep Fields
-  save (#rep-fields-flash, archiver#302) and the Organization row's link
-  (#ii-org-flash, archiver#306). Both go through #302's one move contract, so
-  both confirm a move here. A write that did store re-renders its block instead.
+{#- A write that did not store, swapped into its form's flash: a Path fields
+  save (a destination's #rf-flash-<aid>, or Advanced's #rep-fields-flash,
+  archiver#302, #654), Add a destination's Assign (#rf-add-flash) and the
+  Organization row's link (#ii-org-flash, archiver#306). All go through
+  #302's one move contract, so all confirm a move here. A write that did store re-renders its block instead.
 
   moves    - the change is valid but moves where active assignments render
   occasion - what every move's paths render against: the item's latest
-             revision, as the Add-a-spec picker previews, or the example when
+             revision, as Add a destination previews, or the example when
              it has none or one that cannot render (archiver#333)
   lead     - the sentence above the moves: what has not happened yet
   confirm  - the button that re-sends exactly what was warned about, not

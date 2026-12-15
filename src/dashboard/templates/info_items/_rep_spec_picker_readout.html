@@ -1,0 +1,14 @@
+{#- The Add flow's live readout (GET .../rep-spec-picker/readout, archiver#654):
+   the picked spec's status cells, readiness and path for the unsaved input,
+   swapped out of band by id. The trigger element uses `hx-swap="none"`.
+   `picked` is None, and this empty, for a spec no longer offered. -#}
+{% if picked %}
+{% set entry = picked.entry %}
+{% for row in picked.rows %}
+{% set oob = true %}
+{% set status_id = "rf-add-status-" ~ row.dom_id %}
+{% include "info_items/_rep_fields_status.html" %}
+{% endfor %}
+<p id="rf-add-readiness" hx-swap-oob="true" class="text-sm" style="margin:0 0 var(--space-2);">{% include "info_items/_rep_spec_readiness.html" %}</p>
+<p id="rf-add-path" hx-swap-oob="true" class="text-sm" style="margin:var(--space-2) 0;word-break:break-all;">{% include "info_items/_rep_spec_preview.html" %}</p>
+{% endif %}

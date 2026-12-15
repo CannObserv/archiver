@@ -24,6 +24,7 @@ from ulid import ULID
 from src.core.models import InfoItemRepSpec, ReplicationCommand, RepSpec
 from src.core.rep_fields import OrgValues
 from src.core.replication.destination import RenderOccasion
+from src.dashboard.rep_fields_block import FieldRow, build_fields
 from src.dashboard.rep_spec_picker import build_picker
 
 OUTPUT_RAW = "raw"
@@ -90,16 +91,9 @@ def _destination(
     if spec is not None:
         document = spec.document or {}
         alias = document.get("credentials_alias") if isinstance(document, dict) else None
-        (entry,) = build_picker(bag, [spec], occasion=occasion, org=org)
-        template = entry.template
+        template, path, problem = judge_path(bag, spec, occasion=occasion, org=org)
         if occasion.is_example:
-            problem = NO_REVISION
-        elif entry.path is not None:
-            path = entry.path
-        elif entry.readiness == "needs":
-            problem = "Needs " + ", ".join(entry.needs)
-        else:
-            problem = entry.reason
+            path, problem = None, NO_REVISION
     return Destination(
         assignment=assignment,
         spec=spec,
@@ -112,3 +106,75 @@ def _destination(
         history=earlier[:cap],
         more=len(earlier) > cap,
     )
+
+
+def judge_path(
+    bag: dict, spec: RepSpec, *, occasion: RenderOccasion, org: OrgValues | None
+) -> tuple[str | None, str | None, str | None]:
+    """``(template, path, problem)`` for ``spec`` on ``bag``: the picker's own judgement.
+
+    ``path`` is the rendered destination when the gate passes and the render
+    succeeds. Otherwise ``problem`` says why, in the gate's words: *Needs …*
+    with the raw keys to enter, or its reason.
+    """
+    (entry,) = build_picker(bag, [spec], occasion=occasion, org=org)
+    if entry.path is not None:
+        return entry.template, entry.path, None
+    if entry.readiness == "needs":
+        return entry.template, None, "Needs " + ", ".join(entry.needs)
+    return entry.template, None, entry.reason
+
+
+@dataclass(frozen=True, slots=True)
+class FieldGroup:
+    """The Path fields one destination needs, under its name (archiver#654).
+
+    ``rows`` are the Path fields block's rows for this spec alone. ``scope`` is the
+    keys its form owns: the rows and the stored overrides beneath them, which
+    is what ``merge_scoped`` replaces on save. ``path``/``problem`` say where
+    the stored bag sends it, as ``judge_path`` reads it.
+    """
+
+    assignment_id: ULID
+    spec: RepSpec
+    rows: tuple[FieldRow, ...]
+    scope: tuple[str, ...]
+    path: str | None
+    problem: str | None
+
+
+def build_field_groups(
+    bag: dict,
+    assigned: Sequence[tuple[InfoItemRepSpec, RepSpec]],
+    *,
+    occasion: RenderOccasion,
+    org: OrgValues | None,
+    item_name: str,
+) -> tuple[FieldGroup, ...]:
+    """A group per destination whose spec requires a field, in the order given.
+
+    A key two destinations need appears in both groups, since both depend on
+    it. A spec requiring nothing has no group.
+    """
+    groups = []
+    for assignment, spec in assigned:
+        rows = build_fields(
+            bag, [(spec.name, spec.document or {})], org=org, item_name=item_name
+        ).rows
+        if not rows:
+            continue
+        scope = tuple(
+            dict.fromkeys([k for r in rows for k in (r.key, *(o.key for o in r.overrides))])
+        )
+        _template, path, problem = judge_path(bag, spec, occasion=occasion, org=org)
+        groups.append(
+            FieldGroup(
+                assignment_id=assignment.id,
+                spec=spec,
+                rows=rows,
+                scope=scope,
+                path=path,
+                problem=problem,
+            )
+        )
+    return tuple(groups)

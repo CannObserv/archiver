@@ -196,8 +196,8 @@ in a swapped partial is safe because of this setting.
 *One builder per behaviour-bearing partial.* A partial whose missing context key
 changes behaviour rather than omitting text - today the two replication
 assignment sections, whose `poll` drives the self-refresh (#212), the
-InfoItem Fields block, whose `rows` an omission turns into "nothing required"
-(#307), the picker (`entries`, #308), the Organization row (`org_row`,
+InfoItem Path fields block, whose `groups` an omission turns into "no destination
+needs a field" (#307, #654), Add a destination (`entries`, `add_open`, #308, #654), the Organization row (`org_row`,
 `power_map_configured`, #306) and InfoSource detail's Viewport Capture card
 (`capture`, `capture_enabled`, `capture_poll_seconds`, #380) and its Capture Policy
 card (`policy`, `policy_form`, `capture_enabled`, #380 slice C), and InfoItem

@@ -1,0 +1,18 @@
+{#- The picked spec's readiness, the gate's word (archiver#308, #654): included
+   in the Add flow's `#rf-add-readiness` and re-sent out of band by its readout.
+   Reads `entry` (a `PickerEntry`). -#}
+{% if entry.readiness == "ready" %}
+<span class="badge badge--success">Ready</span>
+{% elif entry.readiness == "needs" %}
+<span class="badge badge--warning">Needs</span>
+{% for key in entry.needs %}<code>{{ key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+{% elif entry.readiness == "unrenderable" %}
+<span class="badge badge--danger">Can’t render</span>
+<span class="text-danger">{{ entry.reason }}</span>
+{% elif entry.readiness == "invalid" %}
+<span class="badge badge--danger">Invalid</span>
+<span class="text-danger">{{ entry.reason }}</span>
+{% else %}
+<span class="badge badge--muted">Unavailable</span>
+<span class="text-muted">{{ entry.reason }}</span>
+{% endif %}

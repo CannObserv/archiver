@@ -1,6 +1,7 @@
 """Dashboard — Information Items (list, detail, create, sub-resource mutations)."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from html import escape as html_escape
 from typing import NamedTuple
@@ -122,7 +123,7 @@ from src.core.watch_spec_schema.validator import validate_watch_spec
 from src.dashboard import item_list
 from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
-from src.dashboard.destinations import build_destinations
+from src.dashboard.destinations import build_destinations, build_field_groups
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
@@ -130,13 +131,12 @@ from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.persist_view import persist_view, replicate_read_warning
 from src.dashboard.rep_fields_block import (
-    FieldRow,
     FieldsFormError,
     build_fields,
+    merge_scoped,
     parse_fields_form,
-    raw_keys,
 )
-from src.dashboard.rep_spec_picker import build_picker, first_document_error
+from src.dashboard.rep_spec_picker import PickerEntry, build_picker, first_document_error
 from src.dashboard.replication_actions import (
     POLL_INTERVAL_SECONDS,
     live_poll,
@@ -919,7 +919,7 @@ async def put_name(
 
 
 # ---------------------------------------------------------------------------
-# The Replication section's Fields block  (archiver#307)
+# The Replication section's Path fields block  (archiver#307, #654)
 # ---------------------------------------------------------------------------
 #
 # Its own swap target, `#ii-rep-fields`, beside the assignments table rather
@@ -931,104 +931,60 @@ async def put_name(
 _FIELDS_SOURCE = "fields"
 
 
-async def _active_specs(item_id: ULID, session: AsyncSession) -> list[tuple[str, dict]]:
-    """``(name, document)`` for each active assignment's RepSpec, oldest assignment first."""
+# A group's flash: `rf-flash-<assignment ULID>`; anything else is the block's own.
+_FLASH_ID = re.compile(r"rf-flash-[0-9A-HJKMNP-TV-Z]{26}")
+_BLOCK_FLASH = "rep-fields-flash"
+
+
+async def _active_assigned(
+    item_id: ULID, session: AsyncSession
+) -> list[tuple[InfoItemRepSpec, RepSpec]]:
+    """Each active assignment with its RepSpec, in the Destinations table's order."""
     rows = await session.execute(
-        select(RepSpec.name, RepSpec.document)
-        .join(InfoItemRepSpec, InfoItemRepSpec.rep_spec_id == RepSpec.rep_spec_id)
+        select(InfoItemRepSpec, RepSpec)
+        .join(RepSpec, InfoItemRepSpec.rep_spec_id == RepSpec.rep_spec_id)
         .where(
             InfoItemRepSpec.info_item_id == item_id,
             InfoItemRepSpec.deactivated_at.is_(None),
         )
-        .order_by(InfoItemRepSpec.id)
+        .order_by(InfoItemRepSpec.activated_at, InfoItemRepSpec.id)
     )
-    return [(name, document or {}) for name, document in rows]
+    return [(assignment, spec) for assignment, spec in rows]
 
 
-async def _selectable_spec(
-    item_id: ULID, selected_spec: str | None, session: AsyncSession
-) -> RepSpec | None:
-    """The spec the picker selected (archiver#308), if it names one not actively assigned.
+async def _rep_fields_context(item: InfoItem, session: AsyncSession) -> dict:
+    """The Path fields block's context: one builder for the page, the re-fetch and the save.
 
-    Anything else - blank, not a ULID, gone, or assigned since - is no
-    selection: an assigned spec's keys are already rows.
-    """
-    if not selected_spec or not selected_spec.strip():
-        return None
-    try:
-        rep_spec_id = ULID.from_str(selected_spec.strip())
-    except ValueError:
-        return None
-    spec = await session.get(RepSpec, rep_spec_id)
-    if spec is None:
-        return None
-    assigned = await session.scalar(
-        select(InfoItemRepSpec.id).where(
-            InfoItemRepSpec.info_item_id == item_id,
-            InfoItemRepSpec.rep_spec_id == rep_spec_id,
-            InfoItemRepSpec.deactivated_at.is_(None),
-        )
-    )
-    return None if assigned is not None else spec
-
-
-async def _fields_specs(
-    item_id: ULID, selected_spec: str | None, session: AsyncSession
-) -> tuple[list[tuple[str, dict]], RepSpec | None]:
-    """The specs the block's rows span: assigned specs ∪ the picker's selection."""
-    specs = await _active_specs(item_id, session)
-    selected = await _selectable_spec(item_id, selected_spec, session)
-    if selected is not None:
-        specs.append((selected.name, selected.document or {}))
-    return specs, selected
-
-
-def _first_needed(rows: tuple[FieldRow, ...], document: dict) -> str | None:
-    """The input focus moves to on selecting a spec: its first key still to fix.
-
-    A missing or empty-slug key first; else the spec's first editable row,
-    since a spec that cannot render on a stored value is fixed there too.
-    Matched by the spec's own raw keys, not its name: names are not unique (CR 4).
-    """
-    keys: set[str] = set()
-    for required in document.get("required_fields") or []:
-        ns, _, key = str(required).partition(".")
-        if ns and key:
-            keys.update(f"{ns}.{raw}" for raw in raw_keys(key))
-    editable = [r for r in rows if r.key in keys and r.badge != "from_power_map"]
-    needed = [r for r in editable if r.badge in ("missing", "slugs_to_nothing")]
-    first = (needed or editable or [None])[0]
-    return f"rf-input-{first.dom_id}" if first is not None else None
-
-
-async def _rep_fields_context(
-    item: InfoItem,
-    session: AsyncSession,
-    *,
-    selected_spec: str | None = None,
-    focus: bool = False,
-) -> dict:
-    """The Fields block's context: one builder for the page, the re-fetch and the save.
-
-    Rows come from the active assignments' ``required_fields`` and the spec
-    selected in the picker (archiver#308), which the block then carries in its
-    re-fetch URL and both forms so a save or a sibling's re-fetch keeps it.
-    ``focus`` (the picker's Select) names the input to focus. Values read
-    through ``effective_rep_fields`` over the item's linked Power Map org
-    (archiver#304), so its ``org.*`` keys show as *from Power Map*.
+    A group per destination whose spec requires fields (archiver#654), in the
+    Destinations table's order, each with the path the stored bag renders. Other
+    fields are the stored keys no destination claims. Values read through
+    ``effective_rep_fields`` over the item's linked Power Map org (archiver#304),
+    from the local snapshot: no Power Map call, so nothing outbound on this path
+    (#405). ``has_fields`` is false with no group and no stored key, and then
+    the block renders only its root, so a later re-fetch can still fill it.
     """
     bag = dict(item.rep_fields or {})
-    specs, selected = await _fields_specs(item.info_item_id, selected_spec, session)
-    view = build_fields(bag, specs, org=await load_org_values(session, item), item_name=item.name)
+    assigned = await _active_assigned(item.info_item_id, session)
+    org = await load_org_values(session, item)
+    groups = build_field_groups(
+        bag,
+        assigned,
+        occasion=await preview_occasion(session, item.info_item_id),
+        org=org,
+        item_name=item.name,
+    )
+    other = build_fields(
+        bag,
+        [(spec.name, spec.document or {}) for _, spec in assigned],
+        org=org,
+        item_name=item.name,
+    ).other_fields
     return {
         "item_id": item.info_item_id,
-        "rows": view.rows,
-        "other_fields": view.other_fields,
+        "groups": groups,
+        "other_fields": other,
         "bag_json": json.dumps(bag, indent=2),
-        "selected": selected,
-        "focus_input": (
-            _first_needed(view.rows, selected.document or {}) if focus and selected else None
-        ),
+        "has_fields": bool(groups or bag),
     }
 
 
@@ -1048,22 +1004,15 @@ def _replication_changed(source: str, flash: tuple[str, str] | None = None) -> s
 async def rep_fields_block(
     item_id: str,
     request: Request,
-    selected_spec: str = Query(default=""),
-    focus: str = Query(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """HTMX partial: the Fields block, re-read on a sibling's ``replicationChanged``.
+    """HTMX partial: the Path fields block, re-read on a sibling's ``replicationChanged``.
 
-    Also the picker's Select (archiver#308): ``selected_spec`` adds that spec's
-    keys, and ``focus`` moves focus to the first one it still needs.
     ``swapped=False``: a re-fetch leaves focus where the operator acted.
     """
     item = await _resolve_item(item_id, session)
-    # A str parsed by hand: FastAPI's bool coercion fails as JSON (#86).
-    context = await _rep_fields_context(
-        item, session, selected_spec=selected_spec, focus=focus.strip().lower() == "true"
-    )
+    context = await _rep_fields_context(item, session)
     response = _templates.TemplateResponse(
         request,
         "info_items/_rep_fields.html",
@@ -1077,26 +1026,46 @@ async def rep_fields_block(
 async def rep_fields_readout(
     item_id: str,
     request: Request,
+    group: str = Query(default=""),
     field_key: list[str] = Query(default=[]),
     field_value: list[str] = Query(default=[]),
     field_type: list[str] = Query(default=[]),
-    selected_spec: str = Query(default=""),
+    field_scope: list[str] = Query(default=[]),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """HTMX: each row's derived slug and source for the *unsaved* input, out of band.
+    """HTMX: one group's rows and path for the *unsaved* input, out of band.
 
-    The live readout. Rendered here rather than in the browser so the slug is
-    the one render will produce (co-core's slugger, through
-    ``effective_rep_fields``). Writes nothing and fires nothing; the input is
-    read leniently, because half-typed is its normal state.
+    The live readout. ``group`` is the destination (an active assignment of this
+    item). Its input merges over the stored bag as a save would (``merge_scoped``),
+    so a row and the path read what Save would store. Rendered here rather than
+    in the browser so the slug is the one render will produce (co-core's
+    slugger, through ``effective_rep_fields``). Writes nothing and fires
+    nothing. The input is read leniently, because half-typed is its normal state.
+    Any other ``group`` answers with nothing.
     """
     item = await _resolve_item(item_id, session)
-    bag = parse_fields_form(field_key, field_value, field_type, strict=False)
-    specs, _selected = await _fields_specs(item.info_item_id, selected_spec, session)
-    view = build_fields(bag, specs, org=await load_org_values(session, item), item_name=item.name)
+    assigned = [
+        pair
+        for pair in await _active_assigned(item.info_item_id, session)
+        if str(pair[0].id) == group
+    ]
+    groups: tuple = ()
+    if assigned:
+        bag = merge_scoped(
+            dict(item.rep_fields or {}),
+            parse_fields_form(field_key, field_value, field_type, strict=False),
+            field_scope,
+        )
+        groups = build_field_groups(
+            bag,
+            assigned,
+            occasion=await preview_occasion(session, item.info_item_id),
+            org=await load_org_values(session, item),
+            item_name=item.name,
+        )
     response = _templates.TemplateResponse(
-        request, "info_items/_rep_fields_readout.html", {"user": user, "rows": view.rows}
+        request, "info_items/_rep_fields_readout.html", {"user": user, "groups": groups}
     )
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -1110,26 +1079,34 @@ async def patch_rep_fields(
     field_key: list[str] = Form(default=[]),
     field_value: list[str] = Form(default=[]),
     field_type: list[str] = Form(default=[]),
+    field_scope: list[str] = Form(default=[]),
+    flash_id: str = Form(default=""),
     allow_destination_change: str = Form(default=""),
-    selected_spec: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
     """HTMX: save the rep_fields bag through ``set_rep_fields``.
 
-    Two bodies, one gate: the Fields form's rows (``field_key``/``field_value``/
-    ``field_type``) or "Edit as JSON"'s ``rep_fields`` string, which is also
-    what the 409's **Save and move** re-sends. The same gate as ``PUT
+    Two bodies, one gate: a form's rows (``field_key``/``field_value``/
+    ``field_type``), or "Edit as JSON"'s ``rep_fields`` string, which is also
+    what the 409's **Save and move** re-sends. The rows come from one Path
+    fields group or from Other fields, and **merge** over the stored bag:
+    ``field_scope`` names the keys the form owns, and only those are replaced
+    or removed (``merge_scoped``, archiver#654). The JSON replaces the bag whole.
+    The same gate as ``PUT
     /info-items/{id}/rep-fields`` (archiver#302): a bag off the v1 shape, or
     one that would break an active assignment, is a 422 naming the RepSpec and
     key; one that moves an assignment's destination is a 409 asking the
-    operator to confirm. Both land in ``#rep-fields-flash`` and leave the
+    operator to confirm. Both land in the posting form's flash (``flash_id``:
+    a group's ``rf-flash-<id>``, else ``#rep-fields-flash``) and leave the
     operator's input on screen.
 
     Success re-renders the whole block from the stored bag (``HX-Retarget``:
     the form targets the flash) and fires ``replicationChanged``.
     """
     item = await _resolve_item(item_id, session)
+    # Echoed into the 409's confirm as a selector, so only a shape it can be.
+    target = f"#{flash_id}" if _FLASH_ID.fullmatch(flash_id) else f"#{_BLOCK_FLASH}"
 
     def flash(status_code: int, **context) -> HTMLResponse:
         return _move_flash(request, status_code, **context)
@@ -1143,17 +1120,76 @@ async def patch_rep_fields(
             return flash(422, message=f"Invalid rep_fields: {exc}")
     else:
         try:
-            parsed = parse_fields_form(field_key, field_value, field_type)
+            parsed = merge_scoped(
+                dict(item.rep_fields or {}),
+                parse_fields_form(field_key, field_value, field_type),
+                field_scope,
+            )
         except FieldsFormError as exc:
             return flash(422, message=f"Not saved: {exc}")
+
+    refusal = await _save_fields(
+        request,
+        session,
+        item,
+        parsed,
+        allow_destination_change=_flag(allow_destination_change),
+        confirm_url=f"/dashboard/info-items/{item.info_item_id}/rep-fields",
+        confirm_verb="patch",
+        target=target,
+    )
+    if refusal is not None:
+        return refusal
+
+    await session.commit()
+    response = _templates.TemplateResponse(
+        request,
+        "info_items/_rep_fields.html",
+        {
+            "user": user,
+            **await _rep_fields_context(item, session),
+            "swapped": True,
+        },
+    )
+    response.headers["HX-Retarget"] = "#ii-rep-fields"
+    response.headers["HX-Reswap"] = "outerHTML"
+    response.headers["HX-Trigger"] = _replication_changed(
+        _FIELDS_SOURCE, ("success", "Rep Fields saved.")
+    )
+    return response
+
+
+async def _save_fields(
+    request: Request,
+    session: AsyncSession,
+    item: InfoItem,
+    bag: dict,
+    *,
+    allow_destination_change: bool,
+    confirm_url: str,
+    confirm_verb: str,
+    target: str,
+    confirm_vals: dict[str, str] | None = None,
+) -> HTMLResponse | None:
+    """Store ``bag`` through ``set_rep_fields``, or the flash saying why not.
+
+    The one translation of #302's gate for both writers of the bag on this
+    page: the Path fields save and the Add flow's Assign (archiver#654). A
+    shape or assignment refusal is a 422. A move is a 409 whose **Save and
+    move** re-sends ``bag`` exactly, plus ``confirm_vals`` (Assign's own
+    fields), to ``confirm_url`` into ``target``. ``None`` means stored, not
+    committed.
+    """
+
+    def flash(status_code: int, **context) -> HTMLResponse:
+        return _move_flash(request, status_code, **context)
 
     try:
         await set_rep_fields(
             session,
             info_item_id=item.info_item_id,
-            rep_fields=parsed,
-            # A str parsed by hand: FastAPI's bool coercion fails as JSON (#86).
-            allow_destination_change=allow_destination_change.strip().lower() == "true",
+            rep_fields=bag,
+            allow_destination_change=allow_destination_change,
         )
     except AssignItemNotFoundError as e:
         raise DashboardNotFound("Information Item not found") from e
@@ -1184,34 +1220,18 @@ async def patch_rep_fields(
             occasion=e.occasion,
             lead="Not saved yet: this changes where assigned RepSpecs replicate to.",
             confirm={
-                "verb": "patch",
-                "url": f"/dashboard/info-items/{item.info_item_id}/rep-fields",
+                "verb": confirm_verb,
+                "url": confirm_url,
                 "vals": {
-                    "rep_fields": json.dumps(parsed),
+                    **(confirm_vals or {}),
+                    "rep_fields": json.dumps(bag),
                     "allow_destination_change": "true",
-                    "selected_spec": selected_spec.strip(),
                 },
-                "target": "#rep-fields-flash",
+                "target": target,
                 "label": "Save and move",
             },
         )
-
-    await session.commit()
-    response = _templates.TemplateResponse(
-        request,
-        "info_items/_rep_fields.html",
-        {
-            "user": user,
-            **await _rep_fields_context(item, session, selected_spec=selected_spec),
-            "swapped": True,
-        },
-    )
-    response.headers["HX-Retarget"] = "#ii-rep-fields"
-    response.headers["HX-Reswap"] = "outerHTML"
-    response.headers["HX-Trigger"] = _replication_changed(
-        _FIELDS_SOURCE, ("success", "Rep Fields saved.")
-    )
-    return response
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1290,45 +1310,36 @@ async def deactivate_source_binding(
 
 
 # ---------------------------------------------------------------------------
-# The Replication section's Add-a-spec picker  (archiver#308)
+# The Replication section's Add a destination flow  (archiver#308, #654)
 # ---------------------------------------------------------------------------
 #
-# Replaced the `<details>` ULID form and its full-page `POST …/assign-rep-spec`.
-# Its own swap target, `#ii-rep-spec-picker`: Assign answers with the picker and
-# fires `replicationChanged`, so the table gains the row and Fields re-reads
-# its rows; the picker re-fetches itself on its siblings' changes (a Fields save
-# changes readiness, a deactivate frees a spec).
+# Its own swap target, `#ii-rep-spec-picker`. Collapsed behind one button. Opened
+# (`?add=1`), it offers each unassigned spec. Picked (`&spec=<id>`), it shows
+# that spec's required fields inline, a live path preview, and Assign with
+# "replicate now". The state rides the block's own re-fetch URL, so a sibling's
+# `replicationChanged` keeps the flow where the operator left it. Assign saves
+# the fields, assigns and replicates in one transaction, and answers with the
+# block collapsed.
 
 _PICKER_SOURCE = "picker"
+_ADD_FLASH = "rf-add-flash"
 _GONE_SPEC = "That Replication Spec no longer exists. Reload to see the current list."
 
 
-class _Assigned(NamedTuple):
-    """What the success prompt names: the new assignment, and its spec."""
+class _Picked(NamedTuple):
+    """The spec picked in the open flow, judged against a bag."""
 
-    assignment_id: ULID
-    name: str
+    entry: PickerEntry
+    rows: tuple
+    scope: tuple[str, ...]
 
 
-async def _rep_spec_picker_context(
-    item: InfoItem,
-    session: AsyncSession,
-    *,
-    assigned: _Assigned | None = None,
-    refusal: str | None = None,
-) -> dict:
-    """The picker's context: one builder for the page, the re-fetch and Assign.
-
-    Every spec not actively assigned, by name, each judged by the gate
-    ``assign_rep_spec`` refuses on and previewed against the revision
-    ``issue_for_assignment`` would replicate - or a labelled example occasion
-    when there is none. ``assigned`` (a success) and ``refusal`` are Assign's.
-    """
+async def _unassigned_specs(item: InfoItem, session: AsyncSession) -> list[RepSpec]:
     active = select(InfoItemRepSpec.rep_spec_id).where(
         InfoItemRepSpec.info_item_id == item.info_item_id,
         InfoItemRepSpec.deactivated_at.is_(None),
     )
-    specs = list(
+    return list(
         (
             await session.execute(
                 select(RepSpec)
@@ -1337,21 +1348,48 @@ async def _rep_spec_picker_context(
             )
         ).scalars()
     )
+
+
+def _pick(bag: dict, spec: RepSpec, *, occasion, org, item_name: str) -> _Picked:
+    """``spec`` judged on ``bag``: its readiness and path, and the fields it needs."""
+    (entry,) = build_picker(bag, [spec], occasion=occasion, org=org)
+    rows = build_fields(bag, [(spec.name, spec.document or {})], org=org, item_name=item_name).rows
+    scope = tuple(dict.fromkeys(k for r in rows for k in (r.key, *(o.key for o in r.overrides))))
+    return _Picked(entry, rows, scope)
+
+
+async def _rep_spec_picker_context(
+    item: InfoItem,
+    session: AsyncSession,
+    *,
+    add: bool = False,
+    spec: str = "",
+) -> dict:
+    """The Add flow's context: one builder for the page, the re-fetch and Assign.
+
+    ``entries`` is every spec not actively assigned, by name, each judged by the
+    gate ``assign_rep_spec`` refuses on, so the choice can say why one is
+    disabled. ``picked`` is ``spec`` when it names one of them: its rows,
+    prefilled from the stored bag, and its path previewed against the revision
+    ``issue_for_assignment`` would replicate, or a labelled example occasion
+    when there is none.
+    """
+    specs = await _unassigned_specs(item, session) if add else []
+    bag = dict(item.rep_fields or {})
     occasion = await preview_occasion(session, item.info_item_id)
-    entries = build_picker(
-        dict(item.rep_fields or {}),
-        specs,
-        occasion=occasion,
-        org=await load_org_values(session, item),
-    )
+    org = await load_org_values(session, item)
+    entries = build_picker(bag, specs, occasion=occasion, org=org)
+    chosen = next((s for s in specs if str(s.rep_spec_id) == spec.strip()), None)
     has_specs = bool(entries) or bool(await session.scalar(select(func.count(RepSpec.rep_spec_id))))
     return {
         "item_id": item.info_item_id,
+        "add_open": add,
         "entries": entries,
         "has_specs": has_specs,
         "preview_occasion": occasion,
-        "assigned": assigned,
-        "refusal": refusal,
+        "picked": (
+            _pick(bag, chosen, occasion=occasion, org=org, item_name=item.name) if chosen else None
+        ),
     }
 
 
@@ -1361,32 +1399,107 @@ async def _render_picker(
     user,
     item: InfoItem,
     session: AsyncSession,
-    swapped: bool,
-    assigned: _Assigned | None = None,
-    refusal: str | None = None,
+    focus: str | None = None,
+    add: bool = False,
+    spec: str = "",
 ) -> HTMLResponse:
-    """The picker from the rows as they stand; ``swapped`` runs the focus script."""
-    context = await _rep_spec_picker_context(item, session, assigned=assigned, refusal=refusal)
-    return _templates.TemplateResponse(
-        request, "info_items/_rep_spec_picker.html", {"user": user, **context, "swapped": swapped}
+    """The flow from the rows as they stand; ``focus`` names the element a swap focuses."""
+    context = await _rep_spec_picker_context(item, session, add=add, spec=spec)
+    response = _templates.TemplateResponse(
+        request, "info_items/_rep_spec_picker.html", {"user": user, **context, "focus": focus}
     )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _flag(value: str) -> bool:
+    """A form or query flag. A str parsed by hand: FastAPI's bool coercion fails as JSON (#86)."""
+    return value.strip().lower() in ("1", "true")
 
 
 @router.get("/{item_id}/rep-spec-picker", response_class=HTMLResponse)
 async def rep_spec_picker(
     item_id: str,
     request: Request,
+    add: str = Query(default=""),
+    spec: str = Query(default=""),
+    focus: str = Query(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """HTMX partial: the picker, re-read on a sibling's ``replicationChanged``.
+    """HTMX partial: the Add flow, collapsed, open (``add``) or with a spec picked.
 
-    ``swapped=False``: a re-fetch leaves focus where the operator acted.
+    The block's own buttons (open, Cancel) and its choice GET this, and so does
+    its re-fetch on a sibling's ``replicationChanged``. ``focus`` is the
+    buttons': open focuses the choice, Cancel the open button. Picking a spec
+    and a re-fetch leave focus where it is (htmx restores it by id).
     """
     item = await _resolve_item(item_id, session)
-    response = await _render_picker(request, user=user, item=item, session=session, swapped=False)
+    open_flow = _flag(add)
+    target = None
+    if _flag(focus):
+        target = "ii-add-spec" if open_flow else "ii-add-destination"
+    return await _render_picker(
+        request, user=user, item=item, session=session, focus=target, add=open_flow, spec=spec
+    )
+
+
+@router.get("/{item_id}/rep-spec-picker/readout", response_class=HTMLResponse)
+async def rep_spec_picker_readout(
+    item_id: str,
+    request: Request,
+    spec: str = Query(default=""),
+    field_key: list[str] = Query(default=[]),
+    field_value: list[str] = Query(default=[]),
+    field_type: list[str] = Query(default=[]),
+    field_scope: list[str] = Query(default=[]),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """HTMX: the picked spec's rows, readiness and path for the *unsaved* input, out of band.
+
+    The Add flow's live readout (archiver#654). The input merges over the stored
+    bag as Assign would merge it. Writes nothing and fires nothing; any other
+    ``spec`` answers with nothing.
+    """
+    item = await _resolve_item(item_id, session)
+    chosen = next(
+        (s for s in await _unassigned_specs(item, session) if str(s.rep_spec_id) == spec.strip()),
+        None,
+    )
+    picked = None
+    occasion = await preview_occasion(session, item.info_item_id)
+    if chosen is not None:
+        bag = merge_scoped(
+            dict(item.rep_fields or {}),
+            parse_fields_form(field_key, field_value, field_type, strict=False),
+            field_scope,
+        )
+        picked = _pick(
+            bag,
+            chosen,
+            occasion=occasion,
+            org=await load_org_values(session, item),
+            item_name=item.name,
+        )
+    response = _templates.TemplateResponse(
+        request,
+        "info_items/_rep_spec_picker_readout.html",
+        {"user": user, "picked": picked, "preview_occasion": occasion},
+    )
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _assigned_flash(label: str, *, refusal, issued, latest) -> tuple[str, str]:
+    """The one toast for an Assign: what was assigned, then what "replicate now" did."""
+    if refusal is None and issued is None and latest is None:
+        return "success", f"Assigned {label}."
+    outcome = json.loads(outcome_flash_header(refusal=refusal, issued=issued, latest=latest))
+    level, body = outcome["showFlash"]["level"], outcome["showFlash"]["body"]
+    if refusal is not None:
+        return "warning", f"Assigned {label}. Not replicated: {body}"
+    return ("success" if level == "success" else "warning"), f"Assigned {label}. {body}"
 
 
 @router.post("/{item_id}/rep-spec-picker/assign", response_class=HTMLResponse)
@@ -1394,32 +1507,53 @@ async def assign_from_picker(
     item_id: str,
     request: Request,
     rep_spec_id: str = Form(...),
+    rep_fields: str | None = Form(default=None),
+    field_key: list[str] = Form(default=[]),
+    field_value: list[str] = Form(default=[]),
+    field_type: list[str] = Form(default=[]),
+    field_scope: list[str] = Form(default=[]),
+    replicate_now: str = Form(default=""),
+    allow_destination_change: str = Form(default=""),
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> HTMLResponse:
-    """HTMX: assign one spec through ``assign_rep_spec``; answers with the picker.
+    """HTMX: save the picked spec's fields, assign it, and maybe replicate now (archiver#654).
 
-    **Success** re-renders the picker with an inline "Replicate latest revision
-    now?" prompt, and fires ``replicationChanged`` (``{"source": "picker"}``)
-    plus a toast. **A refusal is a 200** with the reason inside the picker, in
-    #301's words: htmx discards a 4xx body (docs/STYLE.md). The button is
-    disabled for a spec that is not ready, but the server re-checks: the gate
-    is ``assign_rep_spec``'s, and an unwritable provider is refused here, since
-    a disabled button is only a template gate (#167).
+    One transaction, in order:
+
+    1. **The fields.** The form's rows merge over the stored bag
+       (``merge_scoped``), or the 409's confirm re-sends ``rep_fields`` whole.
+       A changed bag goes through ``set_rep_fields``, so its 422 and its move
+       409 are the Path fields save's own, landing in ``#rf-add-flash``.
+       The 409's **Save and move** re-sends this whole request.
+    2. **The assignment**, through ``assign_rep_spec``. Its refusal is a 200
+       into ``#rf-add-flash`` (``#picker-refusal``, ``role="alert"``; htmx
+       discards a 4xx body, docs/STYLE.md), rolled back with the fields.
+       The provider is re-checked here: a disabled option is only a template
+       gate (#167).
+    3. **Replicate now**, when asked, through ``issue_for_assignment`` as the
+       row action does (``trigger='manual'``). Its refusal leaves the
+       assignment standing, since new content will still replicate.
+
+    Success answers with the block collapsed (``HX-Retarget``: the form
+    targets the flash), focuses the open button, fires
+    ``replicationChanged`` (``picker``), and toasts once for both writes.
     """
     item = await _resolve_item(item_id, session)
 
-    async def refused(message: str) -> HTMLResponse:
-        # No rollback: assign_rep_spec raises before writing, and a rollback
-        # would only risk the caller's own work (as Replicate now, #171).
-        return await _render_picker(
-            request, user=user, item=item, session=session, swapped=True, refusal=message
+    def refused(message: str) -> HTMLResponse:
+        response = HTMLResponse(
+            f'<p id="picker-refusal" class="text-danger text-sm" role="alert">'
+            f"Not assigned: {html_escape(message)}</p>"
         )
+        response.headers["HX-Retarget"] = f"#{_ADD_FLASH}"
+        response.headers["HX-Reswap"] = "innerHTML"
+        return response
 
     try:
         rs_ulid = ULID.from_str(rep_spec_id.strip())
     except ValueError:
-        return await refused(_GONE_SPEC)
+        return refused(_GONE_SPEC)
     # Columns, not the instance (CR 1): assign_rep_spec re-reads the spec FOR
     # UPDATE without populate_existing, so an instance loaded here would keep
     # its attributes - a draft edited in between would be gated on its old
@@ -1430,11 +1564,49 @@ async def assign_from_picker(
         )
     ).one_or_none()
     if row is None:
-        return await refused(_GONE_SPEC)
+        return refused(_GONE_SPEC)
     name, provider = row
     label = f"RepSpec '{name}'"
     if provider in UNWRITABLE_PROVIDERS:
-        return await refused(f"{label} cannot be assigned: {UNWRITABLE_PROVIDERS[provider]}.")
+        return refused(f"{label} cannot be assigned: {UNWRITABLE_PROVIDERS[provider]}.")
+
+    stored = dict(item.rep_fields or {})
+    if rep_fields is not None:
+        try:
+            bag = json.loads(rep_fields) if rep_fields.strip() else {}
+            if not isinstance(bag, dict):
+                raise ValueError("rep_fields must be a JSON object")
+        except (json.JSONDecodeError, ValueError) as exc:
+            return _move_flash(request, 422, message=f"Invalid rep_fields: {exc}")
+    else:
+        try:
+            bag = merge_scoped(
+                stored, parse_fields_form(field_key, field_value, field_type), field_scope
+            )
+        except FieldsFormError as exc:
+            return _move_flash(request, 422, message=f"Not saved: {exc}")
+    wants_replication = _flag(replicate_now)
+    # The fields and the assignment are one write: a SAVEPOINT, so a refusal
+    # undoes exactly this request's writes and keeps neither.
+    write = await session.begin_nested()
+    if bag != stored:
+        refusal = await _save_fields(
+            request,
+            session,
+            item,
+            bag,
+            allow_destination_change=_flag(allow_destination_change),
+            confirm_url=f"/dashboard/info-items/{item.info_item_id}/rep-spec-picker/assign",
+            confirm_verb="post",
+            target=f"#{_ADD_FLASH}",
+            confirm_vals={
+                "rep_spec_id": str(rs_ulid),
+                "replicate_now": "true" if wants_replication else "",
+            },
+        )
+        if refusal is not None:
+            await write.rollback()
+            return refusal
 
     try:
         assignment = await assign_rep_spec(
@@ -1442,43 +1614,58 @@ async def assign_from_picker(
         )
     except AssignItemNotFoundError as e:
         raise DashboardNotFound("Information Item not found") from e
-    except RepSpecNotFoundError:
-        return await refused(_GONE_SPEC)
-    except RepSpecInvalidError as e:
-        return await refused(
+    except (
+        RepSpecNotFoundError,
+        RepSpecInvalidError,
+        RepFieldsIncompleteError,
+        RepFieldsUnrenderableError,
+        DuplicateAssignmentError,
+    ) as e:
+        await write.rollback()
+        return refused(_assign_refusal(label, e))
+    await write.commit()
+
+    issue_refusal: ManualIssuanceError | None = None
+    issued: ReplicationCommand | None = None
+    latest: ReplicationCommand | None = None
+    if wants_replication:
+        try:
+            issued = await issue_for_assignment(session, assignment, requested_by=user.id)
+        except ManualIssuanceError as e:
+            issue_refusal = e
+    await session.commit()
+    if wants_replication and issued is None and issue_refusal is None:
+        latest = (await recent_commands_by_assignment(session, [assignment.id], limit=1)).get(
+            assignment.id, [None]
+        )[0]
+    response = await _render_picker(
+        request, user=user, item=item, session=session, focus="ii-add-destination"
+    )
+    level, body = _assigned_flash(label, refusal=issue_refusal, issued=issued, latest=latest)
+    response.headers["HX-Retarget"] = "#ii-rep-spec-picker"
+    response.headers["HX-Reswap"] = "outerHTML"
+    response.headers["HX-Trigger"] = _replication_changed(_PICKER_SOURCE, (level, body))
+    return response
+
+
+def _assign_refusal(label: str, e: Exception) -> str:
+    """``assign_rep_spec``'s refusal, in #301's words."""
+    if isinstance(e, RepSpecNotFoundError):
+        return _GONE_SPEC
+    if isinstance(e, RepSpecInvalidError):
+        return (
             f"{label} cannot be assigned: its document fails validation: "
             f"{first_document_error(e.errors)}. "
             "Edit it if it has never been assigned; otherwise create a corrected spec."
         )
-    except RepFieldsIncompleteError as e:
+    if isinstance(e, RepFieldsIncompleteError):
         missing = ", ".join(m.get("path", "").strip("/").replace("/", ".") for m in e.missing)
-        return await refused(
-            f"This item's Rep Fields lack what {label} requires: {missing}. "
-            "Add them under Fields, save, and assign again."
-        )
-    except RepFieldsUnrenderableError as e:
-        return await refused(
-            f"This item's Rep Fields cannot render the path of {label}: {e.reason}"
-        )
-    except DuplicateAssignmentError:
-        return await refused(
-            f"{label} is already assigned to this item. "
-            "Deactivate that assignment first to replace it."
-        )
-
-    await session.commit()
-    response = await _render_picker(
-        request,
-        user=user,
-        item=item,
-        session=session,
-        swapped=True,
-        assigned=_Assigned(assignment.id, name),
+        return f"This item's Rep Fields lack what {label} requires: {missing}."
+    if isinstance(e, RepFieldsUnrenderableError):
+        return f"This item's Rep Fields cannot render the path of {label}: {e.reason}"
+    return (
+        f"{label} is already assigned to this item. Deactivate that assignment first to replace it."
     )
-    response.headers["HX-Trigger"] = _replication_changed(
-        _PICKER_SOURCE, ("success", f"Assigned {label}.")
-    )
-    return response
 
 
 # ---------------------------------------------------------------------------
@@ -1726,7 +1913,7 @@ async def replicate_assignment_now(
     has to move focus off it (CR #37).
 
     **No ``replicationChanged``** (archiver#307), unlike Deactivate: an occasion
-    changes nothing a sibling block renders, and the Fields block's re-fetch
+    changes nothing a sibling block renders, and the Path fields block's re-fetch
     would discard whatever the operator had typed there and not yet saved.
     """
     try:

@@ -28,7 +28,7 @@ load and are wired only by their `<script>` tag in `base.html`.
 | Component | File | Description |
 |---|---|---|
 | `sortableChips` | `main.js` | Chip strip for selector suggestions with client-side sort. Uses JSON data island: `x-data="sortableChips('frequency')"` with `<script type="application/json">{{ chips \| tojson }}</script>` inside. Optional `value` field on each chip overrides the dispatch payload. Clicking dispatches `chip-insert` window event; caller listens with `@chip-insert.window`. |
-| `repFieldsForm` | `main.js` | The Replication section's Fields block (archiver#307): adds and removes whole Other-field rows, and fills the `info_item.name` suggestion as if typed, so the live readout re-slugs it. Usage: `x-data="repFieldsForm"` on `#ii-rep-fields`. |
+| `repFieldsForm` | `main.js` | The Replication section's Path fields and *Add a destination* blocks (archiver#307, #654): adds and removes whole Other-field rows, blanks an override, and fills the `info_item.name` suggestion, each as if typed, so the live readout re-slugs it. Usage: `x-data="repFieldsForm"` on `#ii-rep-fields` and `#ii-rep-spec-picker`. |
 | `orgCombobox` | `main.js` | The InfoItem Organization row's type-ahead (archiver#306), reused by the register wizard (#471): an ARIA combobox over a server-rendered listbox. Keyboard model, `prefill`, `org-change` and invariants: [ORG_ROW.md](ORG_ROW.md). |
 | `repSpecEditor` | `main.js` | JSON editor for RepSpec documents on the create form. |
 | `apiKeyReveal` | `main.js` | One-time raw key display after API key creation. |
@@ -276,7 +276,7 @@ The parent `registerWizard` root element catches the event:
 
 ## `repFieldsForm`
 
-The Replication section's **Fields** block on the InfoItem detail screen (archiver#307). Replaced `repFieldsEditor` (chip keys merged into the JSON textarea, which now sits in an "Edit as JSON" `<details>`).
+The Replication section's **Path fields** and **Add a destination** blocks on the InfoItem detail screen (archiver#307, #654). Replaced `repFieldsEditor` (chip keys merged into the JSON textarea, which now sits in an "Edit as JSON" `<details>`).
 
 The form posts **parallel lists** - `field_key`, `field_type`, `field_value` - one entry per row, so a row is only ever added or removed whole: a stray input would shift every later value onto the wrong key. Rows carry `[data-field-row]`.
 
@@ -285,11 +285,12 @@ The form posts **parallel lists** - `field_key`, `field_type`, `field_value` - o
 **Methods:**
 - `addField()` - clones `blankRow` into `otherRows` and focuses the new row's name input.
 - `removeField(button)` - removes the button's `[data-field-row]`, dispatches `fields-changed` on the form, and moves focus to `addButton` (the clicked button is gone).
+- `clearField(button)` - blanks the `field_value` in the button's `[data-field-row]` (an override) and dispatches `input` on it, then focuses it. Blank means "not set", so Save drops the key; the row stays, so Cancel's `form.reset()` brings the value back.
 - `useSuggestion(inputId, value)` - writes `value` into the input and dispatches `input` on it, then focuses it.
 
 **Why the events.** The live readout re-slugs on `input` and `fields-changed` from the form. A change that is not typing raises neither, so each method raises one; otherwise the readout shows the slug of a row that is gone.
 
-**Usage:** `info_items/_rep_fields.html` is the one caller and the reference markup.
+**Usage:** `info_items/_rep_fields.html` (each destination's group nests its own `x-data="{ editing }"` inside) and `info_items/_rep_spec_picker.html`; the first is the reference markup.
 
 JS tests in `tests/js/rep-fields-form.test.js` (Vitest, real `main.js` + vendored Alpine).
 

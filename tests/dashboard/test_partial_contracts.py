@@ -86,21 +86,22 @@ _CONTRACTS: dict[str, _Contract] = {
         behaviour=_POLLING | {"destinations", "replicate_warning"},
         optional={"swapped": _SWAPPED},
     ),
-    # archiver#307: without `rows` the block says no spec requires anything, on
-    # an item whose specs do - a section that renders and is quietly wrong.
+    # archiver#307/#654: without `groups` an item whose destinations need
+    # fields shows none; without `has_fields` the block stays empty.
     "info_items/_rep_fields.html": _Contract(
         builder=info_items_routes._rep_fields_context,
         empty_args=lambda: (InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),),
-        behaviour=frozenset({"rows"}),
+        behaviour=frozenset({"groups", "has_fields"}),
         optional={"swapped": _SWAPPED},
     ),
-    # archiver#308: without `entries` the picker renders its empty state - "No
-    # Replication Specs yet" - on a registry that holds some.
+    # archiver#308/#654: without `entries` the open flow renders its empty
+    # state - "No Replication Specs yet" - on a registry that holds some;
+    # without `add_open` the flow never opens.
     "info_items/_rep_spec_picker.html": _Contract(
         builder=info_items_routes._rep_spec_picker_context,
         empty_args=lambda: (InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),),
-        behaviour=frozenset({"entries"}),
-        optional={"swapped": _SWAPPED},
+        behaviour=frozenset({"entries", "add_open"}),
+        optional={"focus": _SWAPPED},
     ),
     # archiver#306: without `org_row` a linked item reads "Not linked", and
     # without `power_map_configured` the row says Power Map is not configured

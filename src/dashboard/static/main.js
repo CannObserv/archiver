@@ -484,7 +484,8 @@ document.addEventListener("alpine:init", function () {
     });
 
     /**
-     * The Replication section's Fields block (archiver#307).
+     * The Replication section's Path fields block (archiver#307, #654): its
+     * groups' forms and Advanced's Other fields.
      *
      * The form posts parallel field_key / field_type / field_value lists, so a
      * row is added or removed whole - a stray input would shift every later
@@ -516,6 +517,20 @@ document.addEventListener("alpine:init", function () {
                 }
                 // The clicked button is gone; leave focus somewhere that survives.
                 if (this.$refs.addButton) { this.$refs.addButton.focus(); }
+            },
+
+            /**
+             * Blank an override in a Path fields group (archiver#654): blank
+             * means "not set", so Save removes it. Blanked rather than removed
+             * from the DOM, so Cancel's form.reset() brings it back.
+             */
+            clearField: function (button) {
+                var row = button.closest("[data-field-row]");
+                var input = row && row.querySelector("[name=field_value]");
+                if (!input) { return; }
+                input.value = "";
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                input.focus();
             },
 
             useSuggestion: function (inputId, value) {

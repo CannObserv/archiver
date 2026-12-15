@@ -6,6 +6,7 @@ from src.core.rep_fields import OrgValues
 from src.dashboard.rep_fields_block import (
     FieldsFormError,
     build_fields,
+    merge_scoped,
     parse_fields_form,
     suggest_item_name,
 )
@@ -358,3 +359,43 @@ def test_a_lenient_parse_reads_what_it_can():
 
 def test_a_lenient_parse_survives_mismatched_lists():
     assert parse_fields_form(["org.title"], ["A", "B"], [], strict=False) == {"org": {"title": "A"}}
+
+
+# ---------------------------------------------------------------------------
+# A scoped save (archiver#654): each Path fields group posts only its own keys
+# ---------------------------------------------------------------------------
+
+
+def test_a_scoped_save_replaces_its_keys_and_keeps_every_other():
+    stored = {"org": {"title": "Old", "acronym": "OLD"}, "info_item": {"name": "Hearings"}}
+
+    bag = merge_scoped(stored, {"org": {"title": "New"}}, ["org.title"])
+
+    assert bag == {"org": {"title": "New", "acronym": "OLD"}, "info_item": {"name": "Hearings"}}
+    assert stored["org"]["title"] == "Old"  # the stored bag is not mutated
+
+
+def test_a_scoped_key_posted_blank_is_removed():
+    stored = {"org": {"title": "Old", "title_slug": "old-x"}, "info_item": {"name": "N"}}
+
+    bag = merge_scoped(stored, {"org": {"title": "Old"}}, ["org.title", "org.title_slug"])
+
+    assert bag == {"org": {"title": "Old"}, "info_item": {"name": "N"}}
+
+
+def test_a_namespace_emptied_by_a_scoped_save_goes():
+    bag = merge_scoped({"org": {"title": "Old"}, "x": {"y": 1}}, {}, ["org.title"])
+
+    assert bag == {"x": {"y": 1}}
+
+
+def test_a_key_posted_outside_the_scope_is_added():
+    """Other fields' Add field: a new key has no stored value to scope."""
+    bag = merge_scoped({"org": {"title": "T"}}, {"org": {"acronym": "A"}}, [])
+
+    assert bag == {"org": {"title": "T", "acronym": "A"}}
+
+
+def test_a_scoped_flat_key_is_removed_whole():
+    """A pre-#302 flat key in Other fields: Remove drops it, and the gate judges the rest."""
+    assert merge_scoped({"legacy": "v", "org": {"t": 1}}, {}, ["legacy"]) == {"org": {"t": 1}}

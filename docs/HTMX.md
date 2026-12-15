@@ -238,27 +238,28 @@ poll: every request inside, Re-list and paging included, syncs on `#<section>:dr
 
 ## Blocks that share a section
 
-When one section holds several independently editable blocks (the InfoItem **Replication** section's table, Fields and picker), make **each block its own swap target** and coordinate them with one event rather than one big swap (archiver#307):
+When one section holds several independently editable blocks (the InfoItem **Replication** section's Destinations, Path fields and Add a destination), make **each block its own swap target** and coordinate them with one event rather than one big swap (archiver#307):
 
 ```html
 <div id="ii-rep-fields"
      hx-get="…/rep-fields"
      hx-trigger="replicationChanged[detail.source!=='fields'] from:body"
      hx-target="this" hx-swap="outerHTML" hx-disinherit="*">
-  <h3 id="ii-rep-fields-heading" tabindex="-1">Fields</h3>
+  <h3 id="ii-rep-fields-heading" tabindex="-1">Path fields</h3>
   …
 </div>
 ```
 
 Rules:
 - **An action answers with its own block**, and moves focus to that block's heading (the `swapped` focus script) - never to a sibling's.
-- **An action that changes what a sibling renders also fires `HX-Trigger: {"replicationChanged": {"source": "<block>"}}`**; the siblings re-fetch on it. Sources: `assignments` (Deactivate), `fields` (a save), `picker` (Assign), `org` (Link / Unlink, archiver#306). *Replicate now* fires nothing, anywhere: a re-fetch would discard unsaved Fields input. Fire on a real change, not on a click or a refusal.
+- **An action that changes what a sibling renders also fires `HX-Trigger: {"replicationChanged": {"source": "<block>"}}`**; the siblings re-fetch on it. Sources: `assignments` (Deactivate), `fields` (a save), `picker` (Assign, with or without its *replicate now*), `org` (Link / Unlink, archiver#306). *Replicate now* fires nothing, anywhere: a re-fetch would discard unsaved Path fields input. Assign's replication rides its own `picker` event, whose Destinations re-fetch shows the new row `requested` and starts the poll (archiver#654). Fire on a real change, not on a click or a refusal.
 - **Each listener skips its own source** (`[detail.source!=='<block>']`): the response already swapped the block, and a re-fetch too renders twice and can land the stale read second (`HX-Trigger` fires on receipt, before the swap).
 - **A re-fetch never moves focus** (`swapped=False`): the operator acted in another block, and focus belongs there.
 - **A polling block keeps its poll contract** (§ *A section that polls and takes actions*): it wraps no other block, and its poll fires nothing **except on the transition it exists to observe**. It listens through a hidden element inside the wrapper, synced like a row action.
 - **A poll that announces an outcome** (check-now, archiver#485; the Viewport Capture card, #491) does it once per request. The URL carries what the page last rendered (`?command=…&shown=…`), and only that request on a new state toasts. A request spans the reaper's re-issue: capture's poll matches `reissue_of` one hop, so an answer to the new id still toasts. What answers an unchanged state is up to the block. Check-now returns a 204, with no swap and no trigger, because its re-render would fire a section refresh. The capture card re-renders silently, so *requested N min ago* and *attempt N of 3* keep moving. A changed state swaps the block in at that state, inert once terminal, and fires its one toast, plus check-now's section refresh. The block swaps on receipt, before the refresh it triggered lands, so no later tick can see the old state. The #220 rules still hold. The button is enabled after no answer, while the poll runs on, and it syncs `closest #watch-check:drop`, so a click still aborts a tick and a tick never beats it. One limit: a refresh fired by *another* block during an in-flight tick detaches it, and that tick's toast is lost. The re-rendered state still shows.
 - **A poll that waits on the section's own state** (the Watcher toggle, archiver#604; the first report, #613's `?awaiting=report`, and a re-announcement's adoption, #618's `?awaiting=adoption`, which toast nothing) is a hidden element inside the section that targets the section, never the root's own `hx-trigger`, which also answers `watcherUpdated` and must always render. Its URL carries the state the page shows (`?pending=…`), so an unchanged one is a 204 and the first changed one is the section, without the poll if it is over. It fires no `watcherUpdated` (the swap is the refresh), but a landing toasts once from that answer, as any polled outcome does: the swap replaces the section's live region. A change that cleared the state without landing (a second toggle) toasts nothing. A tick waits while an editor in the section is open (an `hx-trigger` filter), as the swap would discard its unsaved input. It is bounded by a window, past which the section renders without it.
-- **A block may swap a sibling** that is what changes (the picker's *Select* GETs Fields with a spec's keys added); the sibling carries that state itself, so its saves and re-fetches keep it.
+- **A block's own state rides its re-fetch URL**, so a sibling's event re-renders it as the operator left it (*Add a destination*'s `?add=1&spec=<id>`, archiver#654).
+- **State a poll must not lose lives on a parent no swap replaces.** The Replication section holds `x-data="{ expanded: {} }"`, the open history rows. A polled row reads it on Alpine init and reopens itself, and htmx gives the toggle back its focus by id. A Show more page is not kept: the tick re-renders the first 10 (INFO_ITEM_DETAIL.md § 5).
 - `hx-disinherit="*"` on a block root that declares its own `hx-target`/`hx-swap`, so they do not leak to the forms inside it. A polling block keeps its own section's `hx-sync` rules instead.
 
 A save whose form targets an inline flash (so a 422/409 leaves the operator's input on screen) but whose success should replace the whole block answers 200 with `HX-Retarget: #<block>` + `HX-Reswap: outerHTML` - the swap style and target belong to the outcome, not the form.

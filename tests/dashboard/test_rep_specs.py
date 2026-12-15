@@ -805,6 +805,29 @@ async def test_detail_renders_the_latest_occasion_per_assignment(client, session
 
 
 @pytest.mark.asyncio
+async def test_the_assignments_column_reads_last_run_like_the_items_destinations(client, session):
+    """#654: one word for one thing on both screens."""
+    spec = _make_rep_spec("Last Run Spec")
+    item = InfoItem(name="Last Run Item")
+    session.add_all([spec, item])
+    await session.flush()
+    session.add(
+        InfoItemRepSpec(
+            info_item_id=item.info_item_id,
+            rep_spec_id=spec.rep_spec_id,
+            activated_at=datetime(2026, 4, 1, tzinfo=UTC),
+        )
+    )
+    await session.flush()
+
+    r = await client.get(f"/dashboard/rep-specs/{spec.rep_spec_id}", headers=_HEADERS)
+
+    table = r.text[r.text.index('id="rep-spec-assignments"') :]
+    assert '<th class="data-table__th">Last run</th>' in table
+    assert '<th class="data-table__th">Replication</th>' not in table
+
+
+@pytest.mark.asyncio
 async def test_detail_says_when_an_assignment_has_never_replicated(client, session):
     spec = _make_rep_spec("Untouched Spec")
     item = InfoItem(name="Untouched Item")

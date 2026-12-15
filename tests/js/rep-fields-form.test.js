@@ -30,6 +30,12 @@ const FORM = `
           <button type="button" @click="removeField($el)">Remove</button>
         </div>
       </template>
+      <div data-field-row id="override">
+        <input type="hidden" name="field_key" value="org.title_slug">
+        <input type="hidden" name="field_type" value="string">
+        <input name="field_value" id="override-value" value="custom-slug">
+        <button type="button" id="clear" @click="clearField($el)">Clear override</button>
+      </div>
       <button type="button" x-ref="addButton" @click="addField()">Add field</button>
     </form>
   </div>`;
@@ -43,7 +49,7 @@ async function boot(html) {
 }
 
 function count(name) {
-    return document.querySelectorAll(`[name=${name}]`).length;
+    return document.querySelectorAll(`[x-ref=otherRows] [name=${name}]`).length;
 }
 
 describe("repFieldsForm", function () {
@@ -89,5 +95,22 @@ describe("repFieldsForm", function () {
         expect(input.value).toBe("Meeting Schedule");
         expect(seen).toEqual(["Meeting Schedule"]);
         expect(document.activeElement).toBe(input);
+    });
+
+    it("blanks an override as if typed and keeps its row, so Save drops it and Cancel restores it", async function () {
+        const data = await boot(FORM);
+        const input = document.getElementById("override-value");
+        const seen = [];
+        input.addEventListener("input", function () { seen.push(input.value); });
+
+        data.clearField(document.getElementById("clear"));
+
+        expect(input.value).toBe("");
+        expect(seen).toEqual([""]);
+        expect(document.getElementById("override").querySelector("[name=field_key]").value)
+            .toBe("org.title_slug");
+        expect(document.activeElement).toBe(input);
+        document.getElementById("f").reset();
+        expect(input.value).toBe("custom-slug");
     });
 });
