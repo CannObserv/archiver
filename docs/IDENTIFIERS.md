@@ -41,3 +41,12 @@ catalog row, not an endpoint. Tables and the database rules: [SCHEMA.md](SCHEMA.
   re-registration.
 - **Not on the bus.** Identifiers are no announcement's business: no consumer reads one, and none
   of these writes emits.
+
+## Created paused
+
+`POST /info-items` takes `watch_active`, written before the item's first `info.registry`
+announcement, so `false` reaches Watcher on that frame and Watcher never schedules the item: a
+media item is preserved once, not watched (CannObserv/cli#1175). Omitted, the column stays `null`
+("no opinion yet"), which Watcher reads as active on a new item. The register wizard has always set
+it at create; afterwards, `PUT …/watch-active`. The only watch-check issuer is the dashboard's
+Check-now click, which a paused item still honours.

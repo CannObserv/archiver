@@ -66,12 +66,8 @@ which calls the same core functions without these routes.
 
 | Endpoint | HTTP | SDK method |
 |---|---|---|
-| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)` (`identifiers`, `watch_active`: SDK 5.24.0, archiver#661) |
-| Find an item by identifier | `GET /info-items?identifier_type=&identifier_value=` | `list_info_items(identifier_type=None, identifier_value=None, ...)`; `find_info_item_by_identifier(identifier_type, identifier_value)` → the one holder or `None` (SDK 5.24.0, archiver#661) |
-| Attach an identifier (idempotent) | `POST /info-items/{id}/identifiers` | `add_identifier(info_item_id, type_slug=, value=)` (SDK 5.24.0, archiver#661) |
-| Remove an identifier | `DELETE /info-items/{id}/identifiers/{identifier_id}` | `remove_identifier(info_item_id, identifier_id)` (SDK 5.24.0, archiver#661) |
-| List identifier types | `GET /identifier-types?limit=&offset=` | `list_identifier_types(limit=None, offset=None)` (SDK 5.24.0, archiver#661) |
-| Add an identifier type (`admin`) | `POST /identifier-types` | `create_identifier_type(slug, display_name, full_name, one_item_per_value=False, one_value_per_item=False, immutable=False, value_pattern=None)` (SDK 5.24.0, archiver#661) |
+| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates paused: [IDENTIFIERS.md](IDENTIFIERS.md#created-paused) |
+| Identifiers (SDK 5.24.0, archiver#661): [IDENTIFIERS.md](IDENTIFIERS.md) | `GET /info-items?identifier_type=&identifier_value=`, `POST`/`DELETE /info-items/{id}/identifiers[/{identifier_id}]`, `GET`/`POST /identifier-types` | `find_info_item_by_identifier`, `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type` |
 | Bind a Source to an Item | `POST /info-items/{id}/info-sources` | `add_info_source(info_item_id, info_source_id)` |
 | Deactivate a source binding | `DELETE /info-items/{id}/info-sources/{source_id}` | `deactivate_info_source_binding(info_item_id, info_source_id)` |
 | Replace an item's primary source (the swap) | `PUT /info-items/{id}/primary-source` | `replace_primary_source(info_item_id, info_source_id)` |
@@ -103,16 +99,6 @@ which calls the same core functions without these routes.
 | Notification subscriptions | `GET`/`POST /notification-subscriptions`, `GET`/`PATCH`/`DELETE …/{id}` | `*_notification_subscription(s)` (SDK 5.16.0, archiver#363): [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | Record a SourceRevision (idempotent) | `POST /source-revisions` | `post_source_revision(...)` |
 | Clear cache fields | `PATCH /source-revisions/{id}` | `patch_source_revision_cache(id, content_cache_uri=None, content_cache_expires_at=None)` |
-
-**Identifiers** (archiver#661): identifier types (`co_ulid` seeded), `(type, value)` pairs per item,
-the lookup, the refusal codes and the mapping to Power Map's `*_cannabis_observer` types:
-[IDENTIFIERS.md](IDENTIFIERS.md).
-
-**Created paused** (archiver#661). `POST /info-items` takes `watch_active`, written before the
-item's first `info.registry` announcement, so `false` reaches Watcher on that frame and Watcher
-never schedules the item. Omitted, the column stays `null` ("no opinion yet"), which Watcher reads
-as active on a new item. The register wizard has always set it at create; afterwards,
-`PUT …/watch-active`.
 
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.
 
