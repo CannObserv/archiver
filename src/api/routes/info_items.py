@@ -10,6 +10,7 @@ from ulid import ULID
 
 from src.api.deps import get_db_session, get_power_map
 from src.api.errors import FieldError, raise_422, raise_envelope
+from src.api.schemas.identifier import InfoItemIdentifierIn, InfoItemIdentifierOut
 from src.api.schemas.info_item import (
     InfoItemCreate,
     InfoItemOrgPut,
@@ -29,6 +30,7 @@ from src.api.schemas.pagination import Page
 from src.api.schemas.types import ULIDStr
 from src.api.scopes import requires
 from src.api.serializers import (
+    info_item_identifier_to_out,
     info_item_rep_spec_to_out,
     info_item_source_to_out,
     info_item_to_out,
@@ -56,7 +58,15 @@ from src.core.rep_fields_schema.validator import (
     validate_rep_fields,
 )
 from src.core.replication.providers import ProviderUnwritableError
-from src.core.services import info_item_lifecycle, info_item_tags
+from src.core.services import info_item_identifiers, info_item_lifecycle, info_item_tags
+from src.core.services.info_item_identifiers import (
+    IdentifierConflictError,
+    IdentifierError,
+    IdentifierLockedError,
+    IdentifierNotFoundError,
+    IdentifierTakenError,
+    UnknownIdentifierTypeError,
+)
 from src.core.services.registry_announcement import (
     announce_info_item,
     announce_info_item_revoked,
@@ -153,6 +163,14 @@ async def create_info_item(
     assigning would freeze it (archiver#334). One whose provider Replicator
     cannot write is a 422 ``provider_unwritable`` at
     ``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).
+
+    ``identifiers`` are checked before anything is written (archiver#661): an
+    unknown slug (``unknown_identifier_type``), a value off its type's pattern
+    (``identifier_value_invalid``) or two values of a one-value type
+    (``identifier_conflict``) is a 422 at ``/identifiers/<i>/…``; a value
+    another item holds is a 409 ``identifier_taken`` with
+    ``data.holder_info_item_id``. ``watch_active`` is written before the
+    announcement, so ``false`` reaches Watcher on the item's first frame.
     """
     # --- 0. The bag's shape, assignments or not (archiver#302), and with an
     # org, none of the keys it supplies (archiver#304) ---
@@ -164,6 +182,14 @@ async def create_info_item(
         )
     if body.pm_org_id is not None and (owned := linked_org_key_errors(body.rep_fields)):
         raise_422(LINKED_ORG_KEYS_MESSAGE, errors=_rep_fields_errors(owned, code=CODE_INVALID))
+
+    # --- 0a. Identifiers, checked before any write (archiver#661) ---
+    try:
+        resolved_identifiers = await info_item_identifiers.resolve_for_create(
+            session, [(i.type_slug, i.value) for i in body.identifiers]
+        )
+    except IdentifierError as e:
+        _raise_identifier_refusal(e)
 
     # --- 0b. The org, before any lock or write: an HTTP round trip ---
     fetched_org = None
@@ -282,9 +308,19 @@ async def create_info_item(
         owner=body.owner,
         rep_fields=body.rep_fields,
         pm_org_id=org_row.pm_org_id if org_row is not None else None,
+        # Before the announcement below, so a paused item's first frame says
+        # active=false: Watcher reads a create's null as active (archiver#661).
+        watch_active=body.watch_active,
     )
     session.add(item)
     await session.flush()  # populate item.info_item_id
+
+    try:
+        new_identifiers = await info_item_identifiers.attach_for_create(
+            session, item.info_item_id, resolved_identifiers
+        )
+    except IdentifierError as e:
+        _raise_identifier_refusal(e)
 
     new_sources: list[InfoItemSource] = []
     if info_source is not None:
@@ -321,6 +357,7 @@ async def create_info_item(
         rep_specs=new_rep_specs,
         base_url=public_base_url(),
         org=org_row,
+        identifiers=new_identifiers,
     )
 
 
@@ -335,15 +372,50 @@ async def list_info_items(
             "Omitted returns both (archiver#361)."
         ),
     ),
+    identifier_type: str | None = Query(
+        default=None,
+        min_length=1,
+        description=(
+            "With identifier_value: only items holding that identifier (archiver#661), "
+            "a slug from GET /identifier-types. An unknown slug is a 422."
+        ),
+    ),
+    identifier_value: str | None = Query(
+        default=None,
+        min_length=1,
+        description=(
+            "With identifier_type: the value, matched exactly (no trimming or case-folding)."
+        ),
+    ),
     session: AsyncSession = Depends(get_db_session),
 ) -> Page[InfoItemOut]:
     """List InfoItems with offset pagination, including active sources and rep_spec assignments.
 
     ``has_more`` is derived via a ``limit+1`` probe; no total count is computed.
-    Active ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in
-    two additional queries (not N+1).
+    Active ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are
+    batch-loaded in additional queries (not N+1).
+
+    ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
+    (archiver#661): a one-item type such as ``co_ulid`` answers with its one
+    holder or none; a repeatable type, every holder.
     """
     stmt = select(InfoItem)
+    if (identifier_type is None) != (identifier_value is None):
+        missing = "identifier_value" if identifier_value is None else "identifier_type"
+        raise_422(
+            "identifier_type and identifier_value go together",
+            errors=[FieldError(path=f"/{missing}", message="required with the other")],
+        )
+    if identifier_type is not None and identifier_value is not None:
+        try:
+            id_type = await info_item_identifiers.type_by_slug(session, identifier_type)
+        except UnknownIdentifierTypeError as e:
+            raise_422(
+                str(e),
+                errors=[FieldError(path="/identifier_type", message=str(e), code=e.code)],
+                source_exc=e,
+            )
+        stmt = stmt.where(info_item_identifiers.held_by_clause(id_type, identifier_value))
     if archived is True:
         stmt = stmt.where(InfoItem.archived_at.is_not(None))
     elif archived is False:
@@ -388,6 +460,7 @@ async def list_info_items(
         rep_specs_by_item.setdefault(r.info_item_id, []).append(r)
 
     orgs = await load_orgs(session, rows)
+    identifiers = await info_item_identifiers.identifiers_for(session, item_ids)
 
     return Page[InfoItemOut](
         items=[
@@ -397,6 +470,7 @@ async def list_info_items(
                 rep_specs=rep_specs_by_item.get(item.info_item_id, []),
                 base_url=public_base_url(),
                 org=orgs.get(item.pm_org_id) if item.pm_org_id else None,
+                identifiers=identifiers.get(item.info_item_id, []),
             )
             for item in rows
         ],
@@ -455,6 +529,7 @@ async def get_info_item(
         rep_specs=rep_specs,
         base_url=public_base_url(),
         org=await _org_row(session, item),
+        identifiers=await _identifiers_of(session, item),
     )
 
 
@@ -885,6 +960,7 @@ async def _item_out_with_active_relations(session: AsyncSession, item: InfoItem)
         rep_specs=rep_specs,
         base_url=public_base_url(),
         org=await _org_row(session, item),
+        identifiers=await _identifiers_of(session, item),
     )
 
 
@@ -895,12 +971,126 @@ async def _org_row(session: AsyncSession, item: InfoItem) -> PmOrganization | No
     return await session.get(PmOrganization, item.pm_org_id)
 
 
+async def _identifiers_of(
+    session: AsyncSession, item: InfoItem
+) -> list[info_item_identifiers.IdentifierRow]:
+    """The item's identifiers, by slug then value (archiver#661)."""
+    found = await info_item_identifiers.identifiers_for(session, [item.info_item_id])
+    return found.get(item.info_item_id, [])
+
+
+def _raise_identifier_refusal(e: IdentifierError) -> NoReturn:
+    """Answer an identifier refusal with Power Map's code (archiver#661).
+
+    A refusal the request itself carries (an unknown slug, a value off the
+    pattern, two values of a one-value type in one create) is a 422; one that
+    depends on what is stored (another holder, a held value, an immutable
+    type) is a 409. ``e.index`` places a create's entry at ``/identifiers/<i>``.
+    """
+    base = "" if e.index is None else f"/identifiers/{e.index}"
+    if isinstance(e, UnknownIdentifierTypeError):
+        path, status = f"{base}/type_slug", 422
+    elif isinstance(e, info_item_identifiers.IdentifierValueInvalidError):
+        path, status = f"{base}/value", 422
+    elif isinstance(e, IdentifierConflictError) and e.index is not None:
+        path, status = base, 422
+    elif isinstance(e, IdentifierLockedError):
+        path, status = "/identifier_id", 409
+    else:
+        path, status = base or "/value", 409
+    data: dict[str, str] = {"type_slug": e.slug}
+    if isinstance(e, IdentifierTakenError):
+        data["holder_info_item_id"] = str(e.holder)
+    if isinstance(e, IdentifierConflictError):
+        data["existing_value"] = e.existing_value
+    raise_envelope(
+        status,
+        "schema" if status == 422 else "conflict",
+        str(e),
+        errors=[FieldError(path=path, message=str(e), code=e.code)],
+        data=data,
+        source_exc=e,
+    )
+
+
 async def _resolve_or_404(session: AsyncSession, info_item_id: str) -> InfoItem:
     result = await session.execute(select(InfoItem).where(InfoItem.info_item_id == info_item_id))
     item = result.scalar_one_or_none()
     if item is None:
         raise_envelope(404, "lookup", "InfoItem not found")
     return item
+
+
+@router.post(
+    "/{info_item_id}/identifiers",
+    response_model=InfoItemIdentifierOut,
+    status_code=201,
+    responses={200: {"model": InfoItemIdentifierOut, "description": "Already held"}},
+    openapi_extra=requires("create"),
+)
+async def add_identifier(
+    info_item_id: ULIDStr,
+    body: InfoItemIdentifierIn,
+    response: Response,
+    session: AsyncSession = Depends(get_db_session),
+) -> InfoItemIdentifierOut:
+    """Attach one identifier to an InfoItem (archiver#661).
+
+    - **201**: attached.
+    - **200**: the item already holds this exact (type, value); nothing is
+      written, so a re-run is harmless.
+    - **404**: no such InfoItem.
+    - **409** ``identifier_taken``: a one-item type's value another item holds
+      (``data.holder_info_item_id``). ``identifier_conflict``: a one-value type,
+      and the item holds a different value (``data.existing_value``).
+    - **422** ``unknown_identifier_type`` (path ``/type_slug``) or
+      ``identifier_value_invalid`` (path ``/value``).
+
+    Announces nothing: identifiers ride no bus stream.
+    """
+    try:
+        row, created = await info_item_identifiers.add_identifier(
+            session, ULID.from_str(info_item_id), body.type_slug, body.value
+        )
+    except info_item_identifiers.InfoItemNotFoundError as e:
+        raise_envelope(404, "lookup", "InfoItem not found", source_exc=e)
+    except IdentifierError as e:
+        _raise_identifier_refusal(e)
+    if created:
+        await session.commit()
+    else:
+        response.status_code = 200
+    return info_item_identifier_to_out(row)
+
+
+@router.delete(
+    "/{info_item_id}/identifiers/{identifier_id}",
+    status_code=204,
+    openapi_extra=requires("create"),
+)
+async def remove_identifier(
+    info_item_id: ULIDStr,
+    identifier_id: ULIDStr,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Remove one of an InfoItem's identifiers (archiver#661).
+
+    - **204**: removed.
+    - **404**: no such InfoItem, or it holds no identifier with this id.
+    - **409** ``identifier_locked``: the type is immutable (``co_ulid`` is):
+      a value, once set, is never removed. Deleting the item frees it.
+    """
+    try:
+        await info_item_identifiers.remove_identifier(
+            session, ULID.from_str(info_item_id), ULID.from_str(identifier_id)
+        )
+    except info_item_identifiers.InfoItemNotFoundError as e:
+        raise_envelope(404, "lookup", "InfoItem not found", source_exc=e)
+    except IdentifierNotFoundError as e:
+        raise_envelope(404, "lookup", "Identifier not found on this InfoItem", source_exc=e)
+    except IdentifierLockedError as e:
+        _raise_identifier_refusal(e)
+    await session.commit()
 
 
 @router.delete("/{info_item_id}", status_code=204, openapi_extra=requires("admin"))
@@ -922,9 +1112,10 @@ async def delete_info_item(
     in ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,
     and the failure it leaves behind is silent and permanent.
 
-    **Cascade scope.** The item's bindings and rep-spec assignments go with it —
-    both FKs are ``ondelete="CASCADE"``. The InfoSource and its SourceRevisions do
-    not: an InfoSource can be the active primary for several InfoItems, and
+    **Cascade scope.** The item's bindings, rep-spec assignments and identifiers
+    go with it - all three FKs are ``ondelete="CASCADE"``, so a deleted item's
+    ``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and
+    its SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and
     ``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never
     sees an item delete.
 

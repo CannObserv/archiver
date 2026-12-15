@@ -40,6 +40,15 @@ from archiver_client.generated.api.domains import (
 from archiver_client.generated.api.domains import (
     upsert_domain_api_v1_domains_name_patch as _upsert_domain,
 )
+from archiver_client.generated.api.identifier_types import (
+    create_identifier_type_api_v1_identifier_types_post as _create_identifier_type,
+)
+from archiver_client.generated.api.identifier_types import (
+    list_identifier_types_api_v1_identifier_types_get as _list_identifier_types,
+)
+from archiver_client.generated.api.info_items import (
+    add_identifier_api_v1_info_items_info_item_id_identifiers_post as _add_identifier,
+)
 from archiver_client.generated.api.info_items import (
     add_info_source_api_v1_info_items_info_item_id_info_sources_post as _add_info_source,
 )
@@ -93,6 +102,9 @@ from archiver_client.generated.api.info_items import (
 )
 from archiver_client.generated.api.info_items import (
     put_watch_spec_api_v1_info_items_info_item_id_watch_spec_put as _put_watch_spec,
+)
+from archiver_client.generated.api.info_items import (
+    remove_identifier_api_v1_info_items_info_item_id_identifiers_identifier_id_delete as _remove_identifier,
 )
 from archiver_client.generated.api.info_items import (
     restore_info_item_api_v1_info_items_info_item_id_restore_post as _restore_info_item,
@@ -159,11 +171,15 @@ from archiver_client.generated.models.domain_patch import DomainPatch
 from archiver_client.generated.models.domain_patch_default_watch_spec_type_0 import (
     DomainPatchDefaultWatchSpecType0,
 )
+from archiver_client.generated.models.identifier_type_create import IdentifierTypeCreate
+from archiver_client.generated.models.identifier_type_out import IdentifierTypeOut
 from archiver_client.generated.models.info_item_create import InfoItemCreate
 from archiver_client.generated.models.info_item_create_initial_source_specs_type_0_item import (
     InfoItemCreateInitialSourceSpecsType0Item,
 )
 from archiver_client.generated.models.info_item_create_rep_fields import InfoItemCreateRepFields
+from archiver_client.generated.models.info_item_identifier_in import InfoItemIdentifierIn
+from archiver_client.generated.models.info_item_identifier_out import InfoItemIdentifierOut
 from archiver_client.generated.models.info_item_org_put import InfoItemOrgPut
 from archiver_client.generated.models.info_item_out import InfoItemOut
 from archiver_client.generated.models.info_item_primary_source_put import (
@@ -217,6 +233,7 @@ from archiver_client.generated.models.page_domain_out import PageDomainOut
 from archiver_client.generated.models.page_fetch_discontinuity_out import (
     PageFetchDiscontinuityOut,
 )
+from archiver_client.generated.models.page_identifier_type_out import PageIdentifierTypeOut
 from archiver_client.generated.models.page_info_item_out import PageInfoItemOut
 from archiver_client.generated.models.page_info_source_out import PageInfoSourceOut
 from archiver_client.generated.models.page_notification_subscription_out import (
@@ -295,8 +312,20 @@ class ArchiverClient:
         initial_source_specs: list[dict] | None = None,
         initial_rep_spec_assignments: list[dict] | None = None,
         pm_org_id: str | None = None,
+        identifiers: list[dict] | None = None,
+        watch_active: bool | None = None,
     ) -> InfoItemOut:
         """Create a new InfoItem.
+
+        ``identifiers`` (5.24.0, archiver#661) attaches ``{"type_slug", "value"}``
+        pairs at create; a key the server would not read raises ``ValueError``
+        before sending. A value a one-item type's other holder has raises
+        ``Conflict`` (409 ``identifier_taken``, ``data["holder_info_item_id"]``);
+        an unknown slug or a value off the type's pattern raises
+        ``ValidationError``. Look up first with
+        :meth:`find_info_item_by_identifier` to make a re-run harmless.
+        ``watch_active=False`` creates the item paused, so Watcher never
+        schedules it; omitted keeps the server's "no opinion yet".
 
         ``initial_url`` and ``initial_source_specs`` atomically create a primary
         InfoSource alongside the InfoItem. ``initial_rep_spec_assignments``
@@ -322,6 +351,12 @@ class ArchiverClient:
             body.initial_rep_spec_assignments = [
                 RepSpecAssignmentCreate.from_dict(a) for a in initial_rep_spec_assignments
             ]
+        if identifiers is not None:
+            for ident in identifiers:
+                _refuse_unsendable(InfoItemIdentifierIn, ident, "send an identifier")
+            body.identifiers = [InfoItemIdentifierIn.from_dict(i) for i in identifiers]
+        if watch_active is not None:
+            body.watch_active = watch_active
         response = await _create_info_item.asyncio_detailed(client=self._gen_client, body=body)
         return _unwrap(response)
 
@@ -331,8 +366,14 @@ class ArchiverClient:
         limit: int | None = None,
         offset: int | None = None,
         archived: bool | None = None,
+        identifier_type: str | None = None,
+        identifier_value: str | None = None,
     ) -> PageInfoItemOut:
         """List InfoItems as a paginated envelope.
+
+        ``identifier_type`` + ``identifier_value`` (5.24.0, archiver#661), both
+        or neither, narrow it to the items holding that identifier; an unknown
+        slug raises ``ValidationError``.
 
         ``limit`` and ``offset`` are forwarded to the server when set; omit to
         accept server defaults (limit=100, offset=0). Server caps ``limit`` at
@@ -345,6 +386,100 @@ class ArchiverClient:
             limit=UNSET if limit is None else limit,
             offset=UNSET if offset is None else offset,
             archived=UNSET if archived is None else archived,
+            identifier_type=UNSET if identifier_type is None else identifier_type,
+            identifier_value=UNSET if identifier_value is None else identifier_value,
+        )
+        return _unwrap(response)
+
+    async def find_info_item_by_identifier(
+        self, identifier_type: str, identifier_value: str
+    ) -> InfoItemOut | None:
+        """The one InfoItem holding (``identifier_type``, ``identifier_value``), or None.
+
+        For a one-item type such as ``co_ulid``, the register-once idiom: look
+        up, and create only on None (archiver#661, 5.24.0). Raises ``ValueError``
+        when several items hold it, which only a repeatable type allows: use
+        :meth:`list_info_items` for those. An archived holder counts: it still
+        holds the value, so a create would be refused ``identifier_taken``.
+        """
+        page = await self.list_info_items(
+            limit=2, identifier_type=identifier_type, identifier_value=identifier_value
+        )
+        if len(page.items) > 1:
+            raise ValueError(
+                f"several InfoItems hold {identifier_type}={identifier_value!r}; "
+                "use list_info_items for a repeatable identifier type"
+            )
+        return page.items[0] if page.items else None
+
+    async def add_identifier(
+        self, info_item_id: str, *, type_slug: str, value: str
+    ) -> InfoItemIdentifierOut:
+        """Attach one identifier to an InfoItem (archiver#661, 5.24.0).
+
+        Idempotent: a pair the item already holds answers with that row. Raises
+        ``Conflict`` for a value another item holds (``identifier_taken``,
+        ``data["holder_info_item_id"]``) or a second value of a one-value type
+        (``identifier_conflict``, ``data["existing_value"]``), ``ValidationError``
+        for an unknown slug or a value off the pattern, ``NotFound`` for no item.
+        """
+        response = await _add_identifier.asyncio_detailed(
+            client=self._gen_client,
+            info_item_id=info_item_id,
+            body=InfoItemIdentifierIn(type_slug=type_slug, value=value),
+        )
+        return _unwrap(response)
+
+    async def remove_identifier(self, info_item_id: str, identifier_id: str) -> None:
+        """Remove one of an InfoItem's identifiers by its row id (archiver#661, 5.24.0).
+
+        An immutable type's (``co_ulid``'s) raises ``Conflict``
+        (``identifier_locked``): only deleting the item frees it.
+        """
+        response = await _remove_identifier.asyncio_detailed(
+            client=self._gen_client, info_item_id=info_item_id, identifier_id=identifier_id
+        )
+        _unwrap_no_content(response)
+
+    async def list_identifier_types(
+        self, *, limit: int | None = None, offset: int | None = None
+    ) -> PageIdentifierTypeOut:
+        """The identifier-type catalog by slug (archiver#661, 5.24.0): ``co_ulid`` is seeded."""
+        response = await _list_identifier_types.asyncio_detailed(
+            client=self._gen_client,
+            limit=UNSET if limit is None else limit,
+            offset=UNSET if offset is None else offset,
+        )
+        return _unwrap(response)
+
+    async def create_identifier_type(
+        self,
+        *,
+        slug: str,
+        display_name: str,
+        full_name: str,
+        one_item_per_value: bool = False,
+        one_value_per_item: bool = False,
+        immutable: bool = False,
+        value_pattern: str | None = None,
+    ) -> IdentifierTypeOut:
+        """Add an identifier type; needs an ``admin`` key (archiver#661, 5.24.0).
+
+        A taken slug raises ``Conflict``; a malformed slug or a pattern that does
+        not compile raises ``ValidationError``.
+        """
+        body = IdentifierTypeCreate(
+            slug=slug,
+            display_name=display_name,
+            full_name=full_name,
+            one_item_per_value=one_item_per_value,
+            one_value_per_item=one_value_per_item,
+            immutable=immutable,
+        )
+        if value_pattern is not None:
+            body.value_pattern = value_pattern
+        response = await _create_identifier_type.asyncio_detailed(
+            client=self._gen_client, body=body
         )
         return _unwrap(response)
 
@@ -1125,7 +1260,9 @@ class ArchiverClient:
         and ``ValueError`` before any call on a key the body does not have. Nothing
         sends.
         """
-        _refuse_unsendable(NotificationSubscriptionCreate, subscription, "create")
+        _refuse_unsendable(
+            NotificationSubscriptionCreate, subscription, "create a notification subscription"
+        )
         response = await _create_subscription.asyncio_detailed(
             client=self._gen_client, body=NotificationSubscriptionCreate.from_dict(subscription)
         )
@@ -1139,7 +1276,9 @@ class ArchiverClient:
         replaced whole; ``None`` returns it to all defaults. Raises ``NotFound``
         or ``ValidationError``. A key it cannot send - ``scope`` or its ref, say:
         re-scope by deleting and creating - raises ``ValueError`` before any call."""
-        _refuse_unsendable(NotificationSubscriptionPatch, changes, "update")
+        _refuse_unsendable(
+            NotificationSubscriptionPatch, changes, "update a notification subscription"
+        )
         response = await _update_subscription.asyncio_detailed(
             client=self._gen_client,
             subscription_id=subscription_id,
@@ -1166,8 +1305,7 @@ def _refuse_unsendable(model: type, body: dict[str, Any], what: str) -> None:
     unknown = sorted(set(body) - known)
     if unknown:
         raise ValueError(
-            f"cannot {what} a notification subscription with {', '.join(unknown)};"
-            f" accepted: {', '.join(sorted(known))}"
+            f"cannot {what} with {', '.join(unknown)}; accepted: {', '.join(sorted(known))}"
         )
 
 

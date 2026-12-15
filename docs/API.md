@@ -50,12 +50,7 @@ which calls the same core functions without these routes.
 | `validate_rep_fields` | `POST /tools/validate-rep-fields` | `validate_rep_fields(bag, required_fields=None)` — a required `<key>_slug` is satisfied by its raw field (archiver#206); a raw value that normalizes to nothing derives no companion and stays missing |
 | `validate_watch_spec` | `POST /tools/validate-watch-spec` | generated only (no hand-written wrapper — no SDK consumer yet) |
 | Republish registry announcements | `POST /tools/republish-registry-announcements` | generated only (no hand-written wrapper — operator control, 202; 409 when the bus is dormant) |
-| List a DLQ | `GET /tools/dead-letters/{dlq}` | generated only (operator control, archiver#238): paginated `{items, has_more, limit, offset}`, oldest first, each entry decoded against the running co-core, with its `provenance` (original `source_id`, parking `group`/`consumer`, `reason`), `parked_as` (`handler_poison` / `undecodable`, from the reason's prefix) and `owned` (archiver's own group parked it); `{dlq}` outside `content.revisions.dlq` / `content.artifacts.dlq` is a 422, a dormant bus a 409, an unreadable broker a 503 |
-| Reprocess DLQ entries | `POST /tools/dead-letters/{dlq}/reprocess` | generated only (operator control, archiver#238): same body as discard → `{results: [{entry_id, outcome, detail}]}`. Runs each owned entry through the queue's own handler and deletes what it settles (`reprocessed`); `not_found`, `not_owned`, `undecodable`, `rejected` (handler poison), `failed` and `deferred` stay. A broker failure part-way through is a 503 whose `data` carries `results` and `in_doubt`. Runbook: [BUS_CONSUMERS.md](BUS_CONSUMERS.md#triaging-the-two-dlqs-archiver238) |
-| Discard DLQ entries | `POST /tools/dead-letters/{dlq}/discard` | generated only (operator control, archiver#238): `{"entry_ids": [...]}` (1-500 exact `<ms>-<seq>`, each half a uint64) → `{discarded, not_found}`; each frame logged to journald, then `XDEL`ed; a broker failure part-way through is a 503 whose `data` carries `discarded`, `not_found` and `in_doubt` (the id whose delete was in flight, or null). Runbook: [BUS_CONSUMERS.md](BUS_CONSUMERS.md#triaging-the-two-dlqs-archiver238) |
-| List dead-lettered outbox rows | `GET /tools/outbox/dead-lettered` | generated only (operator control, archiver#191): paginated `{items, has_more, limit, offset}`, oldest dead-lettering first; each item `{row_id, topic, event_type, payload, last_error, publish_attempts, created_at, dead_lettered_at, rearmable}`. A database read, so it works bus-dormant. Runbook: [BUS.md](BUS.md) |
-| Rearm dead-lettered outbox rows | `POST /tools/outbox/dead-lettered/rearm` | generated only (operator control, archiver#191): `{"row_ids": [...]}` (1-500 ULIDs) → `{results: [{row_id, outcome, detail}]}`, one per distinct id in request order. `rearmed` clears `dead_lettered_at` and resets `publish_attempts`; `not_found`, `refused` (topic not `info.changes`) and `rejected` (payload still does not build) change nothing |
-| Discard dead-lettered outbox rows | `POST /tools/outbox/dead-lettered/discard` | generated only (operator control, archiver#191): `{"row_ids": [...]}` (1-500 ULIDs) → `{discarded, not_found}`; each row logged in full to journald, then deleted, in one transaction. A live or published row is never deleted and comes back in `not_found` |
+| Bus triage: list, reprocess and discard a DLQ; list, rearm and discard dead-lettered outbox rows | `GET /tools/dead-letters/{dlq}`, `POST …/reprocess`, `POST …/discard`; `GET /tools/outbox/dead-lettered`, `POST …/rearm`, `POST …/discard` | generated only (operator controls, `admin`; #238, #191): each row in [BUS_TRIAGE.md](BUS_TRIAGE.md#the-triage-routes) |
 | `resolve_rep_fields` | `POST /tools/resolve-rep-fields` | `resolve_rep_fields(bag)` |
 | `find_info_item` | `GET /tools/find-info-items?q=…` | `find_info_item(query, limit=20)` |
 | `fetch_and_render` | `POST /tools/fetch-and-render` | `fetch_and_render(url)`. 422 code `target_unreachable`; a non-2xx is a 200 with `status_code` |
@@ -66,7 +61,8 @@ which calls the same core functions without these routes.
 
 | Endpoint | HTTP | SDK method |
 |---|---|---|
-| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None)` |
+| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates paused: [IDENTIFIERS.md](IDENTIFIERS.md#created-paused) |
+| Identifiers (SDK 5.24.0, archiver#661): [IDENTIFIERS.md](IDENTIFIERS.md) | `GET /info-items?identifier_type=&identifier_value=`, `POST`/`DELETE /info-items/{id}/identifiers[/{identifier_id}]`, `GET`/`POST /identifier-types` | `find_info_item_by_identifier`, `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type` |
 | Bind a Source to an Item | `POST /info-items/{id}/info-sources` | `add_info_source(info_item_id, info_source_id)` |
 | Deactivate a source binding | `DELETE /info-items/{id}/info-sources/{source_id}` | `deactivate_info_source_binding(info_item_id, info_source_id)` |
 | Replace an item's primary source (the swap) | `PUT /info-items/{id}/primary-source` | `replace_primary_source(info_item_id, info_source_id)` |
@@ -202,8 +198,8 @@ values back into the bag, so nothing moves. Same InfoItem row lock as the save. 
 `succeeded_by`, `merged_into`, `renamed_from`/`renamed_at`, `missing_since`, plus `checked_at` -
 or `null` when unlinked.
 
-`DELETE /info-items/{id}` returns 204 and cascades the item's source bindings and rep-spec
-assignments; the InfoSource and its SourceRevisions survive (the physical layer is shared). 404 on
+`DELETE /info-items/{id}` returns 204 and cascades the item's source bindings, rep-spec
+assignments and identifiers; the InfoSource and its SourceRevisions survive (the physical layer is shared). 404 on
 an already-deleted item, not a silent 204. It exists to give the registry's exit a **transactional
 home** (archiver#141): "gone from the registry" is announced as a `revoked` tombstone that has to be
 written in the deletion's own transaction, which raw SQL cannot do — and the periodic full republish
@@ -239,7 +235,8 @@ routes' shape, return the `InfoItemOut`; a missing item is a 404 envelope. Archi
 timestamp, and a call that changes nothing announces nothing - and announce only an announceable
 item, like the policy PUTs. `PUT /watch-active` on an archived item is accepted and stored; the wire
 stays `active=false` until restore. Archive is watch-only and does not gate delete.
-`GET /info-items?archived=true|false` filters on it; omitted returns both.
+`GET /info-items?archived=true|false` filters on it; omitted returns both. It combines with the
+identifier lookup ([IDENTIFIERS.md](IDENTIFIERS.md)).
 
 **Temporal profiles (archiver#365):** one per item, a singular resource. `PUT` is a whole-document
 create-or-replace (no 409), evaluated for today (UTC): `resolved_interval` is the top tier of the
@@ -247,6 +244,6 @@ announced cadence, announced when it moved. Shape errors and a window that has a
 write re-arms `fired_at`) are 422 envelopes with paths; a missing item, or a missing profile on
 `GET`/`DELETE`, is a 404. The daily boundary and the post-actions: [SCHEMA.md](SCHEMA.md).
 
-**Pagination:** `GET /info-items`, `GET /info-sources`, and `GET /rep-specs` return a `Page` envelope — `{items, has_more, limit, offset}`. All accept `limit` (default 100, max 500) and `offset` (default 0) query params. Ordering is stable: `(created_at, id)`. `has_more` is computed via a `limit+1` probe — no total count. SDK methods `list_info_items` / `list_info_sources` / `list_rep_specs` return `PageInfoItemOut` / `PageInfoSourceOut` / `PageRepSpecOut`; pass `limit`/`offset` to forward to the server.
+**Pagination:** `GET /info-items`, `GET /info-sources`, `GET /rep-specs` and `GET /identifier-types` return a `Page` envelope — `{items, has_more, limit, offset}`. All accept `limit` (default 100, max 500) and `offset` (default 0) query params. Ordering is stable: `(created_at, id)`, except the identifier-type catalog, by `slug`. `has_more` is computed via a `limit+1` probe — no total count. SDK methods `list_info_items` / `list_info_sources` / `list_rep_specs` return `PageInfoItemOut` / `PageInfoSourceOut` / `PageRepSpecOut`; pass `limit`/`offset` to forward to the server.
 
 **SDK version history:** see [CHANGELOG.md](../CHANGELOG.md).

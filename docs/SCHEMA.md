@@ -58,10 +58,13 @@ document; the dashboard's Registry badge reports the count
       list, its Other… field, floor and ceiling live in `src/dashboard/cadence.py`.
     - Server default `{"schema_version": 1}` — deliberately no interval, so the migration cannot
       fabricate a cadence for rows that never had one.
-  - **`watch_active`** is per-item pause state, written via `PUT /info-items/{id}/watch-active`.
+  - **`watch_active`** is per-item pause state, written at create (`POST /info-items`
+    `watch_active`, archiver#661; the register wizard) and via `PUT /info-items/{id}/watch-active`.
     `true` schedules, `false` is registered-but-paused (keep the item, stop scheduling), and
     **`NULL` means the registry has no opinion yet** — not yet imported from Watcher. Defaulting
-    it `true` would announce every paused item as unpaused the moment the producer lands.
+    it `true` would announce every paused item as unpaused the moment the producer lands. Watcher
+    reads `NULL` on a *new* item as active, so an item meant never to be fetched on a schedule is
+    created with `false`, which its first announcement carries.
   - **`archived_at`** (#361): watch archive, orthogonal to `watch_active`; announces
     `active=false`. Contract: `src/core/services/info_item_lifecycle.py`.
   - **Why not one column?** A policy document shared across items by the future reusable-policy
@@ -154,6 +157,27 @@ document; the dashboard's Registry badge reports the count
   - **No answer** (a failed call, for every row in it; a row the response left out) → nothing
     changes. `succeeded_by`, `archived_at` and `active` are mirrored,
     never followed: re-linking to a successor is a human decision.
+- **`IdentifierType`** (`identifier_types`, archiver#661) — the identifier catalog, after Power
+  Map's `EntityIdentifierType`: `slug` (unique, `^[a-z][a-z0-9_]*$`, ≤ 64), `entity_type` (CHECK
+  `'info_item'`, the one entity today), `display_name`, `full_name`, and four rules:
+  `one_item_per_value`, `one_value_per_item`, `immutable` (a value is never removed; only its item's
+  deletion frees it) and `value_pattern` (a regex every value matches in full, or `NULL`). Seeded
+  with **`co_ulid`** (all three flags, `^[0-9A-HJKMNP-TV-Z]{26}$`) at the fixed id
+  `01M9X3HNHH5B80GVKBZ9HXDW8W`. Added by `POST /identifier-types` (admin) or a migration; never
+  edited or deleted by a route.
+- **`InfoItemIdentifier`** (`info_item_identifiers`, archiver#661) — one `(type, value)` an item
+  holds; any number per item. `info_item_id` FK `CASCADE`; `value` ≤ 1024, non-empty, verbatim.
+  **The two "one-…" rules are database rules for every writer, psql included.** A partial unique
+  index cannot read another table, so each row carries copies of its type's `one_item_per_value`
+  and `one_value_per_item`, pinned by the composite FK `fk_info_item_identifiers_type_flags` →
+  `identifier_types (id, one_item_per_value, one_value_per_item)` (`RESTRICT`); the partial
+  indexes `uq_info_item_identifiers_one_item_per_value` (`type_id, value`) and
+  `…_one_value_per_item` (`info_item_id, type_id`) enforce them, and
+  `uq_info_item_identifiers_item_type_value` keeps a pair off one item twice. Power Map needs a
+  trigger (`trg_identifiers_entity`) because its table names several entity types; this one names
+  one, so a plain FK suffices. `immutable` and `value_pattern` are the service's
+  (`src/core/services/info_item_identifiers.py`, the one writer). Never announced. API and codes:
+  [IDENTIFIERS.md](IDENTIFIERS.md).
 - **`Domain`** (`domains`) — per-host policy (#360): [DOMAINS.md](DOMAINS.md).
 - **`NotificationSubscription`** (`notification_subscriptions`, archiver#363) — who hears which
   events, and how: [NOTIFICATIONS.md](NOTIFICATIONS.md).

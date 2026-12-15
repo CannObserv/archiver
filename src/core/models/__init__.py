@@ -8,6 +8,7 @@ from src.core.models.changes_outbox import ChangesOutboxRow
 from src.core.models.domain import Domain
 from src.core.models.fetch_discontinuity import FetchDiscontinuityRow
 from src.core.models.fetch_policy_tombstone import FetchPolicyTombstone
+from src.core.models.identifier import IdentifierType, InfoItemIdentifier
 from src.core.models.info_item import InfoItem
 from src.core.models.info_item_rep_spec import InfoItemRepSpec
 from src.core.models.info_item_source import InfoItemSource
@@ -34,7 +35,9 @@ __all__ = [
     "Domain",
     "FetchDiscontinuityRow",
     "FetchPolicyTombstone",
+    "IdentifierType",
     "InfoItem",
+    "InfoItemIdentifier",
     "InfoItemRepSpec",
     "InfoItemSource",
     "InfoSource",

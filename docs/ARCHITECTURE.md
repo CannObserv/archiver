@@ -9,7 +9,7 @@ lives here.
 
 ## Current model (Phase 4 — Archiver v2)
 
-Central registry + authoring service for the Cannabis Observer information layer. FastAPI + PostgreSQL. Owns five registry tables (`info_items`, `info_sources`, `source_revisions`, `rep_specs`, `info_item_rep_specs`) plus the join table `info_item_sources`; the dashboard adds `app_users` and `api_keys`. External callers use the `archiver-client` Python SDK; Watcher and Replicator never call the API (watcher#254, #513). Produces `info.changes`, `info.registry`, `content.replicate`, `content.persist`, since flip F1 (#438) `content.fetch-policy` (#366), since flip F4 (#482) `info.watch-check` (#370), and, since its flip, `content.capture` (#380) via an internal outbox publisher; consumes `content.revisions`, `info.watch-status` and `content.artifacts` ([docs/BUS.md](BUS.md) and [docs/BUS_CONSUMERS.md](BUS_CONSUMERS.md) carry each stream's provenance). **Never `content.blobs`**: that role boundary is unqualified, with no read-only exception.
+Central registry + authoring service for the Cannabis Observer information layer. FastAPI + PostgreSQL. Owns five registry tables (`info_items`, `info_sources`, `source_revisions`, `rep_specs`, `info_item_rep_specs`) plus the join table `info_item_sources` and the identifier pair `identifier_types` + `info_item_identifiers` (#661); the dashboard adds `app_users` and `api_keys`. External callers use the `archiver-client` Python SDK; Watcher and Replicator never call the API (watcher#254, #513). Produces `info.changes`, `info.registry`, `content.replicate`, `content.persist`, since flip F1 (#438) `content.fetch-policy` (#366), since flip F4 (#482) `info.watch-check` (#370), and, since its flip, `content.capture` (#380) via an internal outbox publisher; consumes `content.revisions`, `info.watch-status` and `content.artifacts` ([docs/BUS.md](BUS.md) and [docs/BUS_CONSUMERS.md](BUS_CONSUMERS.md) carry each stream's provenance). **Never `content.blobs`**: that role boundary is unqualified, with no read-only exception.
 
 Phase 4 (the current model — Archiver v2) shipped 2026-05-09 on branch `phase-4-archiver-v2`. Design + implementation plan:
 
@@ -97,82 +97,8 @@ src/core/                      Domain logic
                                interpolates. Do not write a second renderer.
   watch_spec_schema/           WatchSpec (cadence policy) v1 + validator. Cadence
                                only — pause state is info_items.watch_active
-  changes/                     The background asyncio tasks and their shared
-                               pacing. group_consumer.py owns the consumer-group
-                               loop — read, claim, quarantine, ack, back off,
-                               re-arm — and is SHARED by every group consumer
-                               rather than copied: nearly every line encodes an
-                               incident or a review finding, and a copy inherits
-                               those once and then drifts. artifacts_consumer.py
-                               applies replication outcomes from content.artifacts
-                               (archiver#170) — public_url's automated writer —
-                               and persist outcomes (archiver#276, via
-                               services/persist_writeback.py);
-                               replication_reaper.py closes commands that produced
-                               no fact at all, on a timer because it detects an
-                               absence, and re-issues silent persist commands
-                               (services/persist_issuance.py, which also issues
-                               content.persist on receipt, archiver#276). publisher.py drains changes_outbox to
-                               info.changes; consumer.py ingests
-                               source_revision_observed from content.revisions
-                               (archiver#139) and is gated on
-                               ARCHIVER_BUS_CONSUMER; backoff.py holds the
-                               retry/log-throttle constants both use — shared,
-                               not copied, because they encode incident history
-                               (#107, #128). diagnostics.py renders an exception
-                               plus its __cause__/__context__ chain for both
-                               paths: co-core's wrappers name only the
-                               event_type, so repr() alone drops the remedy —
-                               and that string is the whole diagnostic a
-                               dead-lettered row or a quarantined message leaves
-                               (#141). dlq_triage.py lists, discards and
-                               reprocesses the three DLQs archiver drains
-                               (archiver#238) - XDEL by id, never XTRIM;
-                               reprocess runs the consumer's own
-                               handle_message on owned entries only.
-                               outbox_triage.py is the exit from a
-                               dead-lettered outbox row (archiver#191):
-                               discard or rearm, by row id only.
-                               outbox_prune.py is the published-row
-                               retention pass (archiver#189) - it rides the
-                               drain loop rather than a systemd timer, because a
-                               timer would need a third holder of
-                               ARCHIVER_ALLOW_PRODUCTION_DB; live and
-                               dead-lettered rows are never pruned.
-                               registry_snapshot.py is the info.registry
-                               full-set republish timer — direct publish,
-                               bypassing the outbox (no transactional obligation
-                               to carry), no retry (the next period is the
-                               repair), reading generations without bumping
-                               (#141). fetch_policy_snapshot.py is the same
-                               for content.fetch-policy (#366): every Domain
-                               and tombstone each 300 s, the cap floored at
-                               ten complete sets. The event
-                               payload models live in co-core since #106, not
-                               here. watch_status_consumer.py tails
-                               info.watch-status groupless (AsyncBusTailReader,
-                               archiver#151) into the watch_status cache —
-                               resumes from bus_tail_cursors, no DLQ, and
-                               deliberately no ARCHIVER_BUS_CONSUMER gate: a
-                               tail removes nothing from a group PEL.
-                               bus_client.py builds the one Redis client all six
-                               loops share, with an explicit connection policy
-                               (archiver#193) - never a bare from_url, which was
-                               safe only while the broker was on loopback. Its
-                               socket_timeout has a FLOOR, not a ceiling:
-                               redis-py does not extend it for a blocking
-                               command, so a value at or below a loop's BLOCK
-                               raises on every idle read. It also carries the
-                               startup reachability probe, because from_url is
-                               lazy and nothing else would notice a broker that
-                               is configured but down. read_windows.py holds the
-                               blocking-read windows those consumers use, split
-                               out as a LEAF so bus_client can derive its timeout
-                               without importing the consumer modules - that
-                               inversion put client construction downstream of
-                               the loops consuming its client, and would become
-                               an import cycle the moment a consumer built its
-                               own client.
+  changes/                     The background bus loops and their shared
+                               pacing; each module, and why: docs/BUS_MODULES.md.
   services/                    Registry write paths shared by the HTTP surface
                                and the bus consumers. A service owns one
                                mutation end to end — domain validation, the
@@ -196,6 +122,7 @@ src/core/                      Domain logic
                                info_item_lifecycle.py: archive/restore (#361);
                                info_item_tags.py, info_item_name.py: the tag
                                and rename rules, their writes (#362, #474).
+                               info_item_identifiers.py: identifiers (#661).
                                cadence_resolution.py (resolve_interval) is the
                                announced interval: the profile's stored result
                                (#365), item, domain default (#364).

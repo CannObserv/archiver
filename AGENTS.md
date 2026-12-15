@@ -225,7 +225,7 @@ Data model identifiers (table names, FastAPI route paths, Redis Stream topics) s
 ## Detail Docs
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - layout tree; co-core acquisition wiring
-- [docs/API.md](docs/API.md) - every HTTP route, its SDK wrapper, pagination
+- [docs/API.md](docs/API.md) - every HTTP route, its SDK wrapper, pagination; identifiers: [docs/IDENTIFIERS.md](docs/IDENTIFIERS.md)
 - [docs/BUS.md](docs/BUS.md) - the outbox producer; the seven streams published
 - [docs/BUS_CONSUMERS.md](docs/BUS_CONSUMERS.md) - the four streams consumed; consumer naming
 - [docs/SCHEMA.md](docs/SCHEMA.md) - per-table contracts and invariants; the bus-state tables: [docs/SCHEMA_BUS.md](docs/SCHEMA_BUS.md); domains, host suspension, `content.fetch-policy`: [docs/DOMAINS.md](docs/DOMAINS.md)

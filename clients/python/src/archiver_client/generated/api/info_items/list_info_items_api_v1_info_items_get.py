@@ -15,6 +15,8 @@ def _get_kwargs(
     limit: int | Unset = 100,
     offset: int | Unset = 0,
     archived: bool | None | Unset = UNSET,
+    identifier_type: None | str | Unset = UNSET,
+    identifier_value: None | str | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -29,6 +31,20 @@ def _get_kwargs(
     else:
         json_archived = archived
     params["archived"] = json_archived
+
+    json_identifier_type: None | str | Unset
+    if isinstance(identifier_type, Unset):
+        json_identifier_type = UNSET
+    else:
+        json_identifier_type = identifier_type
+    params["identifier_type"] = json_identifier_type
+
+    json_identifier_value: None | str | Unset
+    if isinstance(identifier_value, Unset):
+        json_identifier_value = UNSET
+    else:
+        json_identifier_value = identifier_value
+    params["identifier_value"] = json_identifier_value
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -107,20 +123,30 @@ def sync_detailed(
     limit: int | Unset = 100,
     offset: int | Unset = 0,
     archived: bool | None | Unset = UNSET,
+    identifier_type: None | str | Unset = UNSET,
+    identifier_value: None | str | Unset = UNSET,
 ) -> Response[EnvelopeResponse | PageInfoItemOut]:
     """List Info Items
 
      List InfoItems with offset pagination, including active sources and rep_spec assignments.
 
     ``has_more`` is derived via a ``limit+1`` probe; no total count is computed.
-    Active ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in
-    two additional queries (not N+1).
+    Active ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are
+    batch-loaded in additional queries (not N+1).
+
+    ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
+    (archiver#661): a one-item type such as ``co_ulid`` answers with its one
+    holder or none; a repeatable type, every holder.
 
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
         archived (bool | None | Unset): When true, return only archived items; when false, only
             unarchived. Omitted returns both (archiver#361).
+        identifier_type (None | str | Unset): With identifier_value: only items holding that
+            identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
+        identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
+            (no trimming or case-folding).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -134,6 +160,8 @@ def sync_detailed(
         limit=limit,
         offset=offset,
         archived=archived,
+        identifier_type=identifier_type,
+        identifier_value=identifier_value,
     )
 
     response = client.get_httpx_client().request(
@@ -149,20 +177,30 @@ def sync(
     limit: int | Unset = 100,
     offset: int | Unset = 0,
     archived: bool | None | Unset = UNSET,
+    identifier_type: None | str | Unset = UNSET,
+    identifier_value: None | str | Unset = UNSET,
 ) -> EnvelopeResponse | PageInfoItemOut | None:
     """List Info Items
 
      List InfoItems with offset pagination, including active sources and rep_spec assignments.
 
     ``has_more`` is derived via a ``limit+1`` probe; no total count is computed.
-    Active ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in
-    two additional queries (not N+1).
+    Active ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are
+    batch-loaded in additional queries (not N+1).
+
+    ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
+    (archiver#661): a one-item type such as ``co_ulid`` answers with its one
+    holder or none; a repeatable type, every holder.
 
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
         archived (bool | None | Unset): When true, return only archived items; when false, only
             unarchived. Omitted returns both (archiver#361).
+        identifier_type (None | str | Unset): With identifier_value: only items holding that
+            identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
+        identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
+            (no trimming or case-folding).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -177,6 +215,8 @@ def sync(
         limit=limit,
         offset=offset,
         archived=archived,
+        identifier_type=identifier_type,
+        identifier_value=identifier_value,
     ).parsed
 
 
@@ -186,20 +226,30 @@ async def asyncio_detailed(
     limit: int | Unset = 100,
     offset: int | Unset = 0,
     archived: bool | None | Unset = UNSET,
+    identifier_type: None | str | Unset = UNSET,
+    identifier_value: None | str | Unset = UNSET,
 ) -> Response[EnvelopeResponse | PageInfoItemOut]:
     """List Info Items
 
      List InfoItems with offset pagination, including active sources and rep_spec assignments.
 
     ``has_more`` is derived via a ``limit+1`` probe; no total count is computed.
-    Active ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in
-    two additional queries (not N+1).
+    Active ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are
+    batch-loaded in additional queries (not N+1).
+
+    ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
+    (archiver#661): a one-item type such as ``co_ulid`` answers with its one
+    holder or none; a repeatable type, every holder.
 
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
         archived (bool | None | Unset): When true, return only archived items; when false, only
             unarchived. Omitted returns both (archiver#361).
+        identifier_type (None | str | Unset): With identifier_value: only items holding that
+            identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
+        identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
+            (no trimming or case-folding).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -213,6 +263,8 @@ async def asyncio_detailed(
         limit=limit,
         offset=offset,
         archived=archived,
+        identifier_type=identifier_type,
+        identifier_value=identifier_value,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -226,20 +278,30 @@ async def asyncio(
     limit: int | Unset = 100,
     offset: int | Unset = 0,
     archived: bool | None | Unset = UNSET,
+    identifier_type: None | str | Unset = UNSET,
+    identifier_value: None | str | Unset = UNSET,
 ) -> EnvelopeResponse | PageInfoItemOut | None:
     """List Info Items
 
      List InfoItems with offset pagination, including active sources and rep_spec assignments.
 
     ``has_more`` is derived via a ``limit+1`` probe; no total count is computed.
-    Active ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in
-    two additional queries (not N+1).
+    Active ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are
+    batch-loaded in additional queries (not N+1).
+
+    ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
+    (archiver#661): a one-item type such as ``co_ulid`` answers with its one
+    holder or none; a repeatable type, every holder.
 
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
         archived (bool | None | Unset): When true, return only archived items; when false, only
             unarchived. Omitted returns both (archiver#361).
+        identifier_type (None | str | Unset): With identifier_value: only items holding that
+            identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
+        identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
+            (no trimming or case-folding).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -255,5 +317,7 @@ async def asyncio(
             limit=limit,
             offset=offset,
             archived=archived,
+            identifier_type=identifier_type,
+            identifier_value=identifier_value,
         )
     ).parsed

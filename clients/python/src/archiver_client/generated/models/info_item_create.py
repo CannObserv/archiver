@@ -13,6 +13,7 @@ if TYPE_CHECKING:
         InfoItemCreateInitialSourceSpecsType0Item,
     )
     from ..models.info_item_create_rep_fields import InfoItemCreateRepFields
+    from ..models.info_item_identifier_in import InfoItemIdentifierIn
     from ..models.rep_spec_assignment_create import RepSpecAssignmentCreate
 
 
@@ -25,6 +26,10 @@ class InfoItemCreate:
     Attributes:
         name (str):
         description (None | str | Unset):
+        identifiers (list[InfoItemIdentifierIn] | Unset): Identifiers to attach at create (archiver#661), each a type
+            slug from GET /identifier-types and a value. An exact duplicate pair is dropped. An unknown slug or a value off
+            the type's pattern is a 422; a value a one-item type's other holder has is a 409 identifier_taken naming it. Any
+            refusal creates nothing.
         initial_rep_spec_assignments (list[RepSpecAssignmentCreate] | Unset): Optional list of RepSpec assignments to
             atomically create alongside the new InfoItem. Each rep_spec_id must reference an existing RepSpec. rep_fields
             are validated against each RepSpec's required_fields.
@@ -36,16 +41,21 @@ class InfoItemCreate:
         pm_org_id (None | str | Unset): Optional Power Map org to link at create, fetched from Power Map. While linked,
             rep_fields may not carry org.title or org.acronym: the org supplies them.
         rep_fields (InfoItemCreateRepFields | Unset):
+        watch_active (bool | None | Unset): The item's pause state from its first info.registry frame (archiver#661).
+            false creates it registered-but-paused, so Watcher never schedules it; omitted or null keeps "no opinion yet",
+            which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.
     """
 
     name: str
     description: None | str | Unset = UNSET
+    identifiers: list[InfoItemIdentifierIn] | Unset = UNSET
     initial_rep_spec_assignments: list[RepSpecAssignmentCreate] | Unset = UNSET
     initial_source_specs: list[InfoItemCreateInitialSourceSpecsType0Item] | None | Unset = UNSET
     initial_url: None | str | Unset = UNSET
     owner: None | str | Unset = UNSET
     pm_org_id: None | str | Unset = UNSET
     rep_fields: InfoItemCreateRepFields | Unset = UNSET
+    watch_active: bool | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -56,6 +66,13 @@ class InfoItemCreate:
             description = UNSET
         else:
             description = self.description
+
+        identifiers: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.identifiers, Unset):
+            identifiers = []
+            for identifiers_item_data in self.identifiers:
+                identifiers_item = identifiers_item_data.to_dict()
+                identifiers.append(identifiers_item)
 
         initial_rep_spec_assignments: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.initial_rep_spec_assignments, Unset):
@@ -98,6 +115,12 @@ class InfoItemCreate:
         if not isinstance(self.rep_fields, Unset):
             rep_fields = self.rep_fields.to_dict()
 
+        watch_active: bool | None | Unset
+        if isinstance(self.watch_active, Unset):
+            watch_active = UNSET
+        else:
+            watch_active = self.watch_active
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -107,6 +130,8 @@ class InfoItemCreate:
         )
         if description is not UNSET:
             field_dict["description"] = description
+        if identifiers is not UNSET:
+            field_dict["identifiers"] = identifiers
         if initial_rep_spec_assignments is not UNSET:
             field_dict["initial_rep_spec_assignments"] = initial_rep_spec_assignments
         if initial_source_specs is not UNSET:
@@ -119,6 +144,8 @@ class InfoItemCreate:
             field_dict["pm_org_id"] = pm_org_id
         if rep_fields is not UNSET:
             field_dict["rep_fields"] = rep_fields
+        if watch_active is not UNSET:
+            field_dict["watch_active"] = watch_active
 
         return field_dict
 
@@ -128,6 +155,7 @@ class InfoItemCreate:
             InfoItemCreateInitialSourceSpecsType0Item,
         )
         from ..models.info_item_create_rep_fields import InfoItemCreateRepFields
+        from ..models.info_item_identifier_in import InfoItemIdentifierIn
         from ..models.rep_spec_assignment_create import RepSpecAssignmentCreate
 
         d = dict(src_dict)
@@ -141,6 +169,15 @@ class InfoItemCreate:
             return cast(None | str | Unset, data)
 
         description = _parse_description(d.pop("description", UNSET))
+
+        _identifiers = d.pop("identifiers", UNSET)
+        identifiers: list[InfoItemIdentifierIn] | Unset = UNSET
+        if _identifiers is not UNSET:
+            identifiers = []
+            for identifiers_item_data in _identifiers:
+                identifiers_item = InfoItemIdentifierIn.from_dict(identifiers_item_data)
+
+                identifiers.append(identifiers_item)
 
         _initial_rep_spec_assignments = d.pop("initial_rep_spec_assignments", UNSET)
         initial_rep_spec_assignments: list[RepSpecAssignmentCreate] | Unset = UNSET
@@ -215,15 +252,26 @@ class InfoItemCreate:
         else:
             rep_fields = InfoItemCreateRepFields.from_dict(_rep_fields)
 
+        def _parse_watch_active(data: object) -> bool | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(bool | None | Unset, data)
+
+        watch_active = _parse_watch_active(d.pop("watch_active", UNSET))
+
         info_item_create = cls(
             name=name,
             description=description,
+            identifiers=identifiers,
             initial_rep_spec_assignments=initial_rep_spec_assignments,
             initial_source_specs=initial_source_specs,
             initial_url=initial_url,
             owner=owner,
             pm_org_id=pm_org_id,
             rep_fields=rep_fields,
+            watch_active=watch_active,
         )
 
         info_item_create.additional_properties = d

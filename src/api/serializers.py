@@ -4,6 +4,7 @@ Lifted out of route files when more than one route module needs the same
 mapping (e.g. ``tools.find-info-items`` reuses ``info-items``' serialiser).
 """
 
+from src.api.schemas.identifier import IdentifierTypeOut, InfoItemIdentifierOut
 from src.api.schemas.info_item import (
     InfoItemOrgOut,
     InfoItemOut,
@@ -15,6 +16,7 @@ from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.source_revision import SourceRevisionOut
 from src.core.models import (
     FetchDiscontinuityRow,
+    IdentifierType,
     InfoItem,
     InfoItemRepSpec,
     InfoItemSource,
@@ -24,6 +26,33 @@ from src.core.models import (
     SourceRevision,
 )
 from src.core.public_base_url import item_page_url
+from src.core.services.info_item_identifiers import IdentifierRow
+
+
+def identifier_type_to_out(t: IdentifierType) -> IdentifierTypeOut:
+    """Serialise an identifier type (archiver#661)."""
+    return IdentifierTypeOut(
+        id=str(t.id),
+        slug=t.slug,
+        entity_type=t.entity_type,
+        display_name=t.display_name,
+        full_name=t.full_name,
+        one_item_per_value=t.one_item_per_value,
+        one_value_per_item=t.one_value_per_item,
+        immutable=t.immutable,
+        value_pattern=t.value_pattern,
+    )
+
+
+def info_item_identifier_to_out(r: IdentifierRow) -> InfoItemIdentifierOut:
+    """Serialise an identifier with its type's slug (archiver#661)."""
+    return InfoItemIdentifierOut(
+        id=str(r.identifier.id),
+        type_id=str(r.identifier.type_id),
+        type_slug=r.type_slug,
+        value=r.identifier.value,
+        created_at=r.identifier.created_at,
+    )
 
 
 def info_item_source_to_out(src: InfoItemSource) -> InfoItemSourceOut:
@@ -137,12 +166,17 @@ def info_item_to_out(
     rep_specs: list[InfoItemRepSpec] | None = None,
     base_url: str | None = None,
     org: PmOrganization | None = None,
+    *,
+    identifiers: list[IdentifierRow],
 ) -> InfoItemOut:
     """Serialise an InfoItem ORM row with optional related rows.
 
     ``base_url`` is :func:`~src.core.public_base_url.public_base_url`'s origin.
 
     ``org`` is the item's ``pm_organizations`` row; the caller loads it.
+
+    ``identifiers`` is required, so no route can answer with an item and
+    silently drop them (archiver#661): ``identifiers_for`` loads a page's at once.
     """
     item_id = str(item.info_item_id)
     dashboard_url = item_page_url(base_url, item_id) if base_url else None
@@ -158,6 +192,7 @@ def info_item_to_out(
         watch_active=item.watch_active,
         archived_at=item.archived_at,
         tags=list(item.tags or []),
+        identifiers=[info_item_identifier_to_out(r) for r in identifiers],
         created_at=item.created_at,
         updated_at=item.updated_at,
         info_item_sources=[info_item_source_to_out(s) for s in (sources or [])],
