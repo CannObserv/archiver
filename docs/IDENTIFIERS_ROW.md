@@ -46,7 +46,8 @@ shows the result.
   pasted value's whitespace never reaches the pattern check. The API stores
   what it is sent; the dashboard trims first. A pair the item already holds
   changes nothing. 200 answers with the row (`hx-target="#ii-identifiers"`,
-  `outerHTML`), focus back in the value input.
+  `outerHTML`), the type just used still selected (`chosen_type`), focus back
+  in the value input.
 - **POST `…/{id}/identifiers/{identifier_id}/remove`** (× per mutable value):
   one already gone, or an id that is not a ULID (a stale tab), changes nothing.
   200 answers with the row, focus on its label: the × that was clicked is gone.

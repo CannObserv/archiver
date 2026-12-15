@@ -121,7 +121,11 @@ _CONTRACTS: dict[str, _Contract] = {
         builder=info_items_routes._identifiers_row_context,
         empty_args=lambda: (InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),),
         behaviour=frozenset({"identifiers", "identifier_types"}),
-        optional={"swapped": _SWAPPED},
+        optional={
+            "swapped": _SWAPPED,
+            "chosen_type": "an add's own: the type just used stays selected; a page "
+            "load starts on the catalog's first",
+        },
     ),
     # archiver#380: without `capture` a pending capture's card never polls, and
     # without `capture_enabled` it vanishes on a server where capture is on.

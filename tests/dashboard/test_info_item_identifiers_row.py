@@ -172,6 +172,22 @@ async def test_add_stores_and_answers_with_the_row(client, session):
 
 
 @pytest.mark.asyncio
+async def test_add_keeps_the_chosen_type_selected(client, session):
+    # The catalog sorts co_ulid first: a reset select would send the next value
+    # of another type against co_ulid's pattern (CR 3).
+    item = await _item(session)
+    await _mutable_type(session)
+
+    r = await client.post(
+        _add(item), headers=_HEADERS, data={"type_slug": "wa_bill", "value": "HB 1001"}
+    )
+
+    assert r.status_code == 200
+    assert '<option value="wa_bill" selected>' in r.text
+    assert '<option value="co_ulid">' in r.text
+
+
+@pytest.mark.asyncio
 async def test_add_trims_a_pasted_value(client, session):
     item = await _item(session)
 

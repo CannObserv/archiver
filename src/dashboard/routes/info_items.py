@@ -901,11 +901,18 @@ async def _identifiers_row_context(item: InfoItem, session: AsyncSession) -> dic
 
 
 async def _identifiers_row(
-    request: Request, item: InfoItem, session: AsyncSession, swapped: str
+    request: Request,
+    item: InfoItem,
+    session: AsyncSession,
+    swapped: str,
+    chosen_type: str | None = None,
 ) -> HTMLResponse:
+    """The row after a swap; ``chosen_type`` keeps an add's type selected (CR 3)."""
     context = await _identifiers_row_context(item, session)
     return _templates.TemplateResponse(
-        request, "info_items/_identifiers_row.html", {**context, "swapped": swapped}
+        request,
+        "info_items/_identifiers_row.html",
+        {**context, "swapped": swapped, "chosen_type": chosen_type},
     )
 
 
@@ -964,7 +971,7 @@ async def add_identifier(
     dashboard text input; nothing left is a 422. The slug loses any NUL too,
     which Postgres would refuse with a 500, so a forged one is an unknown type.
     A pair the item already holds changes nothing. Success re-renders the row,
-    focus back in the value input.
+    the type just used still selected, focus back in the value input.
     """
     item = await _resolve_item(item_id, session)
     type_slug = type_slug.replace("\x00", "")
@@ -983,7 +990,7 @@ async def add_identifier(
         await session.rollback()
         return await _identifier_refusal(request, session, e, wanted)
     await session.commit()
-    return await _identifiers_row(request, item, session, "add")
+    return await _identifiers_row(request, item, session, "add", type_slug)
 
 
 @router.post("/{item_id}/identifiers/{identifier_id}/remove", response_class=HTMLResponse)

@@ -6,7 +6,8 @@
    by spreading `_identifiers_row_context` (tests/dashboard/test_partial_contracts.py):
    without `identifiers` an item holding one reads "No identifiers", and without
    `identifier_types` the Add form offers no type. `swapped` is the caller's:
-   "add" refocuses the value input, "remove" the row's label.
+   "add" refocuses the value input, "remove" the row's label. `chosen_type` is
+   an add's: the type just used stays selected for the next value.
 
    Each identifier is its type's display name and the value verbatim, with Copy.
    A mutable type's value carries ×; an immutable one's (`co_ulid`'s) a note
@@ -45,7 +46,7 @@
           hx-target="#ii-identifiers" hx-swap="outerHTML"
           hx-target-422="#ii-identifiers-error">
       <select name="type_slug" class="form-select form-select--sm" aria-label="Identifier type">
-        {% for t in identifier_types %}<option value="{{ t.slug }}">{{ t.display_name }}</option>{% endfor %}
+        {% for t in identifier_types %}<option value="{{ t.slug }}"{% if t.slug == chosen_type %} selected{% endif %}>{{ t.display_name }}</option>{% endfor %}
       </select>
       <span class="identifier-add__value">
         <input id="ii-identifiers-value" type="text" name="value" class="form-input form-input--sm"
