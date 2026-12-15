@@ -1,0 +1,45 @@
+{#- A destination's earlier runs, as table rows (archiver#654). Included by
+   `_rep_spec_row.html` inside the history sub-row, and returned by GET
+   .../rep-spec-assignments/{aid}/history (*Show more*), whose rows replace the
+   *Show more* row they answer. Requires `item_id`, `assignment`, `commands`
+   (newest first) and `more`.
+
+   *Show more* sits inside the polled wrapper, so it syncs on it with `drop`
+   like a row action (archiver#220): the poll yields to it. It is keyed on the
+   last command shown, not an offset, so an occasion landing in between does
+   not shift the page. A poll tick re-renders the history at its first page. -#}
+{% from "_macros.html" import open_button, replication_trigger, replication_when %}
+{% for c in commands %}
+<tr data-command-id="{{ c.command_id }}">
+  <td class="data-table__cell text-sm">{{ replication_when(c) }}</td>
+  <td class="data-table__cell text-sm" style="word-break:break-all;">
+    <a href="/dashboard/source-revisions/{{ c.source_revision_id }}"><code>{{ c.source_revision_id }}</code></a>
+  </td>
+  <td class="data-table__cell text-sm">{{ replication_trigger(c) }}</td>
+  <td class="data-table__cell text-sm">
+    <span class="badge badge--{{ {'complete': 'success', 'requested': 'info', 'failed': 'danger', 'abandoned': 'warning'}.get(c.state, 'muted') }}">{{ c.state }}</span>
+    {% if c.reason %}<span class="text-muted text-xs"{% if c.detail %} title="{{ c.detail }}"{% endif %}>{{ c.reason }}</span>{% endif %}
+    <div class="text-muted text-xs" style="word-break:break-all;"><code>{{ c.command_id }}</code></div>
+  </td>
+  <td class="data-table__cell text-sm">
+    {% if c.public_url %}
+    <span style="word-break:break-all;">{{ c.public_url }}</span>{{ open_button(c.public_url) }}
+    {% else %}
+    <span class="text-muted">—</span>
+    {% endif %}
+  </td>
+</tr>
+{% endfor %}
+{% if more and commands %}
+<tr class="destination-history__more">
+  <td class="data-table__cell" colspan="5">
+    <button type="button" class="btn btn--sm btn--secondary"
+            hx-get="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ assignment.id }}/history?before={{ commands[-1].command_id }}"
+            hx-target="closest tr"
+            hx-swap="outerHTML"
+            hx-sync="closest #ii-rep-spec-assignments:drop"
+            hx-disabled-elt="this"
+            aria-label="Show more earlier runs">Show more</button>
+  </td>
+</tr>
+{% endif %}

@@ -257,8 +257,9 @@ async def test_the_column_reads_the_ledger_once_whatever_the_row_count(
     six = await _statements(client, test_engine, six_item)
 
     assert len(six) == len(one)
-    # The Persistence block's own read (#299, gone with #654) plus the column's one.
-    assert len(_ledger_reads(six)) == len(_ledger_reads(one)) == 2
+    # The column's one: the Persistence block's own read went with #654, and
+    # the Destinations row warning reads no ledger.
+    assert len(_ledger_reads(six)) == len(_ledger_reads(one)) == 1
 
 
 @pytest.mark.asyncio

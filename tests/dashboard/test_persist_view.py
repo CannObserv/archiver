@@ -1,7 +1,7 @@
 """The latest revision's persist reading, as a pure view model (archiver#299).
 
 ``persist_view`` turns one revision and its digest's ledger rows (newest first,
-the revisions' store only) into the reading InfoItem detail's Persistence block
+the revisions' store only) into the reading InfoItem detail's Persisted column
 renders. Boundaries live here; the page tests seed each state end to end.
 """
 
@@ -14,8 +14,14 @@ from ulid import ULID
 from src.core.models import PersistCommand, SourceRevision
 from src.core.replication.permanent_store import permanent_blob_uri
 from src.core.services.persist_issuance import DEFAULT_REAP_HORIZON, MAX_REISSUES
+from src.core.services.replication_issuance import SKIP_BLOB_ABSENT, SKIP_BLOB_EXPIRED
 from src.core.services.replication_issuance import _source_blob_uri as source_blob_uri
-from src.dashboard.persist_view import persist_view
+from src.dashboard.persist_view import (
+    EXPIRY_WARNING,
+    ReadWarning,
+    persist_view,
+    replicate_read_warning,
+)
 
 # A fixed instant, passed to every predicate that takes one: no wall clock here.
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
@@ -166,3 +172,42 @@ def test_a_kept_digest_on_an_unstamped_revision_is_its_own_reading():
     view = persist_view(_revision(), [_command("persisted")], now=NOW)
     assert view.reading == "unstamped"
     assert view.next_read == "temp"
+
+
+# ---------------------------------------------------------------------------
+# The Destinations row warning (archiver#654): what *Replicate now* would read,
+# said only when it is worth a look - the temp copy near expiry, or a skip.
+# ---------------------------------------------------------------------------
+
+
+def test_a_persisted_revision_needs_no_warning():
+    assert replicate_read_warning(_revision(persisted_at=NOW), now=NOW) is None
+
+
+def test_a_temp_copy_far_from_expiry_needs_no_warning():
+    assert replicate_read_warning(_revision(), now=NOW) is None
+
+
+def test_a_temp_copy_with_no_known_expiry_needs_no_warning():
+    """NULL is "unknown", which blob_skip_reason does not skip on either."""
+    assert replicate_read_warning(_revision(content_cache_expires_at=None), now=NOW) is None
+
+
+def test_a_temp_copy_inside_the_window_warns_with_its_expiry():
+    expires = NOW + EXPIRY_WARNING - timedelta(minutes=1)
+    warning = replicate_read_warning(_revision(content_cache_expires_at=expires), now=NOW)
+    assert warning == ReadWarning(kind="temp", expires_at=expires, skip_reason=None)
+
+
+def test_the_window_edge_is_outside_it():
+    expires = NOW + EXPIRY_WARNING
+    assert replicate_read_warning(_revision(content_cache_expires_at=expires), now=NOW) is None
+
+
+def test_a_skip_warns_with_the_skip_token():
+    expired = _revision(content_cache_expires_at=NOW - timedelta(seconds=1))
+    absent = _revision(content_cache_uri=None)
+    assert replicate_read_warning(expired, now=NOW) == ReadWarning(
+        kind="skip", expires_at=expired.content_cache_expires_at, skip_reason=SKIP_BLOB_EXPIRED
+    )
+    assert replicate_read_warning(absent, now=NOW).skip_reason == SKIP_BLOB_ABSENT

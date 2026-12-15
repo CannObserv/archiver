@@ -1,4 +1,4 @@
-"""The Replication section's Fields block: what each row shows, and the form it posts.
+"""Path fields (archiver#654; Fields #307): what each row shows, and the form it posts.
 
 One row per **raw** key the operator types, gathered from the ``required_fields``
 of the specs the block covers (archiver#307). A spec requires ``org.title_slug``;
@@ -12,9 +12,10 @@ module the way ``watch_panel.py`` is, so the badge rules have unit tests that
 need no database.
 """
 
+import copy
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -288,3 +289,30 @@ def _add_field(bag: dict, seen: set[str], key: str, raw_value: str, kind: str, *
     if ns in bag and not isinstance(bag[ns], dict):
         raise FieldsFormError(f"{ns} is both a field and a namespace")
     bag.setdefault(ns, {})[sub] = value
+
+
+def merge_scoped(stored: dict, posted: dict, scope: Iterable[str]) -> dict:
+    """The bag a scoped save stores: ``stored``, ``scope`` replaced by ``posted`` (#654).
+
+    Each Path fields group, and Other fields, posts only the keys it shows.
+    So a save replaces exactly those. ``scope`` names them as ``ns.key``, or
+    bare for a pre-#302 flat key. A scoped key posted blank is gone, because
+    blank means "not set". A namespace left empty goes with it. Keys posted
+    outside the scope (an added Other field) are added. Everything else is kept.
+    ``stored`` is not mutated.
+    """
+    bag = copy.deepcopy(stored)
+    for key in scope:
+        ns, dot, sub = key.partition(".")
+        if not dot:
+            bag.pop(ns, None)
+        elif isinstance(bag.get(ns), dict):
+            bag[ns].pop(sub, None)
+            if not bag[ns]:
+                del bag[ns]
+    for ns, value in posted.items():
+        if isinstance(value, dict) and isinstance(bag.get(ns), dict):
+            bag[ns].update(value)
+        else:
+            bag[ns] = copy.deepcopy(value)
+    return bag

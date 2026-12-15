@@ -78,27 +78,30 @@ class _Contract:
 _POLLING = frozenset({"poll", "poll_interval_seconds"})
 
 _CONTRACTS: dict[str, _Contract] = {
+    # archiver#654: without `destinations` an assigned item reads "Not
+    # replicated"; without `replicate_warning` a skip goes unsaid.
     "info_items/_rep_spec_assignments.html": _Contract(
         builder=info_items_routes._rep_spec_assignments_context,
         empty_args=lambda: (ULID(),),
-        behaviour=_POLLING,
+        behaviour=_POLLING | {"destinations", "replicate_warning"},
         optional={"swapped": _SWAPPED},
     ),
-    # archiver#307: without `rows` the block says no spec requires anything, on
-    # an item whose specs do - a section that renders and is quietly wrong.
+    # archiver#307/#654: without `groups` an item whose destinations need
+    # fields shows none; without `has_fields` the block stays empty.
     "info_items/_rep_fields.html": _Contract(
         builder=info_items_routes._rep_fields_context,
         empty_args=lambda: (InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),),
-        behaviour=frozenset({"rows"}),
+        behaviour=frozenset({"groups", "has_fields"}),
         optional={"swapped": _SWAPPED},
     ),
-    # archiver#308: without `entries` the picker renders its empty state - "No
-    # Replication Specs yet" - on a registry that holds some.
+    # archiver#308/#654: without `entries` the open flow renders its empty
+    # state - "No Replication Specs yet" - on a registry that holds some;
+    # without `add_open` the flow never opens.
     "info_items/_rep_spec_picker.html": _Contract(
         builder=info_items_routes._rep_spec_picker_context,
         empty_args=lambda: (InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),),
-        behaviour=frozenset({"entries"}),
-        optional={"swapped": _SWAPPED},
+        behaviour=frozenset({"entries", "add_open"}),
+        optional={"focus": _SWAPPED},
     ),
     # archiver#306: without `org_row` a linked item reads "Not linked", and
     # without `power_map_configured` the row says Power Map is not configured
@@ -132,14 +135,6 @@ _CONTRACTS: dict[str, _Contract] = {
             InfoSource(info_source_id=ULID(), url="https://example.com/probe", source_specs=[]),
         ),
         behaviour=frozenset({"capture", "capture_enabled", "capture_source"}),
-        optional={},
-    ),
-    # archiver#299: without `persist` the Persistence block vanishes, and the
-    # item reads as if it had no revision to replicate.
-    "info_items/_persist_state.html": _Contract(
-        builder=info_items_routes._item_persist_context,
-        empty_args=lambda: (None,),
-        behaviour=frozenset({"persist"}),
         optional={},
     ),
     # archiver#380 slice C: without `policy_form` the editor posts empty fields

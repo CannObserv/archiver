@@ -1,37 +1,73 @@
-{# Partial: single rep-spec assignment row. Included by
-   `_rep_spec_assignments.html` only — never returned standalone. Both row
-   actions swap the enclosing section instead, because each destroys the button
-   that was clicked and has to move focus off it (archiver#171 CR #37). Both
-   `hx-sync` on that section with `drop`, so an in-flight poll is aborted
-   rather than left to discard their response (archiver#220; the reasoning is
-   on the section's wrapper).
-   Requires `assignment`, `rep_spec`, `item_id`, `latest_command` in context.
+{# Partial: one destination row, plus its history sub-row (archiver#654).
+   Included by `_rep_spec_assignments.html` only, never returned standalone.
+   Both row actions swap the enclosing section instead, because each destroys
+   the button that was clicked and has to move focus off it (archiver#171 CR
+   #37). Both `hx-sync` on that section with `drop`, so an in-flight poll is
+   aborted rather than left to discard their response (archiver#220; the
+   reasoning is on the section's wrapper).
+   Requires `d` (a `Destination`, src/dashboard/destinations.py), `item_id`
+   and `replicate_warning` in context.
 
    `public_url` is **read-only** (archiver#171). It acquired an automated writer
    in #170, so an inline edit was a field whose value the next occasion silently
-   clobbered; the provenance beside it — which occasion wrote this, and when —
-   is what the author actually needed. #}
+   clobbered. What the author actually needed is the provenance beside it:
+   which occasion wrote this, and when.
+
+   **History is a disclosure** (archiver#654): a button with `aria-expanded`
+   that shows a full-width sub-row. It is not a <details>, which can't span a
+   table row. Which rows are open lives in Alpine state on `#replication`, which
+   no swap replaces. So a poll tick re-renders the history fresh and a
+   swapped-in row reopens itself, and htmx gives focus back to the toggle by
+   its id. The toggle issues no request. #}
 {% from "_macros.html" import open_button, replication_state %}
-<tr id="rs-row-{{ assignment.id }}">
+{% set aid = d.assignment.id | string %}
+{#- What `_rep_history_rows.html` reads, bound unconditionally: a `set` inside
+    an `if` reads as a context key to test_partial_contracts.py. -#}
+{% set assignment, commands, more = d.assignment, d.history, d.more %}
+{% set history_label = "Earlier runs" ~ (" of " ~ d.spec.name if d.spec else "") %}
+<tr id="rs-row-{{ aid }}">
   <td class="data-table__cell">
-    {% if rep_spec %}
-    <a href="/dashboard/rep-specs/{{ assignment.rep_spec_id }}">{{ rep_spec.name }}</a>
+    {% if d.spec %}
+    <a href="/dashboard/rep-specs/{{ d.assignment.rep_spec_id }}">{{ d.spec.name }}</a>
     {% else %}
-    <span class="text-muted">{{ assignment.rep_spec_id }}</span>
+    <span class="text-muted">{{ d.assignment.rep_spec_id }}</span>
+    {% endif %}
+    <div class="text-muted text-xs" style="margin-top:var(--space-1);">since {{ d.assignment.activated_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
+  </td>
+  {#- `data-output` names what the row copies: the revision's raw bytes, for
+     every RepSpec today. Another kind of per-item output is another value
+     here, not another table (archiver#654 § Leave room). -#}
+  <td class="data-table__cell destination__where text-sm" data-output="{{ d.output }}">
+    <div class="text-muted text-xs">
+      raw bytes →
+      {% if d.spec %}<span class="badge badge--sm">{{ d.spec.provider }}</span>{% endif %}
+      {% if d.alias %}<code>{{ d.alias }}</code>{% endif %}
+    </div>
+    <div style="margin-top:var(--space-1);word-break:break-all;">
+      {% if d.path %}
+      <code>{{ d.path }}</code>
+      {% else %}
+      {% if d.template %}<code class="text-muted">{{ d.template }}</code>{% endif %}
+      {% if d.problem %}<div class="text-muted text-xs">{{ d.problem }}</div>{% endif %}
+      {% endif %}
+    </div>
+  </td>
+  <td class="data-table__cell destination__last-run">
+    {{ replication_state(d.last_run) }}
+    {% if d.history %}
+    <div style="margin-top:var(--space-1);">
+      <button type="button" id="rs-history-toggle-{{ aid }}"
+              class="btn btn--sm btn--secondary"
+              aria-controls="rs-history-{{ aid }}"
+              aria-expanded="false"
+              x-bind:aria-expanded="String(!!expanded['{{ aid }}'])"
+              @click="expanded['{{ aid }}'] = !expanded['{{ aid }}']">Earlier runs ({{ d.history | length }}{% if d.more %}+{% endif %})</button>
+    </div>
     {% endif %}
   </td>
-  <td class="data-table__cell data-table__cell--muted">
-    {% if rep_spec %}<span class="badge badge--sm">{{ rep_spec.provider }}</span>{% else %}—{% endif %}
-  </td>
-  <td class="data-table__cell data-table__cell--muted">
-    {{ assignment.activated_at.strftime('%Y-%m-%d %H:%M UTC') }}
-  </td>
   <td class="data-table__cell">
-    {{ replication_state(latest_command) }}
-  </td>
-  <td class="data-table__cell">
-    {% if assignment.public_url %}
-    <span class="text-sm" style="word-break:break-all;">{{ assignment.public_url }}</span>{{ open_button(assignment.public_url) }}
+    {% if d.assignment.public_url %}
+    <span class="text-sm" style="word-break:break-all;">{{ d.assignment.public_url }}</span>{{ open_button(d.assignment.public_url) }}
     {% else %}
     <span class="text-muted">—</span>
     {% endif %}
@@ -46,23 +82,61 @@
        occasions against one revision render the same destination but cost a
        second snapshot at a provider that cannot delete one (archiver#171 CR #29). #}
     <button class="btn btn--sm btn--secondary"
-            hx-post="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ assignment.id }}/replicate"
+            hx-post="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ aid }}/replicate"
             hx-target="#ii-rep-spec-assignments"
             hx-swap="outerHTML"
             hx-sync="closest #ii-rep-spec-assignments:drop"
             hx-disabled-elt="this"
             hx-confirm="Issue a replication for this assignment against the latest revision?"
-            aria-label="Replicate assignment {{ assignment.id }} now">
+            aria-label="Replicate assignment {{ aid }} now">
       Replicate now
     </button>
     <button class="btn btn--sm btn--danger"
-            hx-delete="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ assignment.id }}"
+            hx-delete="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ aid }}"
             hx-target="#ii-rep-spec-assignments"
             hx-swap="outerHTML"
             hx-sync="closest #ii-rep-spec-assignments:drop"
             hx-confirm="Deactivate this replication spec assignment?"
-            aria-label="Deactivate assignment {{ assignment.id }}">
+            aria-label="Deactivate assignment {{ aid }}">
       Deactivate
     </button>
+    {#- What remains of the Persistence block (#299): the copy Replicate now
+        would read, said only when it is worth a look. One revision for every
+        row, the active binding's latest. -#}
+    {% if replicate_warning %}
+    <p class="text-xs" data-replicate-warning="{{ replicate_warning.kind }}" style="margin:var(--space-1) 0 0;">
+      {% if replicate_warning.kind == "skip" %}
+      <span class="badge badge--warning">Would skip</span>
+      Replicate now would skip the latest revision: <code>{{ replicate_warning.skip_reason }}</code>.
+      {% else %}
+      <span class="badge badge--warning">Expires soon</span>
+      Replicate now reads the temp copy, which expires {{ replicate_warning.expires_at.strftime('%Y-%m-%d %H:%M UTC') }}.
+      {% endif %}
+    </p>
+    {% endif %}
   </td>
 </tr>
+{% if d.history %}
+<tr id="rs-history-{{ aid }}" class="destination-history"
+    x-show="expanded['{{ aid }}']" style="display:none;">
+  <td class="data-table__cell" colspan="5">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="{{ history_label }}">
+    <table class="data-table" aria-label="{{ history_label }}">
+      <thead>
+        <tr>
+          <th class="data-table__th">When</th>
+          <th class="data-table__th">Revision</th>
+          <th class="data-table__th">Trigger</th>
+          <th class="data-table__th">State</th>
+          <th class="data-table__th">Public URL</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% include "info_items/_rep_history_rows.html" %}
+      </tbody>
+    </table>
+    </div>
+  </td>
+</tr>
+<!-- /rs-history -->
+{% endif %}

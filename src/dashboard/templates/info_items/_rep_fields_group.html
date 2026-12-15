@@ -1,0 +1,141 @@
+{#- One destination's Path fields (archiver#654). Included by `_rep_fields.html`
+   per group, never returned standalone: a save answers with the whole block.
+   Requires `item_id` and `group` (a `FieldGroup`, src/dashboard/destinations.py).
+
+   **Read-only first**, as the page's other field rows (Name, Organization)
+   are. Each field shows its value and how it renders, and the path they send
+   the destination to. Edit flips the group to its form, and Cancel or Escape
+   restores the server-rendered values and gives focus back to Edit. The form
+   posts only the group's keys. `field_scope` names them, so a save replaces
+   exactly those (`merge_scoped`), and a cleared override goes. Ids carry the
+   assignment (`rf-<aid>-…`), because a key two destinations need shows in
+   both groups.
+
+   A key's row: its value, *from Power Map* read-only (the linked org sets
+   it, archiver#304), and the status cell (`_rep_fields_status.html`): the
+   slug it derives and its source badge. The live readout re-renders the
+   status cells and the path out of band as the operator types. -#}
+{% set aid = group.assignment_id | string %}
+{% set status_prefix = "rf-" ~ aid ~ "-status-" %}
+<div id="rf-group-{{ aid }}" class="rep-fields-group" style="margin-bottom:var(--space-3);"
+     x-data="{ editing: false }">
+  <h4 style="margin:0 0 var(--space-1);font-size:0.9rem;">
+    For <a href="/dashboard/rep-specs/{{ group.spec.rep_spec_id }}">{{ group.spec.name }}</a>
+  </h4>
+
+  <div x-show="!editing">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Fields {{ group.spec.name }} needs">
+      <table class="data-table" aria-label="Fields {{ group.spec.name }} needs">
+        <thead>
+          <tr>
+            <th class="data-table__th">Field</th>
+            <th class="data-table__th">Value</th>
+            <th class="data-table__th">Renders as</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in group.rows %}
+          <tr>
+            <td class="data-table__cell"><code>{{ row.key }}</code></td>
+            <td class="data-table__cell">
+              {% if row.value is not none %}{{ row.value }}{% else %}<span class="text-muted">-</span>{% endif %}
+              {% for override in row.overrides %}
+              <div class="text-sm text-muted">Override <code>{{ override.key }}</code>: {{ override.input_value }}</div>
+              {% endfor %}
+            </td>
+            <td class="data-table__cell">{% set oob = false %}{% set status_id = none %}{% include "info_items/_rep_fields_status.html" %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="field-row" style="margin-top:var(--space-1);">
+      <div class="field-row__readout text-sm" style="word-break:break-all;">
+        {% include "info_items/_rep_fields_path.html" %}
+      </div>
+      <div class="field-row__actions">
+        <button type="button" id="rf-edit-{{ aid }}" class="btn btn--sm btn--secondary"
+                @click="editing = true; $nextTick(function () { var f = $root.querySelector('form input[type=text]'); if (f) { f.focus(); } })"
+                aria-label="Edit the fields {{ group.spec.name }} needs">Edit</button>
+      </div>
+    </div>
+  </div>
+
+  <form id="rf-form-{{ aid }}" x-show="editing" style="display:none;"
+        hx-patch="/dashboard/info-items/{{ item_id }}/rep-fields"
+        hx-target="#rf-flash-{{ aid }}"
+        hx-target-422="#rf-flash-{{ aid }}"
+        hx-target-409="#rf-flash-{{ aid }}"
+        hx-swap="innerHTML"
+        @keydown.escape.prevent="$el.reset(); $el.dispatchEvent(new CustomEvent('fields-changed', { bubbles: true })); document.getElementById('rf-flash-{{ aid }}').innerHTML = ''; editing = false; $nextTick(function () { document.getElementById('rf-edit-{{ aid }}').focus(); })">
+    <input type="hidden" name="flash_id" value="rf-flash-{{ aid }}">
+    {% for key in group.scope %}<input type="hidden" name="field_scope" value="{{ key }}">{% endfor %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Edit the fields {{ group.spec.name }} needs">
+      <table class="data-table" aria-label="Edit the fields {{ group.spec.name }} needs">
+        <thead>
+          <tr>
+            <th class="data-table__th">Field</th>
+            <th class="data-table__th">Value</th>
+            <th class="data-table__th">Renders as</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in group.rows %}
+          {% set input_id = "rf-" ~ aid ~ "-input-" ~ row.dom_id %}
+          <tr>
+            <td class="data-table__cell"><label for="{{ input_id }}"><code>{{ row.key }}</code></label></td>
+            <td class="data-table__cell">
+              {% if row.badge == "from_power_map" %}
+              <span>{{ row.value }}</span>
+              <div class="text-muted text-sm">Set by the linked organization; edit it in Power Map.</div>
+              {% else %}
+              <input type="hidden" name="field_key" value="{{ row.key }}">
+              <input type="hidden" name="field_type" value="{{ row.input_type }}">
+              <input type="text" name="field_value" class="form-input form-input--sm"
+                     id="{{ input_id }}" value="{{ row.input_value }}" autocomplete="off">
+              {% if row.suggestion %}
+              <button type="button" class="btn btn--secondary btn--sm"
+                      data-target="{{ input_id }}"
+                      data-suggestion="{{ row.suggestion }}"
+                      @click="useSuggestion($el.dataset.target, $el.dataset.suggestion)">Use “{{ row.suggestion }}”</button>
+              {% endif %}
+              {% endif %}
+              {% for override in row.overrides %}
+              {% set override_id = "rf-" ~ aid ~ "-input-" ~ override.dom_id %}
+              <div data-field-row style="margin-top:var(--space-1);">
+                <input type="hidden" name="field_key" value="{{ override.key }}">
+                <input type="hidden" name="field_type" value="{{ override.input_type }}">
+                <label class="text-sm" for="{{ override_id }}">Override <code>{{ override.key }}</code></label>
+                <input type="text" name="field_value" class="form-input form-input--sm"
+                       id="{{ override_id }}" value="{{ override.input_value }}" autocomplete="off">
+                <button type="button" class="btn btn--secondary btn--sm" @click="clearField($el)">Clear override</button>
+              </div>
+              {% endfor %}
+            </td>
+            <td class="data-table__cell">{% set oob = false %}{% set status_id = status_prefix ~ row.dom_id %}{% include "info_items/_rep_fields_status.html" %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p id="rf-{{ aid }}-path" class="text-sm" style="margin:var(--space-1) 0;word-break:break-all;">
+      {% include "info_items/_rep_fields_path.html" %}
+    </p>
+    <div class="form-actions">
+      <button type="button" class="btn btn--sm btn--secondary"
+              @click="$root.querySelector('form').reset(); $root.querySelector('form').dispatchEvent(new CustomEvent('fields-changed', { bubbles: true })); document.getElementById('rf-flash-{{ aid }}').innerHTML = ''; editing = false; $nextTick(function () { document.getElementById('rf-edit-{{ aid }}').focus(); })">Cancel</button>
+      <button type="submit" class="btn btn--sm btn--primary">Save</button>
+    </div>
+    {#- The live readout: re-slugs the unsaved input, merged as Save would merge
+        it, and swaps each status cell and the path out of band. `this:replace`
+        so only the newest keystroke's answer lands. -#}
+    <div hidden
+         hx-get="/dashboard/info-items/{{ item_id }}/rep-fields/readout?group={{ aid }}"
+         hx-include="#rf-form-{{ aid }}"
+         hx-trigger="input delay:300ms from:#rf-form-{{ aid }}, fields-changed from:#rf-form-{{ aid }}"
+         hx-sync="this:replace"
+         hx-swap="none"></div>
+  </form>
+  <div id="rf-flash-{{ aid }}" aria-live="polite" aria-atomic="true"></div>
+</div>
+<!-- /rf-group -->

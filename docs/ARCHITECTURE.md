@@ -39,16 +39,19 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                InfoItem detail's read-only capture block, #502;
                                wait_form.py — the browser wait's three fields, shared
                                by the Capture Policy and Fetch Mode cards, #615;
-                               persist_view.py — its Persistence block, #299;
+                               persist_view.py — Revision History's Persisted column, #652, and the
+                               Destinations row warning, #654;
                                replication_actions.py — manual-replication outcome→flash for
                                both screens offering it, and why a refusal is a 200, #171;
                                bus_triage.py — the Bus triage screen's outcome→flash per
                                core outcome, the discard confirm (names a foreign parking
                                group) and parked-twice detection, archiver#271;
-                               rep_fields_block.py — pure Replication Fields block view model:
+                               rep_fields_block.py — pure Path fields view model:
                                rows per required raw key, source badges, the form parse,
-                               archiver#307;
-                               rep_spec_picker.py — pure Add-a-spec picker view model:
+                               the scoped merge, archiver#307, #654;
+                               destinations.py — pure Destinations rows (path, last run,
+                               history) and per-destination Path fields groups, archiver#654;
+                               rep_spec_picker.py — pure Add a destination view model:
                                readiness and path preview per unassigned spec, archiver#308;
                                org_row.py — the Overview's Organization row: the linked
                                Power Map org's notices (pure) and the type-ahead's local

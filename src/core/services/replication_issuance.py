@@ -336,8 +336,8 @@ async def latest_revision_for_source(
 ) -> SourceRevision | None:
     """A source's newest capture: what a manual issue replicates for its binding.
 
-    Public for InfoItem detail's Persistence block (archiver#299), which shows the
-    persist state of exactly the revision *Replicate now* would read.
+    Public for InfoItem detail's Destinations row warning (archiver#654, once
+    #299's Persistence block), which says what *Replicate now* would read.
     """
     return (
         await session.execute(

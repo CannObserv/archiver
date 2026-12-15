@@ -1,4 +1,4 @@
-"""The Replication section's Add-a-spec picker: what each unassigned spec would need, and render.
+"""Add a destination (archiver#654; picker #308): what each unassigned spec needs and renders.
 
 One entry per RepSpec not actively assigned to the item (archiver#308). Readiness
 is the rep_fields gate's own answer (``check_bag_against_spec``, the check

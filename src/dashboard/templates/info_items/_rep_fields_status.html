@@ -1,11 +1,13 @@
 {#- One row's derived slug and source badge (archiver#307). Included by
-   `_rep_fields.html` per row, and by `_rep_fields_readout.html` with `oob` set,
-   so the live readout and the saved render are one markup. Reads `row` (a
-   `FieldRow`) and `oob`.
+   `_rep_fields_group.html` per row, twice (the read-only view, the form), and
+   by `_rep_fields_readout.html` with `oob` set, so the live readout and the
+   saved render are one markup. Reads `row` (a `FieldRow`), `oob` and
+   `status_id`: the form's cell is `rf-<aid>-status-<ns>-<key>`, the target
+   the readout swaps (archiver#654), and the read-only cell has none.
 
    Wrapped in a <div> rather than carried on the <td>: an out-of-band swap
    parses the fragment outside any table. -#}
-<div id="rf-status-{{ row.dom_id }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+<div{% if status_id %} id="{{ status_id }}"{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>
   {% for readout in row.readouts %}
   <div class="text-sm">
     <code>{{ readout.key }}</code> →

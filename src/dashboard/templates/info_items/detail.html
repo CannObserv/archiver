@@ -236,7 +236,10 @@
      answers with its own block; one that changes what a sibling renders also
      fires `replicationChanged`, and the siblings re-fetch on it. `id="replication"`
      is the section's deep link - keep it. -#}
-  <section id="replication" aria-label="Replication" style="margin-bottom:var(--space-5);">
+  {#- `expanded`: which destinations' history is open (archiver#654). Here, on
+     the one element no Replication swap replaces, so it outlives the poll. -#}
+  <section id="replication" aria-label="Replication" style="margin-bottom:var(--space-5);"
+           x-data="{ expanded: {} }">
     <h2 class="section-heading">
       Replication
     </h2>
@@ -246,9 +249,6 @@
     {% set item_id = item.info_item_id %}
     {% include "info_items/_rep_spec_assignments.html" %}
     <!-- /ii-rep-spec-assignments -->
-
-    {# The latest revision's persist state, read-only and never swapped (archiver#299). #}
-    {% include "info_items/_persist_state.html" %}
 
     {% include "info_items/_rep_fields.html" %}
 

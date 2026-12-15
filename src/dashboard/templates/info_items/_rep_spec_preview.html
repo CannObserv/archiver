@@ -1,0 +1,14 @@
+{#- Where the picked spec would write (archiver#308, #654): included in the Add
+   flow's `#rf-add-path` and re-sent out of band by its readout. The path
+   renders against `preview_occasion`, the revision Replicate now would send,
+   or a labelled example; an unready spec shows its template. Reads `entry`
+   and `preview_occasion`. -#}
+{% if entry.path %}
+Path <code>{{ entry.path }}</code>
+<span class="text-muted">
+{%- if preview_occasion.is_example %} · Example occasion: no revision captured yet, so the path uses a placeholder revision id of zeros.
+{%- else %} · rendered against the latest revision, captured {{ preview_occasion.captured_at.strftime('%Y-%m-%d %H:%M UTC') }}.
+{%- endif %}</span>
+{% elif entry.template %}
+Path <code class="text-muted" title="The template: it renders once the spec is ready">{{ entry.template }}</code>
+{% endif %}

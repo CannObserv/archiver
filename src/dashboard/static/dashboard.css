@@ -728,6 +728,13 @@ a.badge:hover { text-decoration: underline; }
    belongs here, where it collapses the way the table's used to. (The first
    version of this comment said the gap was "unchanged" and warned against
    exactly this fix - the mechanism was right and the conclusion backwards.) */
+/* The Destinations table's two text-heavy columns (archiver#654): a path or
+   template and the Last run line hold long unbroken tokens. Without a floor
+   the table squeezes them to a few characters a line on a phone; with one,
+   .table-scroll scrolls it instead. */
+.destination__where { min-width: 14rem; }
+.destination__last-run { min-width: 13rem; }
+
 .table-scroll {
   overflow-x: auto;
   margin-bottom: var(--space-4);

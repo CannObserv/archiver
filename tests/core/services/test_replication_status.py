@@ -25,7 +25,11 @@ from src.core.services.replication_issuance import (
     STATE_REQUESTED,
     STATE_SKIPPED,
 )
-from src.core.services.replication_status import latest_commands_by_assignment
+from src.core.services.replication_status import (
+    commands_before,
+    latest_commands_by_assignment,
+    recent_commands_by_assignment,
+)
 from src.core.services.replication_writeback import STATE_COMPLETE
 
 ISSUED_AT = datetime(2026, 8, 18, 10, 0, tzinfo=UTC)
@@ -132,3 +136,71 @@ async def test_an_assignment_with_no_occasion_is_absent_not_none(session, assign
 @pytest.mark.asyncio
 async def test_no_ids_issues_no_query(session):
     assert await latest_commands_by_assignment(session, []) == {}
+
+
+# ---------------------------------------------------------------------------
+# History (archiver#654): every occasion an assignment had, newest first
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_recent_commands_are_newest_first_and_capped_per_assignment(session, assignment):
+    for i in range(5):
+        session.add(
+            _command(
+                assignment,
+                command_id=f"c{i}",
+                state=STATE_COMPLETE,
+                issued_at=ISSUED_AT + timedelta(minutes=i),
+            )
+        )
+    await session.flush()
+
+    recent = await recent_commands_by_assignment(session, [assignment.id], limit=3)
+
+    assert [c.command_id for c in recent[assignment.id]] == ["c4", "c3", "c2"]
+
+
+@pytest.mark.asyncio
+async def test_recent_commands_break_an_issued_at_tie_by_command_id(session, assignment):
+    for cid in ("01A", "01C", "01B"):
+        session.add(_command(assignment, command_id=cid, state=STATE_COMPLETE, issued_at=ISSUED_AT))
+    await session.flush()
+
+    recent = await recent_commands_by_assignment(session, [assignment.id], limit=10)
+
+    assert [c.command_id for c in recent[assignment.id]] == ["01C", "01B", "01A"]
+
+
+@pytest.mark.asyncio
+async def test_an_assignment_with_no_occasion_is_absent_from_recent(session, assignment):
+    assert await recent_commands_by_assignment(session, [assignment.id], limit=3) == {}
+    assert await recent_commands_by_assignment(session, [], limit=3) == {}
+
+
+@pytest.mark.asyncio
+async def test_commands_before_pages_on_from_a_command(session, assignment):
+    for i in range(6):
+        session.add(
+            _command(
+                assignment,
+                command_id=f"c{i}",
+                state=STATE_COMPLETE,
+                issued_at=ISSUED_AT + timedelta(minutes=i),
+            )
+        )
+    await session.flush()
+
+    page = await commands_before(session, assignment.id, before="c4", limit=2)
+    rest = await commands_before(session, assignment.id, before="c2", limit=10)
+
+    assert [c.command_id for c in page] == ["c3", "c2"]
+    assert [c.command_id for c in rest] == ["c1", "c0"]
+
+
+@pytest.mark.asyncio
+async def test_commands_before_an_unknown_command_is_empty(session, assignment):
+    session.add(_command(assignment, command_id="c0", state=STATE_COMPLETE, issued_at=ISSUED_AT))
+    await session.flush()
+
+    assert await commands_before(session, assignment.id, before="nope", limit=5) == []

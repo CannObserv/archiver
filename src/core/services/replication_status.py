@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -52,3 +52,77 @@ async def latest_commands_by_assignment(
         )
     )
     return {command.info_item_rep_spec_id: command for command in result.scalars()}
+
+
+async def recent_commands_by_assignment(
+    session: AsyncSession, assignment_ids: Sequence[ULID], *, limit: int
+) -> dict[ULID, list[ReplicationCommand]]:
+    """Each assignment's newest ``limit`` occasions, newest first (archiver#654).
+
+    The InfoItem page's Destinations table: the first is the row's *Last run*,
+    the rest its history. One windowed read over ``ix_replication_commands_target``
+    for every row, rather than one per row. Ordered as
+    ``latest_commands_by_assignment`` is, so the two never disagree on which
+    occasion is the latest; assignments with none are absent.
+    """
+    if not assignment_ids:
+        return {}
+    rank = (
+        func.row_number()
+        .over(
+            partition_by=ReplicationCommand.info_item_rep_spec_id,
+            order_by=(ReplicationCommand.issued_at.desc(), ReplicationCommand.command_id.desc()),
+        )
+        .label("rank")
+    )
+    ranked = (
+        select(ReplicationCommand.command_id, rank)
+        .where(ReplicationCommand.info_item_rep_spec_id.in_(list(assignment_ids)))
+        .subquery()
+    )
+    result = await session.execute(
+        select(ReplicationCommand)
+        .join(ranked, ranked.c.command_id == ReplicationCommand.command_id)
+        .where(ranked.c.rank <= limit)
+        .order_by(
+            ReplicationCommand.info_item_rep_spec_id,
+            ReplicationCommand.issued_at.desc(),
+            ReplicationCommand.command_id.desc(),
+        )
+    )
+    recent: dict[ULID, list[ReplicationCommand]] = {}
+    for command in result.scalars():
+        recent.setdefault(command.info_item_rep_spec_id, []).append(command)
+    return recent
+
+
+async def commands_before(
+    session: AsyncSession, assignment_id: ULID, *, before: str, limit: int
+) -> list[ReplicationCommand]:
+    """The ``limit`` occasions after ``before`` in newest-first order: history's *Show more*.
+
+    Keyed on a command rather than an offset, so an occasion issued while the
+    operator reads does not shift the page. A ``before`` that is not this
+    assignment's command pages nothing.
+    """
+    anchor = (
+        await session.execute(
+            select(ReplicationCommand.issued_at, ReplicationCommand.command_id).where(
+                ReplicationCommand.command_id == before,
+                ReplicationCommand.info_item_rep_spec_id == assignment_id,
+            )
+        )
+    ).one_or_none()
+    if anchor is None:
+        return []
+    result = await session.execute(
+        select(ReplicationCommand)
+        .where(
+            ReplicationCommand.info_item_rep_spec_id == assignment_id,
+            tuple_(ReplicationCommand.issued_at, ReplicationCommand.command_id)
+            < tuple_(anchor.issued_at, anchor.command_id),
+        )
+        .order_by(ReplicationCommand.issued_at.desc(), ReplicationCommand.command_id.desc())
+        .limit(limit)
+    )
+    return list(result.scalars())
