@@ -399,7 +399,8 @@ class ArchiverClient:
         For a one-item type such as ``co_ulid``, the register-once idiom: look
         up, and create only on None (archiver#661, 5.24.0). Raises ``ValueError``
         when several items hold it, which only a repeatable type allows: use
-        :meth:`list_info_items` for those.
+        :meth:`list_info_items` for those. An archived holder counts: it still
+        holds the value, so a create would be refused ``identifier_taken``.
         """
         page = await self.list_info_items(
             limit=2, identifier_type=identifier_type, identifier_value=identifier_value
