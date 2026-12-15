@@ -2,7 +2,8 @@
 
 The one Redis client every bus loop connects through, producers and consumers alike, and the
 broker boundary it connects across. Split out of [BUS.md](BUS.md), the producing half; the
-consuming half is [BUS_CONSUMERS.md](BUS_CONSUMERS.md).
+consuming half is [BUS_CONSUMERS.md](BUS_CONSUMERS.md). Each module under `src/core/changes/`, loop by loop:
+[BUS_MODULES.md](BUS_MODULES.md).
 
 ## The shared client's connection policy (archiver#193)
 

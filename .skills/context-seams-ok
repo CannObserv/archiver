@@ -433,3 +433,21 @@ tests/scripts/test_no_env_sourcing.py :: assert "AGENTS.md § Environment Files"
 docs/ENVIRONMENT_BUS.md :: The bus half of [ENVIRONMENT.md](ENVIRONMENT.md#environment-variable-r
 docs/SKILLS.md :: ([ENVIRONMENT.md](ENVIRONMENT.md)).
 docs/CONVENTIONS.md :: [ARCHITECTURE.md](ARCHITECTURE.md#project-layout)):
+
+# archiver#661 curation (2026-12-15). Six bus-triage rows moved from API.md to
+# BUS_TRIAGE.md § The triage routes, and ARCHITECTURE.md's changes/ annotation to
+# the annex BUS_MODULES.md. API.md keeps one triage row and every other route, so
+# each back-reference below still points at content that stayed; AGENTS.md lost
+# nothing (an index line was extended), so § Server Lifecycle still holds.
+# @run base=8feded30d0e2
+docs/API_KEYS.md :: page that mints keys (archiver#381). Every other route: [API.md](API.md).
+docs/BUS.md :: HTTP routes and their SDK wrappers live in [API.md](API.md);
+docs/BUS_TRIAGE.md :: Listed in [API.md](API.md) § Tools as one row.
+docs/DOMAINS.md :: Routes and the SDK: [API.md](API.md).
+docs/HEALTH_ROW.md :: the API's unauthenticated `/health` ([API.md](API.md)).
+docs/IDENTIFIERS.md :: Routes and SDK wrappers: [API.md](API.md).
+docs/SCHEMA.md :: destination-move 409: [API.md](API.md).
+docs/TAGS_ROW.md :: whole-set `PUT` is [API.md](API.md)'s.
+docs/BUS_MODULES.md :: annex to the layout tree in [ARCHITECTURE.md](ARCHITECTURE.md). The contracts are
+docs/reference/tailscale.md :: (AGENTS.md § Server Lifecycle: anything that writes targets 8001).
+# @run end

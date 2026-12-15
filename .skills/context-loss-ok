@@ -115,3 +115,18 @@ AGENTS.md :: retarget :: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). The one
 docs/ENVIRONMENT.md :: retarget :: - `ARCHIVER_POWER_MAP_API_KEY` — *optional*. Archiver's **read-only** Power Map key (archiver#304)
 AGENTS.md :: retarget :: ([docs/BUS_CONSUMERS.md](docs/BUS_CONSUMERS.md)). Outbox discard and rearm
 AGENTS.md :: retarget :: (#191) follow the same rule on 8000 ([docs/BUS.md](docs/BUS.md)). The operator
+
+# archiver#661 curation (2026-12-15). Index: IDENTIFIERS.md linked from the API line.
+# Disproven: the two DLQ rows linked #triaging-the-two-dlqs-archiver238, an anchor
+# measure-context reported dead (the heading became "three DLQs" at #399); the DELETE
+# cascade lines predate #661's identifiers FK (ON DELETE CASCADE,
+# tests/api/test_info_item_identifiers.py::test_deleting_the_item_frees_its_co_ulid);
+# "six" loops: src/api/main.py starts seven on the shared client, as BUS_CLIENT.md says.
+# @run base=8feded30d0e2
+AGENTS.md :: index :: - [docs/API.md](docs/API.md) - every HTTP route, its SDK wrapper, pagination
+docs/API.md :: disproven :: | Reprocess DLQ entries | `POST /tools/dead-letters/{dlq}/reprocess` | generated only (operator control, archiver#238): same body as discard → `{results: [{entry_id, outcome, detail}]}`. Runs each owned entry through the queue's own handler and deletes what it settles (`reprocessed`); `not_found`, `not_owned`, `undecodable`, `rejected` (handler poison), `failed` and `deferred` stay. A broker failure part-way through is a 503 whose `data` carries `results` and `in_doubt`. Runbook: [BUS_CONSUMERS.md](BUS_CONSUMERS.md#triaging-the-two-dlqs-archiver238) |
+docs/API.md :: disproven :: | Discard DLQ entries | `POST /tools/dead-letters/{dlq}/discard` | generated only (operator control, archiver#238): `{"entry_ids": [...]}` (1-500 exact `<ms>-<seq>`, each half a uint64) → `{discarded, not_found}`; each frame logged to journald, then `XDEL`ed; a broker failure part-way through is a 503 whose `data` carries `discarded`, `not_found` and `in_doubt` (the id whose delete was in flight, or null). Runbook: [BUS_CONSUMERS.md](BUS_CONSUMERS.md#triaging-the-two-dlqs-archiver238) |
+docs/API.md :: disproven :: `DELETE /info-items/{id}` returns 204 and cascades the item's source bindings and rep-spec
+docs/API.md :: disproven :: assignments; the InfoSource and its SourceRevisions survive (the physical layer is shared). 404 on
+docs/ARCHITECTURE.md :: disproven :: bus_client.py builds the one Redis client all six
+# @run end
