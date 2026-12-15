@@ -116,6 +116,14 @@ def sync_detailed(
     cannot write is a 422 ``provider_unwritable`` at
     ``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).
 
+    ``identifiers`` are checked before anything is written (archiver#661): an
+    unknown slug (``unknown_identifier_type``), a value off its type's pattern
+    (``identifier_value_invalid``) or two values of a one-value type
+    (``identifier_conflict``) is a 422 at ``/identifiers/<i>/…``; a value
+    another item holds is a 409 ``identifier_taken`` with
+    ``data.holder_info_item_id``. ``watch_active`` is written before the
+    announcement, so ``false`` reaches Watcher on the item's first frame.
+
     Args:
         body (InfoItemCreate):
 
@@ -164,6 +172,14 @@ def sync(
     cannot write is a 422 ``provider_unwritable`` at
     ``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).
 
+    ``identifiers`` are checked before anything is written (archiver#661): an
+    unknown slug (``unknown_identifier_type``), a value off its type's pattern
+    (``identifier_value_invalid``) or two values of a one-value type
+    (``identifier_conflict``) is a 422 at ``/identifiers/<i>/…``; a value
+    another item holds is a 409 ``identifier_taken`` with
+    ``data.holder_info_item_id``. ``watch_active`` is written before the
+    announcement, so ``false`` reaches Watcher on the item's first frame.
+
     Args:
         body (InfoItemCreate):
 
@@ -206,6 +222,14 @@ async def asyncio_detailed(
     assigning would freeze it (archiver#334). One whose provider Replicator
     cannot write is a 422 ``provider_unwritable`` at
     ``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).
+
+    ``identifiers`` are checked before anything is written (archiver#661): an
+    unknown slug (``unknown_identifier_type``), a value off its type's pattern
+    (``identifier_value_invalid``) or two values of a one-value type
+    (``identifier_conflict``) is a 422 at ``/identifiers/<i>/…``; a value
+    another item holds is a 409 ``identifier_taken`` with
+    ``data.holder_info_item_id``. ``watch_active`` is written before the
+    announcement, so ``false`` reaches Watcher on the item's first frame.
 
     Args:
         body (InfoItemCreate):
@@ -252,6 +276,14 @@ async def asyncio(
     assigning would freeze it (archiver#334). One whose provider Replicator
     cannot write is a 422 ``provider_unwritable`` at
     ``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).
+
+    ``identifiers`` are checked before anything is written (archiver#661): an
+    unknown slug (``unknown_identifier_type``), a value off its type's pattern
+    (``identifier_value_invalid``) or two values of a one-value type
+    (``identifier_conflict``) is a 422 at ``/identifiers/<i>/…``; a value
+    another item holds is a 409 ``identifier_taken`` with
+    ``data.holder_info_item_id``. ``watch_active`` is written before the
+    announcement, so ``false`` reaches Watcher on the item's first frame.
 
     Args:
         body (InfoItemCreate):

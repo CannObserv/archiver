@@ -22,10 +22,13 @@ from archiver_client.errors import (
     ValidationError,
 )
 from archiver_client.generated.models.field_error import FieldError
+from archiver_client.generated.models.identifier_type_out import IdentifierTypeOut
+from archiver_client.generated.models.info_item_identifier_out import InfoItemIdentifierOut
 from archiver_client.generated.models.info_item_out import InfoItemOut
 from archiver_client.generated.models.info_item_rep_spec_out import InfoItemRepSpecOut
 from archiver_client.generated.models.info_item_source_out import InfoItemSourceOut
 from archiver_client.generated.models.info_source_out import InfoSourceOut
+from archiver_client.generated.models.page_identifier_type_out import PageIdentifierTypeOut
 from archiver_client.generated.models.page_info_item_out import PageInfoItemOut
 from archiver_client.generated.models.page_info_source_out import PageInfoSourceOut
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
@@ -47,12 +50,15 @@ __all__ = [
     "DEFAULT_FETCH_RENDER",
     "DEFAULT_FETCH_TIMEOUT_SECONDS",
     "FieldError",
+    "IdentifierTypeOut",
+    "InfoItemIdentifierOut",
     "InfoItemOut",
     "InfoItemRepSpecOut",
     "InfoItemSourceOut",
     "InfoSourceOut",
     "InformationError",
     "NotFound",
+    "PageIdentifierTypeOut",
     "PageInfoItemOut",
     "PageInfoSourceOut",
     "PageRepSpecOut",

@@ -104,9 +104,10 @@ def sync_detailed(
     in ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,
     and the failure it leaves behind is silent and permanent.
 
-    **Cascade scope.** The item's bindings and rep-spec assignments go with it —
-    both FKs are ``ondelete=\"CASCADE\"``. The InfoSource and its SourceRevisions do
-    not: an InfoSource can be the active primary for several InfoItems, and
+    **Cascade scope.** The item's bindings, rep-spec assignments and identifiers
+    go with it - all three FKs are ``ondelete=\"CASCADE\"``, so a deleted item's
+    ``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and
+    its SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and
     ``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never
     sees an item delete.
 
@@ -162,9 +163,10 @@ def sync(
     in ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,
     and the failure it leaves behind is silent and permanent.
 
-    **Cascade scope.** The item's bindings and rep-spec assignments go with it —
-    both FKs are ``ondelete=\"CASCADE\"``. The InfoSource and its SourceRevisions do
-    not: an InfoSource can be the active primary for several InfoItems, and
+    **Cascade scope.** The item's bindings, rep-spec assignments and identifiers
+    go with it - all three FKs are ``ondelete=\"CASCADE\"``, so a deleted item's
+    ``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and
+    its SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and
     ``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never
     sees an item delete.
 
@@ -215,9 +217,10 @@ async def asyncio_detailed(
     in ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,
     and the failure it leaves behind is silent and permanent.
 
-    **Cascade scope.** The item's bindings and rep-spec assignments go with it —
-    both FKs are ``ondelete=\"CASCADE\"``. The InfoSource and its SourceRevisions do
-    not: an InfoSource can be the active primary for several InfoItems, and
+    **Cascade scope.** The item's bindings, rep-spec assignments and identifiers
+    go with it - all three FKs are ``ondelete=\"CASCADE\"``, so a deleted item's
+    ``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and
+    its SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and
     ``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never
     sees an item delete.
 
@@ -271,9 +274,10 @@ async def asyncio(
     in ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,
     and the failure it leaves behind is silent and permanent.
 
-    **Cascade scope.** The item's bindings and rep-spec assignments go with it —
-    both FKs are ``ondelete=\"CASCADE\"``. The InfoSource and its SourceRevisions do
-    not: an InfoSource can be the active primary for several InfoItems, and
+    **Cascade scope.** The item's bindings, rep-spec assignments and identifiers
+    go with it - all three FKs are ``ondelete=\"CASCADE\"``, so a deleted item's
+    ``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and
+    its SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and
     ``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never
     sees an item delete.
 

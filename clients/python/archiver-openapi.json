@@ -1021,6 +1021,140 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "IdentifierTypeCreate": {
+        "additionalProperties": false,
+        "description": "Request body for ``POST /identifier-types`` (admin).",
+        "properties": {
+          "display_name": {
+            "description": "Short label.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "full_name": {
+            "description": "What the value is.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "immutable": {
+            "default": false,
+            "description": "A value, once set, is never removed: only deleting its item frees it.",
+            "title": "Immutable",
+            "type": "boolean"
+          },
+          "one_item_per_value": {
+            "default": false,
+            "description": "A value is held by at most one item; a second holder is refused.",
+            "title": "One Item Per Value",
+            "type": "boolean"
+          },
+          "one_value_per_item": {
+            "default": false,
+            "description": "An item holds at most one value of the type.",
+            "title": "One Value Per Item",
+            "type": "boolean"
+          },
+          "slug": {
+            "description": "Lowercase, starting with a letter: letters, digits and underscores.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "value_pattern": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A Python regex every value must match in full, or null for any value.",
+            "title": "Value Pattern"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name",
+          "full_name"
+        ],
+        "title": "IdentifierTypeCreate",
+        "type": "object"
+      },
+      "IdentifierTypeOut": {
+        "description": "One identifier type in the catalog.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "entity_type": {
+            "description": "What the type identifies: `info_item`, today the only one.",
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "description": "ULID of the type.",
+            "title": "Id",
+            "type": "string"
+          },
+          "immutable": {
+            "description": "A value, once set, is never removed.",
+            "title": "Immutable",
+            "type": "boolean"
+          },
+          "one_item_per_value": {
+            "description": "A value is held by at most one item.",
+            "title": "One Item Per Value",
+            "type": "boolean"
+          },
+          "one_value_per_item": {
+            "description": "An item holds at most one value of the type.",
+            "title": "One Value Per Item",
+            "type": "boolean"
+          },
+          "slug": {
+            "description": "The type's name on the wire: `identifier_type`, `type_slug`.",
+            "title": "Slug",
+            "type": "string"
+          },
+          "value_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The regex every value matches in full, or null for any value.",
+            "title": "Value Pattern"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "entity_type",
+          "display_name",
+          "full_name",
+          "one_item_per_value",
+          "one_value_per_item",
+          "immutable",
+          "value_pattern"
+        ],
+        "title": "IdentifierTypeOut",
+        "type": "object"
+      },
       "InfoItemCreate": {
         "properties": {
           "description": {
@@ -1034,6 +1168,15 @@
               }
             ],
             "title": "Description"
+          },
+          "identifiers": {
+            "description": "Identifiers to attach at create (archiver#661), each a type slug from GET /identifier-types and a value. An exact duplicate pair is dropped. An unknown slug or a value off the type's pattern is a 422; a value a one-item type's other holder has is a 409 identifier_taken naming it. Any refusal creates nothing.",
+            "items": {
+              "$ref": "#/components/schemas/InfoItemIdentifierIn"
+            },
+            "maxItems": 32,
+            "title": "Identifiers",
+            "type": "array"
           },
           "initial_rep_spec_assignments": {
             "description": "Optional list of RepSpec assignments to atomically create alongside the new InfoItem. Each rep_spec_id must reference an existing RepSpec. rep_fields are validated against each RepSpec's required_fields.",
@@ -1105,12 +1248,89 @@
             "additionalProperties": true,
             "title": "Rep Fields",
             "type": "object"
+          },
+          "watch_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item's pause state from its first info.registry frame (archiver#661). false creates it registered-but-paused, so Watcher never schedules it; omitted or null keeps \"no opinion yet\", which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.",
+            "title": "Watch Active"
           }
         },
         "required": [
           "name"
         ],
         "title": "InfoItemCreate",
+        "type": "object"
+      },
+      "InfoItemIdentifierIn": {
+        "additionalProperties": false,
+        "description": "One (type, value) to attach: in ``POST /info-items`` and ``\u2026/identifiers``.",
+        "properties": {
+          "type_slug": {
+            "description": "The type's slug.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Type Slug",
+            "type": "string"
+          },
+          "value": {
+            "description": "The identifier, verbatim: never trimmed or case-folded.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type_slug",
+          "value"
+        ],
+        "title": "InfoItemIdentifierIn",
+        "type": "object"
+      },
+      "InfoItemIdentifierOut": {
+        "description": "One identifier an Information Item holds, as Power Map's ``OrgIdentifier``.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "ULID of this identifier row; DELETE takes it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "type_id": {
+            "description": "ULID of the identifier type.",
+            "title": "Type Id",
+            "type": "string"
+          },
+          "type_slug": {
+            "description": "The identifier type's slug.",
+            "title": "Type Slug",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type_id",
+          "type_slug",
+          "value",
+          "created_at"
+        ],
+        "title": "InfoItemIdentifierOut",
         "type": "object"
       },
       "InfoItemOrgOut": {
@@ -1314,6 +1534,14 @@
             ],
             "description": "Optional freetext description of the InfoItem's content or purpose.",
             "title": "Description"
+          },
+          "identifiers": {
+            "description": "The item's identifiers (archiver#661), by type slug then value; [] when it has none. Written at create or via POST/DELETE /info-items/{id}/identifiers; found by GET /info-items?identifier_type=&identifier_value=. Never announced.",
+            "items": {
+              "$ref": "#/components/schemas/InfoItemIdentifierOut"
+            },
+            "title": "Identifiers",
+            "type": "array"
           },
           "info_item_id": {
             "description": "ULID identifying this InfoItem.",
@@ -2294,6 +2522,37 @@
           "offset"
         ],
         "title": "Page[FetchDiscontinuityOut]",
+        "type": "object"
+      },
+      "Page_IdentifierTypeOut_": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IdentifierTypeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "has_more",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[IdentifierTypeOut]",
         "type": "object"
       },
       "Page_InfoItemOut_": {
@@ -3604,7 +3863,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.56.0"
+    "version": "4.57.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4312,9 +4571,239 @@
         "x-api-key-scope": "create"
       }
     },
+    "/api/v1/identifier-types": {
+      "get": {
+        "description": "List the identifier types by slug: ``co_ulid`` is seeded.",
+        "operationId": "list_identifier_types_api_v1_identifier_types_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_IdentifierTypeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List Identifier Types",
+        "tags": [
+          "identifier-types"
+        ],
+        "x-api-key-scope": "read"
+      },
+      "post": {
+        "description": "Add an identifier type to the catalog.\n\n- **201**: added; its identifiers can be written at once.\n- **409**: the slug is taken (``data.slug``).\n- **422**: a malformed slug, or a ``value_pattern`` that does not compile\n  (path ``/value_pattern``).",
+        "operationId": "create_identifier_type_api_v1_identifier_types_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentifierTypeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentifierTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Create Identifier Type",
+        "tags": [
+          "identifier-types"
+        ],
+        "x-api-key-scope": "admin"
+      }
+    },
     "/api/v1/info-items": {
       "get": {
-        "description": "List InfoItems with offset pagination, including active sources and rep_spec assignments.\n\n``has_more`` is derived via a ``limit+1`` probe; no total count is computed.\nActive ``info_item_sources`` and ``info_item_rep_specs`` are batch-loaded in\ntwo additional queries (not N+1).",
+        "description": "List InfoItems with offset pagination, including active sources and rep_spec assignments.\n\n``has_more`` is derived via a ``limit+1`` probe; no total count is computed.\nActive ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are\nbatch-loaded in additional queries (not N+1).\n\n``identifier_type`` + ``identifier_value`` (both or neither) is the lookup\n(archiver#661): a one-item type such as ``co_ulid`` answers with its one\nholder or none; a repeatable type, every holder.",
         "operationId": "list_info_items_api_v1_info_items_get",
         "parameters": [
           {
@@ -4357,6 +4846,44 @@
               ],
               "description": "When true, return only archived items; when false, only unarchived. Omitted returns both (archiver#361).",
               "title": "Archived"
+            }
+          },
+          {
+            "description": "With identifier_value: only items holding that identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.",
+            "in": "query",
+            "name": "identifier_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With identifier_value: only items holding that identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.",
+              "title": "Identifier Type"
+            }
+          },
+          {
+            "description": "With identifier_type: the value, matched exactly (no trimming or case-folding).",
+            "in": "query",
+            "name": "identifier_value",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With identifier_type: the value, matched exactly (no trimming or case-folding).",
+              "title": "Identifier Value"
             }
           }
         ],
@@ -4454,7 +4981,7 @@
         "x-api-key-scope": "read"
       },
       "post": {
-        "description": "Create an InfoItem.\n\nOptionally accepts ``initial_url`` + ``initial_source_specs`` (atomically creates\na primary InfoSource binding) and ``initial_rep_spec_assignments`` (creates\neffective-dated RepSpec assignments). All writes are a single transaction; any\nvalidation or lookup failure rolls back the whole thing.\n\nWith ``initial_url``, emits ``info_item_primary_changed`` on the change bus\n(``old_info_source_id`` is ``null``: a first assignment).\n\n``pm_org_id`` links a Power Map org at create (archiver#304), fetched before\nanything is written: Power Map unreachable is a 503 and creates nothing.\n\nA listed RepSpec whose document fails validation is a 422\n(``code=\"rep_spec_invalid\"``, paths under ``/document``, ``data.rep_spec_id``):\nassigning would freeze it (archiver#334). One whose provider Replicator\ncannot write is a 422 ``provider_unwritable`` at\n``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).",
+        "description": "Create an InfoItem.\n\nOptionally accepts ``initial_url`` + ``initial_source_specs`` (atomically creates\na primary InfoSource binding) and ``initial_rep_spec_assignments`` (creates\neffective-dated RepSpec assignments). All writes are a single transaction; any\nvalidation or lookup failure rolls back the whole thing.\n\nWith ``initial_url``, emits ``info_item_primary_changed`` on the change bus\n(``old_info_source_id`` is ``null``: a first assignment).\n\n``pm_org_id`` links a Power Map org at create (archiver#304), fetched before\nanything is written: Power Map unreachable is a 503 and creates nothing.\n\nA listed RepSpec whose document fails validation is a 422\n(``code=\"rep_spec_invalid\"``, paths under ``/document``, ``data.rep_spec_id``):\nassigning would freeze it (archiver#334). One whose provider Replicator\ncannot write is a 422 ``provider_unwritable`` at\n``/initial_rep_spec_assignments/<i>/rep_spec_id`` (archiver#153).\n\n``identifiers`` are checked before anything is written (archiver#661): an\nunknown slug (``unknown_identifier_type``), a value off its type's pattern\n(``identifier_value_invalid``) or two values of a one-value type\n(``identifier_conflict``) is a 422 at ``/identifiers/<i>/\u2026``; a value\nanother item holds is a 409 ``identifier_taken`` with\n``data.holder_info_item_id``. ``watch_active`` is written before the\nannouncement, so ``false`` reaches Watcher on the item's first frame.",
         "operationId": "create_info_item_api_v1_info_items_post",
         "requestBody": {
           "content": {
@@ -4562,7 +5089,7 @@
     },
     "/api/v1/info-items/{info_item_id}": {
       "delete": {
-        "description": "Delete an InfoItem. The registry's only exit for one (archiver#141).\n\nExists so that leaving the registry has a **transactional home**.\n``revoked: true`` is the announced form of \"gone from the registry\", and it\nmust be written to ``changes_outbox`` in the same transaction as the deletion.\nRaw SQL cannot do that: a psql ``DELETE`` skips the tombstone, and every\nconsumer keeps the key forever. The periodic full republish does **not**\nrepair it \u2014 ``revoked`` is an explicit tombstone precisely because\nabsence-from-a-full-set is not the delete signal here.\n\nThe alternative considered was declaring InfoItems undeletable and saying so\nin ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,\nand the failure it leaves behind is silent and permanent.\n\n**Cascade scope.** The item's bindings and rep-spec assignments go with it \u2014\nboth FKs are ``ondelete=\"CASCADE\"``. The InfoSource and its SourceRevisions do\nnot: an InfoSource can be the active primary for several InfoItems, and\n``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never\nsees an item delete.\n\n404 on an already-deleted item rather than a silent 204 \u2014 an operator who\ndeletes the wrong ULID twice should learn the second call did nothing.\n\n**The tombstone is consumed.** Watcher deletes the WatchedItem on\n``revoked: true`` and records the generation, so a stale live announcement\ncannot resurrect it (watcher ``docs/REGISTRY.md``). Nothing is left to remove\nin Watcher by hand, and its own DELETE 409s on a reconciled item anyway\n(archiver#372).",
+        "description": "Delete an InfoItem. The registry's only exit for one (archiver#141).\n\nExists so that leaving the registry has a **transactional home**.\n``revoked: true`` is the announced form of \"gone from the registry\", and it\nmust be written to ``changes_outbox`` in the same transaction as the deletion.\nRaw SQL cannot do that: a psql ``DELETE`` skips the tombstone, and every\nconsumer keeps the key forever. The periodic full republish does **not**\nrepair it \u2014 ``revoked`` is an explicit tombstone precisely because\nabsence-from-a-full-set is not the delete signal here.\n\nThe alternative considered was declaring InfoItems undeletable and saying so\nin ``docs/SCHEMA.md``. Rejected: it does not stop anyone reaching for psql,\nand the failure it leaves behind is silent and permanent.\n\n**Cascade scope.** The item's bindings, rep-spec assignments and identifiers\ngo with it - all three FKs are ``ondelete=\"CASCADE\"``, so a deleted item's\n``co_ulid`` is free for a re-registration (archiver#661). The InfoSource and\nits SourceRevisions do not: an InfoSource can be the active primary for several InfoItems, and\n``source_revisions`` keys on ``info_source_id``, so its ``RESTRICT`` never\nsees an item delete.\n\n404 on an already-deleted item rather than a silent 204 \u2014 an operator who\ndeletes the wrong ULID twice should learn the second call did nothing.\n\n**The tombstone is consumed.** Watcher deletes the WatchedItem on\n``revoked: true`` and records the generation, so a stale live announcement\ncannot resurrect it (watcher ``docs/REGISTRY.md``). Nothing is left to remove\nin Watcher by hand, and its own DELETE 409s on a reconciled item anyway\n(archiver#372).",
         "operationId": "delete_info_item_api_v1_info_items__info_item_id__delete",
         "parameters": [
           {
@@ -4884,6 +5411,246 @@
           }
         ],
         "summary": "Archive Info Item",
+        "tags": [
+          "info-items"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/identifiers": {
+      "post": {
+        "description": "Attach one identifier to an InfoItem (archiver#661).\n\n- **201**: attached.\n- **200**: the item already holds this exact (type, value); nothing is\n  written, so a re-run is harmless.\n- **404**: no such InfoItem.\n- **409** ``identifier_taken``: a one-item type's value another item holds\n  (``data.holder_info_item_id``). ``identifier_conflict``: a one-value type,\n  and the item holds a different value (``data.existing_value``).\n- **422** ``unknown_identifier_type`` (path ``/type_slug``) or\n  ``identifier_value_invalid`` (path ``/value``).\n\nAnnounces nothing: identifiers ride no bus stream.",
+        "operationId": "add_identifier_api_v1_info_items__info_item_id__identifiers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfoItemIdentifierIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoItemIdentifierOut"
+                }
+              }
+            },
+            "description": "Already held"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoItemIdentifierOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Add Identifier",
+        "tags": [
+          "info-items"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/identifiers/{identifier_id}": {
+      "delete": {
+        "description": "Remove one of an InfoItem's identifiers (archiver#661).\n\n- **204**: removed.\n- **404**: no such InfoItem, or it holds no identifier with this id.\n- **409** ``identifier_locked``: the type is immutable (``co_ulid`` is):\n  a value, once set, is never removed. Deleting the item frees it.",
+        "operationId": "remove_identifier_api_v1_info_items__info_item_id__identifiers__identifier_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "identifier_id",
+            "required": true,
+            "schema": {
+              "title": "Identifier Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Remove Identifier",
         "tags": [
           "info-items"
         ],

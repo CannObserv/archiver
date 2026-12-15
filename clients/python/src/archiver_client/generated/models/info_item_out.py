@@ -11,6 +11,7 @@ from dateutil.parser import isoparse
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.info_item_identifier_out import InfoItemIdentifierOut
     from ..models.info_item_org_out import InfoItemOrgOut
     from ..models.info_item_out_rep_fields import InfoItemOutRepFields
     from ..models.info_item_out_watch_spec import InfoItemOutWatchSpec
@@ -43,6 +44,9 @@ class InfoItemOut:
             Watch-only - the item stays listed and editable. Written via POST /info-items/{id}/archive and /restore.
         dashboard_url (None | str | Unset): Absolute URL of this item's Archiver dashboard detail page. Null when
             ARCHIVER_PUBLIC_BASE_URL is not configured on the server.
+        identifiers (list[InfoItemIdentifierOut] | Unset): The item's identifiers (archiver#661), by type slug then
+            value; [] when it has none. Written at create or via POST/DELETE /info-items/{id}/identifiers; found by GET
+            /info-items?identifier_type=&identifier_value=. Never announced.
         info_item_rep_specs (list[InfoItemRepSpecOut] | Unset): Effective-dated RepSpec assignments for this InfoItem.
         info_item_sources (list[InfoItemSourceOut] | Unset): Bound InfoSources. By default only active bindings are
             returned (is_active=true). Pass include_deactivated=true to also include previous primaries and other
@@ -69,6 +73,7 @@ class InfoItemOut:
     watch_spec: InfoItemOutWatchSpec
     archived_at: datetime.datetime | None | Unset = UNSET
     dashboard_url: None | str | Unset = UNSET
+    identifiers: list[InfoItemIdentifierOut] | Unset = UNSET
     info_item_rep_specs: list[InfoItemRepSpecOut] | Unset = UNSET
     info_item_sources: list[InfoItemSourceOut] | Unset = UNSET
     org: InfoItemOrgOut | None | Unset = UNSET
@@ -111,6 +116,13 @@ class InfoItemOut:
             dashboard_url = UNSET
         else:
             dashboard_url = self.dashboard_url
+
+        identifiers: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.identifiers, Unset):
+            identifiers = []
+            for identifiers_item_data in self.identifiers:
+                identifiers_item = identifiers_item_data.to_dict()
+                identifiers.append(identifiers_item)
 
         info_item_rep_specs: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.info_item_rep_specs, Unset):
@@ -168,6 +180,8 @@ class InfoItemOut:
             field_dict["archived_at"] = archived_at
         if dashboard_url is not UNSET:
             field_dict["dashboard_url"] = dashboard_url
+        if identifiers is not UNSET:
+            field_dict["identifiers"] = identifiers
         if info_item_rep_specs is not UNSET:
             field_dict["info_item_rep_specs"] = info_item_rep_specs
         if info_item_sources is not UNSET:
@@ -185,6 +199,7 @@ class InfoItemOut:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.info_item_identifier_out import InfoItemIdentifierOut
         from ..models.info_item_org_out import InfoItemOrgOut
         from ..models.info_item_out_rep_fields import InfoItemOutRepFields
         from ..models.info_item_out_watch_spec import InfoItemOutWatchSpec
@@ -243,6 +258,15 @@ class InfoItemOut:
             return cast(None | str | Unset, data)
 
         dashboard_url = _parse_dashboard_url(d.pop("dashboard_url", UNSET))
+
+        _identifiers = d.pop("identifiers", UNSET)
+        identifiers: list[InfoItemIdentifierOut] | Unset = UNSET
+        if _identifiers is not UNSET:
+            identifiers = []
+            for identifiers_item_data in _identifiers:
+                identifiers_item = InfoItemIdentifierOut.from_dict(identifiers_item_data)
+
+                identifiers.append(identifiers_item)
 
         _info_item_rep_specs = d.pop("info_item_rep_specs", UNSET)
         info_item_rep_specs: list[InfoItemRepSpecOut] | Unset = UNSET
@@ -312,6 +336,7 @@ class InfoItemOut:
             watch_spec=watch_spec,
             archived_at=archived_at,
             dashboard_url=dashboard_url,
+            identifiers=identifiers,
             info_item_rep_specs=info_item_rep_specs,
             info_item_sources=info_item_sources,
             org=org,

@@ -20,6 +20,22 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.57.0 (2026-12-15)
+
+[both] **Information Item identifiers, after Power Map's pattern; create paused** (archiver#661, CannObserv/cli#1567 Step 5). One migration (`d3a7c1e5b9f2`). **SDK 5.24.0** (`sdk-v5.24.0`). Contract: [docs/API.md](docs/API.md#identifiers-archiver661).
+
+- **Identifier types:** `GET /identifier-types` (`read`, `Page`, by slug) and `POST /identifier-types` (`admin`; 409 on a taken slug). Each type: `id, slug, entity_type, display_name, full_name, one_item_per_value, one_value_per_item, immutable, value_pattern`. Seeded with **`co_ulid`**, the WordPress post `ulid`: one item per value, one value per item, immutable, `^[0-9A-HJKMNP-TV-Z]{26}$`.
+- **Identifiers per item:** `InfoItemOut.identifiers` (`[{id, type_id, type_slug, value, created_at}]`, by slug then value; `[]` when none) on every route that answers with an item, `find-info-items` included. Additive.
+  - `POST /info-items` takes `identifiers: [{type_slug, value}]`, checked before any write.
+  - `POST /info-items/{id}/identifiers` (`create`): 201 new, 200 when the item already holds the pair. `DELETE …/identifiers/{identifier_id}` (`create`): 204.
+  - Refusals, Power Map's codes: 422 `unknown_identifier_type`, `identifier_value_invalid`; 409 `identifier_taken` (`data.holder_info_item_id`), `identifier_conflict` (`data.existing_value`; 422 within one create), `identifier_locked`.
+  - `DELETE /info-items/{id}` cascades them, freeing a `co_ulid`.
+- **Lookup:** `GET /info-items?identifier_type=&identifier_value=` (both or neither; an unknown slug is a 422). Combines with `archived`.
+- **Create paused:** `POST /info-items` takes `watch_active`, written before the first `info.registry` announcement, so `false` reaches Watcher on that frame. Omitted keeps `null`.
+- **The database holds both "one-…" rules** for every writer: the flags are copied onto each row, pinned by a composite FK, and enforced by two partial unique indexes ([docs/SCHEMA.md](docs/SCHEMA.md)).
+- Nothing announces identifiers. Expand-only: two new tables the previous release's ORM never names.
+- **SDK 5.24.0:** `create_info_item(identifiers=, watch_active=)`, `list_info_items(identifier_type=, identifier_value=)`, `find_info_item_by_identifier(type, value)` (the one holder or `None`; `ValueError` on several), `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type`. New exports: `IdentifierTypeOut`, `InfoItemIdentifierOut`, `PageIdentifierTypeOut`.
+
 ## v4.56.0 (2026-12-13)
 
 [service] **`replication_commands` records what started an occasion, and who clicked** (archiver#653). One migration (`bf445569c2c5`). No API or SDK change: no route reads or writes the table, and the OpenAPI snapshot moves only its `info.version`.

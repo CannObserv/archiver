@@ -79,6 +79,7 @@ from src.core.rep_fields_schema.validator import (
     validate_rep_fields_against_spec,
 )
 from src.core.rep_spec_schema.validator import validate_rep_spec
+from src.core.services.info_item_identifiers import identifiers_for
 from src.core.source_spec_schema.validator import validate_source_spec
 from src.core.tools.fetch_and_render import FETCH_RENDER_UNSUPPORTED, fetch_and_render
 from src.core.tools.find_info_item import find_info_item
@@ -201,9 +202,13 @@ async def find_info_items_route(
     items = await find_info_item(session, q, limit=limit)
     base_url = public_base_url()
     orgs = await load_orgs(session, items)
+    identifiers = await identifiers_for(session, [item.info_item_id for item in items])
     return [
         info_item_to_out(
-            item, base_url=base_url, org=orgs.get(item.pm_org_id) if item.pm_org_id else None
+            item,
+            base_url=base_url,
+            org=orgs.get(item.pm_org_id) if item.pm_org_id else None,
+            identifiers=identifiers.get(item.info_item_id, []),
         )
         for item in items
     ]

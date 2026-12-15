@@ -31,11 +31,15 @@ from .fetch_and_render_result_headers import FetchAndRenderResultHeaders
 from .fetch_discontinuity_out import FetchDiscontinuityOut
 from .field_error import FieldError
 from .health_out import HealthOut
+from .identifier_type_create import IdentifierTypeCreate
+from .identifier_type_out import IdentifierTypeOut
 from .info_item_create import InfoItemCreate
 from .info_item_create_initial_source_specs_type_0_item import (
     InfoItemCreateInitialSourceSpecsType0Item,
 )
 from .info_item_create_rep_fields import InfoItemCreateRepFields
+from .info_item_identifier_in import InfoItemIdentifierIn
+from .info_item_identifier_out import InfoItemIdentifierOut
 from .info_item_org_out import InfoItemOrgOut
 from .info_item_org_put import InfoItemOrgPut
 from .info_item_out import InfoItemOut
@@ -84,6 +88,7 @@ from .page_dead_letter_out import PageDeadLetterOut
 from .page_dead_lettered_outbox_row_out import PageDeadLetteredOutboxRowOut
 from .page_domain_out import PageDomainOut
 from .page_fetch_discontinuity_out import PageFetchDiscontinuityOut
+from .page_identifier_type_out import PageIdentifierTypeOut
 from .page_info_item_out import PageInfoItemOut
 from .page_info_source_out import PageInfoSourceOut
 from .page_notification_subscription_out import PageNotificationSubscriptionOut
@@ -170,9 +175,13 @@ __all__ = (
     "FetchDiscontinuityOut",
     "FieldError",
     "HealthOut",
+    "IdentifierTypeCreate",
+    "IdentifierTypeOut",
     "InfoItemCreate",
     "InfoItemCreateInitialSourceSpecsType0Item",
     "InfoItemCreateRepFields",
+    "InfoItemIdentifierIn",
+    "InfoItemIdentifierOut",
     "InfoItemOrgOut",
     "InfoItemOrgPut",
     "InfoItemOut",
@@ -215,6 +224,7 @@ __all__ = (
     "PageDeadLetterOut",
     "PageDomainOut",
     "PageFetchDiscontinuityOut",
+    "PageIdentifierTypeOut",
     "PageInfoItemOut",
     "PageInfoSourceOut",
     "PageNotificationSubscriptionOut",

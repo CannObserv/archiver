@@ -12,10 +12,10 @@ and below. The vocabulary is `src/core/key_scope.py` (`KeyScope`, never
 | Scope | Reaches | Why there |
 |---|---|---|
 | `read` | Every registry GET; the five pure tools: `validate-source-spec`, `validate-rep-spec`, `validate-rep-fields`, `validate-watch-spec`, `resolve-rep-fields` | Store nothing, call nothing outside Archiver |
-| `create` | Every registry and spec write that can be undone, the soft removals (archive, restore, the two `DELETE`s that set `deactivated_at`) and the deletes of a row `create` can rewrite anyway (the temporal profile, a notification subscription); the three tools that fetch a URL: `fetch-and-render`, `preview-extraction`, `propose-selectors` | A `read` key never makes the service fetch a URL its holder names |
-| `admin` | Bus triage, its GETs included (`tools/dead-letters/*`, `tools/outbox/dead-lettered*`); `tools/republish-registry-announcements`; the two hard deletes, `DELETE /domains/{name}` and `DELETE /info-items/{id}` | Raw wire frames and bus actions; deletes that can't be undone |
+| `create` | Every registry and spec write that can be undone, the soft removals (archive, restore, the two `DELETE`s that set `deactivated_at`) and the deletes of a row `create` can rewrite anyway (the temporal profile, a notification subscription, a mutable identifier: an immutable one refuses deletion at any scope); the three tools that fetch a URL: `fetch-and-render`, `preview-extraction`, `propose-selectors` | A `read` key never makes the service fetch a URL its holder names |
+| `admin` | Bus triage, its GETs included (`tools/dead-letters/*`, `tools/outbox/dead-lettered*`); `tools/republish-registry-announcements`; the two hard deletes, `DELETE /domains/{name}` and `DELETE /info-items/{id}`; growing the identifier-type catalog, `POST /identifier-types` (archiver#661) | Raw wire frames and bus actions; deletes that can't be undone; a vocabulary every client reads and no route can take back |
 
-**The table of all 60 operations is `EXPECTED_SCOPES` in
+**The table of all 64 operations is `EXPECTED_SCOPES` in
 `tests/api/test_key_scopes.py`**, and the OpenAPI publishes each one's scope as
 `x-api-key-scope`. A route that moves scope changes both, visibly.
 

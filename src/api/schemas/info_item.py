@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.api.schemas.identifier import InfoItemIdentifierIn, InfoItemIdentifierOut
 from src.api.schemas.types import ULIDStr
 
 
@@ -192,6 +193,26 @@ class InfoItemCreate(BaseModel):
             "rep_fields are validated against each RepSpec's required_fields."
         ),
     )
+    identifiers: list[InfoItemIdentifierIn] = Field(
+        default_factory=list,
+        max_length=32,
+        description=(
+            "Identifiers to attach at create (archiver#661), each a type slug from "
+            "GET /identifier-types and a value. An exact duplicate pair is dropped. "
+            "An unknown slug or a value off the type's pattern is a 422; a value a "
+            "one-item type's other holder has is a 409 identifier_taken naming it. "
+            "Any refusal creates nothing."
+        ),
+    )
+    watch_active: bool | None = Field(
+        default=None,
+        description=(
+            "The item's pause state from its first info.registry frame (archiver#661). "
+            "false creates it registered-but-paused, so Watcher never schedules it; "
+            'omitted or null keeps "no opinion yet", which Watcher reads as active '
+            "on a new item. Later changes go through PUT /info-items/{id}/watch-active."
+        ),
+    )
 
     @model_validator(mode="after")
     def _check_specs_require_url(self) -> "InfoItemCreate":
@@ -328,6 +349,14 @@ class InfoItemOut(BaseModel):
             "The item's tags (archiver#362), de-duplicated and sorted; [] when it has "
             "none. Case-sensitive. Written via PUT /info-items/{id}/tags. Never "
             "announced; read by the notification composer."
+        ),
+    )
+    identifiers: list[InfoItemIdentifierOut] = Field(
+        default_factory=list,
+        description=(
+            "The item's identifiers (archiver#661), by type slug then value; [] when it "
+            "has none. Written at create or via POST/DELETE /info-items/{id}/identifiers; "
+            "found by GET /info-items?identifier_type=&identifier_value=. Never announced."
         ),
     )
     created_at: datetime = Field(description="UTC timestamp when the InfoItem was created.")
