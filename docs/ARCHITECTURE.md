@@ -155,7 +155,7 @@ src/core/                      Domain logic
                                resumes from bus_tail_cursors, no DLQ, and
                                deliberately no ARCHIVER_BUS_CONSUMER gate: a
                                tail removes nothing from a group PEL.
-                               bus_client.py builds the one Redis client all six
+                               bus_client.py builds the one Redis client all seven
                                loops share, with an explicit connection policy
                                (archiver#193) - never a bare from_url, which was
                                safe only while the broker was on loopback. Its
