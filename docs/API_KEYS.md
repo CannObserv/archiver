@@ -95,7 +95,8 @@ its `X-API-Key`, which decides the scope as for any caller. SDK:
 **The dashboard refuses a token** (option 2 of #665). The proxy gives a token
 caller the same `X-ExeDev-UserID`/`X-ExeDev-Email` pair a browser gets, which on
 its own is every dashboard write. A token signed with a `ctx` also arrives with
-`X-ExeDev-Token-Ctx`, and `get_dashboard_user` answers any request carrying that
+`X-ExeDev-Token-Ctx` [stated: exe.dev's HTTPS-tokens docs; measured by #665's
+post-deploy probe], and `get_dashboard_user` answers any request carrying that
 header with a 403 ([UI.md](UI.md) § Authentication). The API ignores it.
 **A token without `ctx` can't be told from a browser:** mint only by the runbook
 below. `ssh exe.dev ssh-key generate-api-key` has no `ctx` option [stated:
