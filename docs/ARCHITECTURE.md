@@ -196,9 +196,7 @@ src/core/                      Domain logic
                                info_item_lifecycle.py: archive/restore (#361);
                                info_item_tags.py, info_item_name.py: the tag
                                and rename rules, their writes (#362, #474).
-                               info_item_identifiers.py: the identifier
-                               catalog and every identifier write, with Power
-                               Map's refusal codes (#661); announces nothing.
+                               info_item_identifiers.py: identifiers (#661).
                                cadence_resolution.py (resolve_interval) is the
                                announced interval: the profile's stored result
                                (#365), item, domain default (#364).
