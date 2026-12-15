@@ -29,11 +29,17 @@ from src.core.models import (
     TemporalProfile,
     WatchStatus,
 )
+from src.core.models.identifier import VALUE_MAX as IDENTIFIER_VALUE_MAX
 from src.core.power_map import PowerMapClient, PowerMapUnavailableError
 from src.core.power_map.snapshots import OrgUnnamedError, load_org_values
 from src.core.rep_fields_schema.validator import validate_rep_fields
 from src.core.replication.providers import UNWRITABLE_PROVIDERS
-from src.core.services import info_item_lifecycle, info_item_tags, notification_subscriptions
+from src.core.services import (
+    info_item_identifiers,
+    info_item_lifecycle,
+    info_item_tags,
+    notification_subscriptions,
+)
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
 from src.core.services.info_item_name import (
@@ -146,6 +152,7 @@ from src.dashboard.routes.info_sources import capture_read_context
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
+from src.dashboard.text_filter import free_text
 from src.dashboard.watch_check_view import REQUESTED_FLASH, check_view, poll_answer
 from src.dashboard.watch_panel import (
     TOGGLE_POLL_SECONDS,
@@ -522,6 +529,7 @@ async def detail_info_item(
     # should keep re-reading itself (CR 12).
     assignments_ctx = await _rep_spec_assignments_context(item.info_item_id, session)
     org_ctx = await _org_row_context(item, power_map, session)
+    identifiers_ctx = await _identifiers_row_context(item, session)
     capture_ctx = await _item_capture_context(
         sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
     )
@@ -583,6 +591,7 @@ async def detail_info_item(
             "sources_by_id": sources_by_id,
             "spec_summary_by_source_id": spec_summary_by_source_id,
             **org_ctx,
+            **identifiers_ctx,
             **capture_ctx,
             **assignments_ctx,
             **fields_ctx,
@@ -860,6 +869,148 @@ async def remove_tag(
     item = await info_item_tags.remove_tag(session, item.info_item_id, tag)
     await session.commit()
     return _tags_row(request, item, "remove")
+
+
+# ---------------------------------------------------------------------------
+# The Overview's Identifiers row  (archiver#664)
+# ---------------------------------------------------------------------------
+#
+# The item's identifiers, an Add (a catalog type and a value) and × on a mutable
+# type's value, through info_item_identifiers - the API's service, so its rules
+# are the API's. Its own swap target, `#ii-identifiers`; a refusal is a 422 into
+# `#ii-identifiers-error`. Nothing announces: identifiers ride no stream.
+
+
+async def _identifiers_row_context(item: InfoItem, session: AsyncSession) -> dict:
+    """The Identifiers row's context: one builder for the page and both swaps.
+
+    ``identifiers`` pairs each held row with its type, by slug then value;
+    ``identifier_types`` is the whole catalog, the Add form's choices.
+    """
+    types = await info_item_identifiers.all_types(session)
+    by_id = {t.id: t for t in types}
+    held = await info_item_identifiers.identifiers_for(session, [item.info_item_id])
+    return {
+        "item": item,
+        "identifiers": [
+            (row.identifier, by_id[row.identifier.type_id])
+            for row in held.get(item.info_item_id, [])
+        ],
+        "identifier_types": types,
+    }
+
+
+async def _identifiers_row(
+    request: Request, item: InfoItem, session: AsyncSession, swapped: str
+) -> HTMLResponse:
+    context = await _identifiers_row_context(item, session)
+    return _templates.TemplateResponse(
+        request, "info_items/_identifiers_row.html", {**context, "swapped": swapped}
+    )
+
+
+def _identifier_refused(
+    request: Request, message: str, holder: InfoItem | None = None
+) -> HTMLResponse:
+    return _templates.TemplateResponse(
+        request,
+        "info_items/_identifiers_error.html",
+        {"message": message, "holder": holder},
+        status_code=422,
+    )
+
+
+async def _identifier_refusal(
+    request: Request, session: AsyncSession, e: info_item_identifiers.IdentifierError, value: str
+) -> HTMLResponse:
+    """A refusal in the operator's words: the type by its display name (archiver#664)."""
+    if isinstance(e, info_item_identifiers.UnknownIdentifierTypeError):
+        return _identifier_refused(request, f"Not added: {e}.")
+    name = (await info_item_identifiers.type_by_slug(session, e.slug)).display_name
+    if isinstance(e, info_item_identifiers.IdentifierValueInvalidError):
+        return _identifier_refused(
+            request, f"Not added: that is not a valid {name}. It must match {e.pattern}."
+        )
+    if isinstance(e, info_item_identifiers.IdentifierTakenError):
+        holder = await session.get(InfoItem, e.holder)
+        return _identifier_refused(
+            request, f"Not added: {name} {value} is held by another item.", holder
+        )
+    if isinstance(e, info_item_identifiers.IdentifierConflictError):
+        return _identifier_refused(
+            request,
+            f"Not added: this item already holds {name} {e.existing_value}, "
+            f"and a {name} takes one value per item.",
+        )
+    return _identifier_refused(
+        request,
+        f"Not removed: a {name} is never removed once set. "
+        "Deleting the item is the only way to free it.",
+    )
+
+
+@router.post("/{item_id}/identifiers", response_class=HTMLResponse)
+async def add_identifier(
+    item_id: str,
+    request: Request,
+    type_slug: str = Form(default=""),
+    value: str = Form(default=""),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """HTMX: attach (``type_slug``, ``value``) to the item (archiver#664).
+
+    The value is trimmed (a paste carries whitespace) and NUL-free, as every
+    dashboard text input; nothing left is a 422. A pair the item already holds
+    changes nothing. Success re-renders the row, focus back in the value input.
+    """
+    item = await _resolve_item(item_id, session)
+    wanted = free_text(value)
+    if wanted is None:
+        return _identifier_refused(request, "No value given.")
+    if len(wanted) > IDENTIFIER_VALUE_MAX:
+        return _identifier_refused(
+            request, f"Not added: longer than {IDENTIFIER_VALUE_MAX} characters."
+        )
+    try:
+        await info_item_identifiers.add_identifier(session, item.info_item_id, type_slug, wanted)
+    except info_item_identifiers.InfoItemNotFoundError as e:
+        raise DashboardNotFound("Information Item not found") from e
+    except info_item_identifiers.IdentifierError as e:
+        await session.rollback()
+        return await _identifier_refusal(request, session, e, wanted)
+    await session.commit()
+    return await _identifiers_row(request, item, session, "add")
+
+
+@router.post("/{item_id}/identifiers/{identifier_id}/remove", response_class=HTMLResponse)
+async def remove_identifier(
+    item_id: str,
+    identifier_id: str,
+    request: Request,
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """HTMX: remove one of the item's identifiers (archiver#664).
+
+    One already gone (a stale tab) changes nothing. An immutable type's value
+    (``co_ulid``'s) is a 422: the row offers no ×, so only a forged or stale
+    post reaches it. Success re-renders the row, focus on its label.
+    """
+    item = await _resolve_item(item_id, session)
+    try:
+        await info_item_identifiers.remove_identifier(
+            session, item.info_item_id, ULID.from_str(identifier_id)
+        )
+    except info_item_identifiers.InfoItemNotFoundError as e:
+        raise DashboardNotFound("Information Item not found") from e
+    except (ValueError, info_item_identifiers.IdentifierNotFoundError):
+        pass
+    except info_item_identifiers.IdentifierLockedError as e:
+        await session.rollback()
+        return await _identifier_refusal(request, session, e, "")
+    await session.commit()
+    return await _identifiers_row(request, item, session, "remove")
 
 
 # ---------------------------------------------------------------------------

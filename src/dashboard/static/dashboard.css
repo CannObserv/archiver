@@ -558,6 +558,28 @@ a.badge:hover { text-decoration: underline; }
    min-width: 0 then lets it shrink below that width too. */
 .tag-add .form-input { flex: 1 1 0; min-width: 0; }
 .tag-add [role="alert"] { flex-basis: 100%; }
+/* The Identifiers row (archiver#664): one line per identifier - its type,
+   the value with Copy, then x or the locked note - wrapping on a narrow screen.
+   A value is up to 1024 characters, so its code breaks anywhere. Add is a type
+   select, then the value input and Add as one group: its 14rem basis wraps it
+   below the select once both no longer fit (320 px), rather than squeezing the
+   input; inside it the input takes what Add leaves, as the Tags row's does. */
+.identifier-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+.identifier-list__item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.identifier-list__item code { overflow-wrap: anywhere; min-width: 0; }
+.identifier-list__item form { display: inline; }
+.identifier-list__type { font-weight: 600; }
+.identifier-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.identifier-add .form-select { flex: 0 1 auto; width: auto; min-width: 0; }
+.identifier-add__value { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 14rem; min-width: 0; }
+.identifier-add__value .form-input { flex: 1 1 0; min-width: 0; }
 
 /* ─── Status pills (SourceRevision cache state) ──────────────────────────── */
 .status-pill {

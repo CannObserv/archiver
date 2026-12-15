@@ -1,0 +1,5 @@
+{#- A refused identifier add or remove (archiver#664): the 422 body, swapped into
+   the Identifiers row's #ii-identifiers-error by hx-target-422 (docs/HTMX.md
+   § Inline validation errors). `holder` is the item already holding a one-item
+   type's value, linked so the operator can go and look. -#}
+<div id="ii-identifiers-error" role="alert" aria-live="polite" aria-atomic="true"><p class="text-danger text-sm">{{ message }}{% if holder %} <a href="/dashboard/info-items/{{ holder.info_item_id }}">Open {{ holder.name }}</a>{% endif %}</p></div>

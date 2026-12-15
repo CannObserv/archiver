@@ -10,7 +10,7 @@ whole-set `PUT` is [API.md](API.md)'s.
 ## The row
 
 `info_items/_tags_row.html` (`#ii-tags`, label `#ii-tags-heading`), a full-width
-`.detail-grid` cell between Organization and Notified by. It reads only `item`.
+`.detail-grid` cell between Identifiers and Notified by. It reads only `item`.
 Each tag is a `badge--muted` chip in a `.tag-chips` list, in stored (sorted)
 order, with a `.tag-chip__remove` × whose `aria-label` names the tag; no tags
 is a muted "No tags". Below, the `.tag-add` form: one `form-input--sm`

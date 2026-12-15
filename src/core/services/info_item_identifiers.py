@@ -131,6 +131,13 @@ async def list_types(
     return rows[:limit], len(rows) > limit
 
 
+async def all_types(session: AsyncSession) -> list[IdentifierType]:
+    """The whole catalog by slug: a handful of rows, for a form's choices (archiver#664)."""
+    return list(
+        (await session.execute(select(IdentifierType).order_by(IdentifierType.slug))).scalars()
+    )
+
+
 class SlugTakenError(Exception):
     """An identifier type already has the slug."""
 
