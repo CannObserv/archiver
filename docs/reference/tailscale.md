@@ -75,8 +75,9 @@ not one.
   },
   "acls": [
     // Archiver is a broker client and nothing else. No rule lists tag:archiver
-    // as a dst: its HTTP surface is proxy-gated (D3) and has no machine caller
-    // (D4). Its GCS egress goes to the internet, not across the mesh.
+    // as a dst: its HTTP surface is proxy-gated (D3) and has no tailnet caller
+    // (D4); its one machine caller, the CLI, comes through the proxy with a VM
+    // token (#665). Its GCS egress goes to the internet, not across the mesh.
     { "action": "accept", "src": ["tag:archiver"], "dst": ["tag:broker:6379"] }
   ]
 }
@@ -135,6 +136,18 @@ the forged value); only a proxy-signed identity would, and exe.dev documents
 none. Agents on this host must not send an authenticated request to 8000, not even
 a `GET`: the first sight of an identity upserts an `AppUser` row on production
 (AGENTS.md § Server Lifecycle: anything that writes targets 8001).
+
+**The off-VM machine caller (archiver#665).** The CLI, on the operator's
+workstation, is the first machine caller of the HTTP surface. It passes the
+gate with an exe.dev **VM token** (`X-Exedev-Authorization`, consumed and
+stripped by the proxy) and authorizes with its `X-API-Key`; neither the bind nor
+the ACL changes. The proxy hands a token caller the same identity pair, so a
+token would hold every dashboard write. **Decision (option 2):** the CLI's token
+is signed with a `ctx`, which reaches the app as `X-ExeDev-Token-Ctx`, and the
+dashboard refuses any request carrying it (403). A token minted without `ctx` is
+indistinguishable from a browser, so only the runbook's are minted. Runbook,
+revocation, limits: [API_KEYS.md](../API_KEYS.md) § Off-VM callers. Making the
+site public, the other way off the VM, stays refused (above).
 
 **notifier#43's R1 does not apply here.** There is no `tailnet_bind.sh`, no
 `serve.sh`, no wait-for-address `ExecStartPre`, and no startup race: loopback
@@ -360,7 +373,8 @@ interim.
 | Tailscale **auth key** (`tskey-auth-...`, pre-approved + tagged + non-ephemeral) | this VM -> joins the tailnet | admin console -> staged 0600, shredded after join |
 | exe.dev **API token** (`exe1....`) | agent -> `POST https://exe.dev/exec` | operator's `.env` as `EXE_API_TOKEN`; the `cmds` scope has to name `ssh` and `set-region` explicitly if they are needed |
 | Redis `requirepass` (inside `ARCHIVER_REDIS_URL`) | archiver -> broker | `/etc/archiver/.env`, unit-scoped |
-| `X-API-Key` | caller -> archiver | `information.api_keys`; no machine caller (D4). Each key holds a scope, `read` < `create` < `admin` ([API_KEYS.md](../API_KEYS.md), #381) |
+| `X-API-Key` | caller -> archiver | `information.api_keys`; no tailnet caller (D4), one off-VM caller (the CLI, #665). Each key holds a scope, `read` < `create` < `admin` ([API_KEYS.md](../API_KEYS.md), #381) |
+| exe.dev **VM token** (`exe0....`, signed for `v0@co-registrar.exe.xyz`, `ctx` `{"caller":"co-cli"}`) | CLI -> the proxy, beside `X-API-Key` | CLI `.env` as `CO_ARCHIVER_EXEDEV_TOKEN`; refused by the dashboard; revoked by removing its signing key ([API_KEYS.md](../API_KEYS.md) § Off-VM callers, #665) |
 
 Independent secrets for independent hops. A tailnet key never authenticates a
 Redis connection, and the Redis password is not what gets a host onto the

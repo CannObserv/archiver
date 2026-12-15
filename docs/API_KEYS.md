@@ -77,9 +77,60 @@ old: a scope only ever rises by handing someone a new secret.
   an `admin` key. The dashboard's Bus triage screen needs none.
 - **An MCP server writing to the registry** (#3 Phase 2, #382): `create`. It can't
   reach triage, the republish, or a hard delete.
+- **The CLI** (CannObserv/cli#1559), the first off-VM machine caller: a `create`
+  key beside an exe.dev VM token ([Off-VM callers](#off-vm-callers)).
 - **A dev key for an 8001 wire check**, minted by hand into `archiver_dev`: name
   `scope` in the `INSERT`; left out, it is `read`. Label it for deletion and
   delete it after.
+
+## Off-VM callers
+
+Archiver binds loopback behind the exe.dev proxy's login gate (D3,
+[reference/tailscale.md](reference/tailscale.md)), so a caller off the VM sends
+two credentials (archiver#665): an exe.dev **VM token** in
+`X-Exedev-Authorization: Bearer <token>`, which the proxy consumes and strips, and
+its `X-API-Key`, which decides the scope as for any caller. SDK:
+`ArchiverClient(headers=, httpx_args=)` (5.25.0).
+
+**The dashboard refuses a token** (option 2 of #665). The proxy gives a token
+caller the same `X-ExeDev-UserID`/`X-ExeDev-Email` pair a browser gets, which on
+its own is every dashboard write. A token signed with a `ctx` also arrives with
+`X-ExeDev-Token-Ctx`, and `get_dashboard_user` answers any request carrying that
+header with a 403 ([UI.md](UI.md) § Authentication). The API ignores it.
+**A token without `ctx` can't be told from a browser:** mint only by the runbook
+below. `ssh exe.dev ssh-key generate-api-key` has no `ctx` option [stated:
+exe.dev's `help ssh-key generate-api-key`, 2026-12-15], so it is not used.
+
+**Minting runbook** (operator, on the workstation; VM `co-registrar`). The token
+is signed locally by a key used for nothing else, so removing that key revokes
+it. It never appears on a command line, in output, or here: it goes straight to
+the CLI's `.env` as `CO_ARCHIVER_EXEDEV_TOKEN` (the name is cli#1559's).
+
+```bash
+ssh-keygen -t ed25519 -N '' -C co-cli@co-registrar -f ~/.ssh/exe_dev_co_cli
+cat ~/.ssh/exe_dev_co_cli.pub | ssh exe.dev ssh-key add
+ssh-keygen -lf ~/.ssh/exe_dev_co_cli.pub      # record the fingerprint: it revokes
+EXP=$(python3 -c 'import time; print(int(time.time()) + 90 * 86400)')
+PERMISSIONS="{\"exp\":$EXP,\"ctx\":{\"caller\":\"co-cli\"}}"
+b64url() { tr -d '\n=' | tr '+/' '-_'; }
+PAYLOAD=$(printf '%s' "$PERMISSIONS" | base64 | b64url)
+SIGBLOB=$(printf '%s' "$PERMISSIONS" \
+  | ssh-keygen -Y sign -f ~/.ssh/exe_dev_co_cli -n v0@co-registrar.exe.xyz \
+  | sed '1d;$d' | b64url)
+printf 'CO_ARCHIVER_EXEDEV_TOKEN=exe0.%s.%s\n' "$PAYLOAD" "$SIGBLOB" >> <cli-checkout>/.env
+rm ~/.ssh/exe_dev_co_cli                       # the token is minted; the key's job is done
+```
+
+- **The signing key is an account SSH key**, broader than the token it signs, so
+  its private half is destroyed once the token exists. The public half stays on
+  the account: that is what keeps the token valid.
+- **Expiry:** 90 days (`exp`, signed). exe.dev's default is never; it recommends
+  always setting one. Re-mint before it lapses: repeat the runbook, then revoke
+  the old key.
+- **Revoke:** `ssh exe.dev ssh-key remove <fingerprint>`. No other key or token is
+  touched. exe.dev documents no revocation for a `generate-api-key` token.
+- **The key:** a `create` key minted on Settings - API Keys, kept beside the
+  token in the CLI's `.env` (its name is cli#1559's).
 
 ## Settings - API Keys (`/dashboard/settings/api-keys`)
 

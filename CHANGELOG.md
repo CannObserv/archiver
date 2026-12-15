@@ -20,6 +20,14 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.58.0 (2026-12-15)
+
+[both] **Off-VM machine caller: `ArchiverClient(headers=, httpx_args=)`, and the dashboard refuses an exe.dev VM token** (archiver#665, CannObserv/cli#1567). No migration, no route change. **SDK 5.25.0** (`sdk-v5.25.0`). Contract: [docs/API_KEYS.md](docs/API_KEYS.md) § Off-VM callers.
+
+- **SDK 5.25.0:** `ArchiverClient` takes keyword-only `headers` (sent on every request, the CLI's `X-Exedev-Authorization`) and `httpx_args` (passed to `httpx.AsyncClient`, e.g. `transport=` an `httpx.AsyncBaseTransport`). Both copied; `tools.py` calls carry them too. A header named `X-API-Key` in any case, or an `httpx_args` key the client sets itself (`base_url`, `cookies`, `headers`, `timeout`, `verify`, `follow_redirects`), raises `ValueError` at construction. `repr` shows no header value. Additive.
+- **Dashboard:** a request carrying `X-ExeDev-Token-Ctx` (any value) is refused with a 403 page in `get_dashboard_user`, before any read; WARNING logged without the value. The API ignores the header.
+- **Docs:** D3 names the CLI as the first off-VM caller (VM token + `X-API-Key`); the minting runbook (locally signed, `ctx`, 90-day `exp`, revoked by removing its signing key).
+
 ## v4.57.0 (2026-12-15)
 
 [both] **Information Item identifiers, after Power Map's pattern; create paused** (archiver#661, CannObserv/cli#1567 Step 5). One migration (`d3a7c1e5b9f2`). **SDK 5.24.0** (`sdk-v5.24.0`). Contract: [docs/IDENTIFIERS.md](docs/IDENTIFIERS.md).

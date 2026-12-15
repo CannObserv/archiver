@@ -72,6 +72,14 @@ first sight, updating the email if changed) and returns the row; absent headers
 → 307 redirect to `/__exe.dev/login?redirect=<path>`. Tests override via
 `app.dependency_overrides[get_dashboard_user]`.
 
+**A VM-token caller is refused first** (archiver#665): a request carrying
+`X-ExeDev-Token-Ctx`, whatever its value, gets the 403 error page before any
+read, and a WARNING (method, path; never the value). The proxy sends that header
+only for a token signed with a `ctx`, which the CLI's is; the token would
+otherwise hold the operator's every write ([API_KEYS.md](API_KEYS.md) § Off-VM
+callers). `tests/dashboard/test_vm_token_refusal.py` pins it and walks every
+`/dashboard` route for this dependency.
+
 Identity is `external_id`; email is descriptive, **not unique** (#177 - the
 proxy doesn't guarantee it, and enforcing it locked colliding operators out
 with a 500). Don't reintroduce a unique constraint or key any lookup on email.
