@@ -107,6 +107,7 @@ it. It never appears on a command line, in output, or here: it goes straight to
 the CLI's `.env` as `CO_ARCHIVER_EXEDEV_TOKEN` (the name is cli#1559's).
 
 ```bash
+CLI_ENV=~/path/to/cli/.env                    # edit: the CLI checkout's .env
 ssh-keygen -t ed25519 -N '' -C co-cli@co-registrar -f ~/.ssh/exe_dev_co_cli
 cat ~/.ssh/exe_dev_co_cli.pub | ssh exe.dev ssh-key add
 ssh-keygen -lf ~/.ssh/exe_dev_co_cli.pub      # record the fingerprint: it revokes
@@ -117,7 +118,7 @@ PAYLOAD=$(printf '%s' "$PERMISSIONS" | base64 | b64url)
 SIGBLOB=$(printf '%s' "$PERMISSIONS" \
   | ssh-keygen -Y sign -f ~/.ssh/exe_dev_co_cli -n v0@co-registrar.exe.xyz \
   | sed '1d;$d' | b64url)
-printf 'CO_ARCHIVER_EXEDEV_TOKEN=exe0.%s.%s\n' "$PAYLOAD" "$SIGBLOB" >> <cli-checkout>/.env
+printf 'CO_ARCHIVER_EXEDEV_TOKEN=exe0.%s.%s\n' "$PAYLOAD" "$SIGBLOB" >> "$CLI_ENV"
 rm ~/.ssh/exe_dev_co_cli                       # the token is minted; the key's job is done
 ```
 
