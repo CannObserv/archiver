@@ -25,7 +25,9 @@ catalog row, not an endpoint. Tables and the database rules: [SCHEMA.md](SCHEMA.
   verbatim: never trimmed or case-folded.
 - **The lookup.** `GET /info-items?identifier_type=co_ulid&identifier_value=…` (both or neither: one
   alone is a 422) answers with the holder, or an empty page; a repeatable type answers with every
-  holder. It combines with `archived`. The register-once idiom is look up, then create on a miss.
+  holder. It combines with `archived`. The value is not checked against the type's pattern: one off
+  it matches nothing, an empty page rather than a 422. The register-once idiom is look up, then
+  create on a miss.
 - **Refusals**, with Power Map's codes in `errors[].code`:
 
 | Code | Status | When | `data` |
