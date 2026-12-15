@@ -45,7 +45,6 @@ from src.core.services.info_item_name import (
 )
 from src.core.services.persist_issuance import (
     is_persistable,
-    revision_store_commands,
     revision_store_commands_by_digest,
 )
 from src.core.services.registry_announcement import (
@@ -61,7 +60,7 @@ from src.core.services.replication_issuance import (
     latest_revision_for_source,
     preview_occasion,
 )
-from src.core.services.replication_status import latest_commands_by_assignment
+from src.core.services.replication_status import commands_before, recent_commands_by_assignment
 from src.core.services.temporal_evaluation import utc_today
 from src.core.services.watch_check import (
     CheckAlreadyOpen,
@@ -123,12 +122,13 @@ from src.core.watch_spec_schema.validator import validate_watch_spec
 from src.dashboard import item_list
 from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadence
 from src.dashboard.deps import get_dashboard_user
+from src.dashboard.destinations import build_destinations
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
 from src.dashboard.pagination import Pagination, pagination
-from src.dashboard.persist_view import persist_view
+from src.dashboard.persist_view import persist_view, replicate_read_warning
 from src.dashboard.rep_fields_block import (
     FieldRow,
     FieldsFormError,
@@ -388,23 +388,33 @@ async def create_info_item(
     )
 
 
+# The Destinations table's history (archiver#654): earlier occasions shown
+# inline per row, and how many more each *Show more* fetches.
+HISTORY_CAP = 10
+HISTORY_PAGE = 25
+
+
 async def _load_active_rep_spec_assignments(
     item_id: ULID, session: AsyncSession
-) -> tuple[list[InfoItemRepSpec], dict[ULID, RepSpec], dict[ULID, ReplicationCommand]]:
-    """Active RepSpec assignments for *item_id*, their RepSpecs, and their latest occasion.
+) -> tuple[list[InfoItemRepSpec], dict[ULID, RepSpec], dict[ULID, list[ReplicationCommand]]]:
+    """Active RepSpec assignments for *item_id*, oldest first, their RepSpecs, and their occasions.
 
     The third element is what makes ``public_url`` honest (archiver#171): the
     column has an automated writer since #170, so the table has to say which
     occasion wrote it — or, for the assignments with no URL, whether that is
     because none has been attempted, one is in flight, or one was refused.
+    Each list is newest first: the latest, ``HISTORY_CAP`` earlier ones, and
+    one more to know whether *Show more* has anything (archiver#654).
     """
     irs_rows = list(
         (
             await session.execute(
-                select(InfoItemRepSpec).where(
+                select(InfoItemRepSpec)
+                .where(
                     InfoItemRepSpec.info_item_id == item_id,
                     InfoItemRepSpec.deactivated_at.is_(None),
                 )
+                .order_by(InfoItemRepSpec.activated_at, InfoItemRepSpec.id)
             )
         )
         .scalars()
@@ -417,8 +427,10 @@ async def _load_active_rep_spec_assignments(
             await session.execute(select(RepSpec).where(RepSpec.rep_spec_id.in_(rs_ids)))
         ).scalars():
             rep_specs_by_id[rs.rep_spec_id] = rs
-    latest_commands = await latest_commands_by_assignment(session, [a.id for a in irs_rows])
-    return irs_rows, rep_specs_by_id, latest_commands
+    recent = await recent_commands_by_assignment(
+        session, [a.id for a in irs_rows], limit=HISTORY_CAP + 2
+    )
+    return irs_rows, rep_specs_by_id, recent
 
 
 async def _item_capture_context(source: InfoSource | None, session: AsyncSession) -> dict:
@@ -436,34 +448,13 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
     }
 
 
-async def _item_persist_context(info_source_id: ULID | None, session: AsyncSession) -> dict:
-    """Everything ``info_items/_persist_state.html`` reads (archiver#299).
-
-    The block's one builder. ``info_source_id`` is the item's active binding's
-    source, or ``None`` without one. The revision is the one *Replicate now*
-    reads (``latest_revision_for_source``); the ledger is read only when that
-    revision is unpersisted with bytes to keep, so a persisted one costs one read.
-    """
-    if info_source_id is None:
-        return {"persist": None}
-    revision = await latest_revision_for_source(session, info_source_id)
-    if revision is None:
-        return {"persist": None}
-    commands = (
-        await revision_store_commands(session, revision.blob_fingerprint)
-        if not is_persisted(revision) and is_persistable(revision)
-        else []
-    )
-    return {"persist": persist_view(revision, commands, now=datetime.now(UTC))}
-
-
 async def _revision_persist_context(revisions: list[SourceRevision], session: AsyncSession) -> dict:
     """Everything Revision History's Persisted column reads (archiver#652).
 
     The column's one builder: ``rev_persist``, each listed revision's
     ``PersistView`` by ``source_revision_id``. One ledger read for the whole table, keyed on the
     digests that need it - unpersisted with bytes to keep - and none when no
-    row does; ``persist_view`` then decides each row, as it does the block's.
+    row does; ``persist_view`` then decides each row.
     """
     ledger = await revision_store_commands_by_digest(
         session,
@@ -534,9 +525,6 @@ async def detail_info_item(
     capture_ctx = await _item_capture_context(
         sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
     )
-    persist_ctx = await _item_persist_context(
-        iis_rows[0].info_source_id if iis_rows else None, session
-    )
     fields_ctx = await _rep_fields_context(item, session)
     picker_ctx = await _rep_spec_picker_context(item, session)
 
@@ -597,7 +585,6 @@ async def detail_info_item(
             **org_ctx,
             **capture_ctx,
             **assignments_ctx,
-            **persist_ctx,
             **fields_ctx,
             **picker_ctx,
             "revisions": revisions,
@@ -1512,17 +1499,47 @@ async def _rep_spec_assignments_context(item_id: ULID, session: AsyncSession) ->
     ``tests/dashboard/test_partial_contracts.py`` now holds every render site
     to spreading this, including ones no test renders (archiver#219).
     """
-    irs_rows, rep_specs_by_id, latest_commands = await _load_active_rep_spec_assignments(
-        item_id, session
+    irs_rows, rep_specs_by_id, recent = await _load_active_rep_spec_assignments(item_id, session)
+    latest_commands = {aid: commands[0] for aid, commands in recent.items()}
+    item = await session.get(InfoItem, item_id)
+    destinations = build_destinations(
+        irs_rows,
+        rep_specs_by_id,
+        recent,
+        bag=dict(item.rep_fields or {}) if item is not None else {},
+        occasion=await preview_occasion(session, item_id),
+        org=await load_org_values(session, item) if item is not None else None,
+        cap=HISTORY_CAP,
     )
     return {
         "item_id": item_id,
-        "irs_rows": irs_rows,
-        "rep_specs_by_id": rep_specs_by_id,
+        "destinations": destinations,
         "latest_commands": latest_commands,
+        "replicate_warning": await _replicate_warning(item_id, session) if irs_rows else None,
         "poll": live_poll(latest_commands),
         "poll_interval_seconds": POLL_INTERVAL_SECONDS,
     }
+
+
+async def _replicate_warning(item_id: ULID, session: AsyncSession):
+    """The row warning: what *Replicate now* would read, when it deserves a look (archiver#654).
+
+    What remains of the Persistence block (#299) on this section. The revision
+    is the one ``issue_for_assignment`` reads, the active binding's latest; no
+    binding or no revision, no warning (Replicate now refuses those itself).
+    """
+    info_source_id = await session.scalar(
+        select(InfoItemSource.info_source_id).where(
+            InfoItemSource.info_item_id == item_id,
+            InfoItemSource.deactivated_at.is_(None),
+        )
+    )
+    if info_source_id is None:
+        return None
+    revision = await latest_revision_for_source(session, info_source_id)
+    if revision is None:
+        return None
+    return replicate_read_warning(revision, now=datetime.now(UTC))
 
 
 async def _render_rep_spec_assignments(
@@ -1587,6 +1604,47 @@ async def rep_spec_assignments_section(
     # never come from a cache: a stale body would freeze the section on a state
     # that reads as authoritative, which is the defect #212 exists to fix
     # wearing a different hat (CR 15).
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/{item_id}/rep-spec-assignments/{aid}/history", response_class=HTMLResponse)
+async def rep_spec_assignment_history(
+    item_id: str,
+    aid: str,
+    request: Request,
+    before: str = Query(default=""),
+    user=Depends(get_dashboard_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> HTMLResponse:
+    """HTMX: a destination's next ``HISTORY_PAGE`` earlier occasions after ``before`` (#654).
+
+    *Show more* in a row's history. It answers with table rows that replace the
+    *Show more* row, ending in another one while older occasions remain. It
+    reads only and fires nothing. A poll tick re-renders the history at its
+    first ``HISTORY_CAP``, which is documented: the poll runs only while a
+    command is open.
+    """
+    try:
+        item_ulid = ULID.from_str(item_id)
+        aid_ulid = ULID.from_str(aid)
+    except ValueError as e:
+        raise DashboardNotFound("Assignment not found") from e
+    assignment = await session.get(InfoItemRepSpec, aid_ulid)
+    if assignment is None or assignment.info_item_id != item_ulid:
+        raise DashboardNotFound("Assignment not found")
+    page = await commands_before(session, aid_ulid, before=before, limit=HISTORY_PAGE + 1)
+    response = _templates.TemplateResponse(
+        request,
+        "info_items/_rep_history_rows.html",
+        {
+            "user": user,
+            "item_id": item_ulid,
+            "assignment": assignment,
+            "commands": page[:HISTORY_PAGE],
+            "more": len(page) > HISTORY_PAGE,
+        },
+    )
     response.headers["Cache-Control"] = "no-store"
     return response
 

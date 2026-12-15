@@ -1,7 +1,8 @@
-"""InfoItem detail's persist readings: the Persistence block and Revision History (#299, #652).
+"""InfoItem detail's persist readings: Revision History and the Destinations row (#652, #654).
 
-Pure. ``persist_view`` takes one revision - the block's is the one *Replicate
-now* would read, the column's each listed one - and its digest's ledger rows
+Pure. ``persist_view`` takes one revision - each one Revision History lists
+(#652; the Persistence block that read only the latest went with #654) - and
+its digest's ledger rows
 (``persist_issuance.revision_store_commands``, or ``..._by_digest`` for the
 column's one batched read; newest first), and decides which reading applies.
 Every rule it rests on is the service's own predicate, called rather than
@@ -29,7 +30,7 @@ compares against ``MAX_REISSUES``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ulid import ULID
 
@@ -62,10 +63,15 @@ READ_PERMANENT = "permanent"
 READ_TEMP = "temp"
 READ_SKIP = "skip"
 
+# How close to its expiry a temp copy has to be before the Destinations row
+# warns (archiver#654). The cache's TTL runs about seven days on production, so
+# a day is a warning with time left to act on it, not a standing notice.
+EXPIRY_WARNING = timedelta(hours=24)
+
 
 @dataclass(frozen=True)
 class PersistView:
-    """What ``info_items/_persist_state.html`` renders for one revision."""
+    """One revision's persist reading, as Revision History's Persisted column renders it."""
 
     revision_id: ULID
     reading: str
@@ -127,3 +133,31 @@ def _reading(
     # this needs a revision written past both. Replication still reads its temp
     # copy, so it must not read "persisted".
     return UNSTAMPED
+
+
+@dataclass(frozen=True)
+class ReadWarning:
+    """Why the next *Replicate now* deserves a look: ``temp`` near expiry, or a ``skip``."""
+
+    kind: str
+    expires_at: datetime | None
+    skip_reason: str | None
+
+
+def replicate_read_warning(revision: SourceRevision, *, now: datetime) -> ReadWarning | None:
+    """The Destinations row warning for the revision *Replicate now* reads (archiver#654).
+
+    What remains of the Persistence block on the Replication section: nothing
+    while the copy is permanent or comfortably alive, a warning while the temp
+    copy expires within ``EXPIRY_WARNING`` or the occasion would be skipped.
+    The skip is ``blob_skip_reason``'s own answer, called, not restated.
+    """
+    if is_persisted(revision):
+        return None
+    expires_at = revision.content_cache_expires_at
+    skip = blob_skip_reason(revision, now=now)
+    if skip:
+        return ReadWarning(kind=READ_SKIP, expires_at=expires_at, skip_reason=skip)
+    if expires_at is not None and expires_at < now + EXPIRY_WARNING:
+        return ReadWarning(kind=READ_TEMP, expires_at=expires_at, skip_reason=None)
+    return None

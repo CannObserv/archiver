@@ -1,18 +1,23 @@
-{# Replication Specs assignments section — included by info_items/detail.html and
-   returned by three routes under /dashboard/info-items/{id}/rep-spec-assignments:
-   the GET (the poll, and the re-fetch on a sibling's `replicationChanged`,
-   archiver#308), deactivate (DELETE .../{aid}) and Replicate now (POST
-   .../{aid}/replicate), which the picker's prompt also posts. Each action re-renders the table + empty-state in one
-   swap and moves focus, because each destroys the clicked button (#81, #171
-   CR #37). Requires
-   `item_id`, `irs_rows`, `rep_specs_by_id`, `latest_commands`, `poll` and
-   `poll_interval_seconds` in context — all of them, from every render site.
-   `poll` was once read through `is defined`, and the one caller that omitted it
-   rendered a section that silently never polled: the defect #212 exists to fix,
-   reintroduced by the guard meant to be defensive (CR 13/14). Every site gets
-   them by spreading `_rep_spec_assignments_context`, and
-   tests/dashboard/test_partial_contracts.py enforces that - and fails on an
-   `is defined` or `default` read of any of them (#219). #}
+{# The Replication section's Destinations block (archiver#654; table #171) -
+   included by info_items/detail.html and returned by three routes under
+   /dashboard/info-items/{id}/rep-spec-assignments: the GET (the poll, and the
+   re-fetch on a sibling's `replicationChanged`, archiver#308), deactivate
+   (DELETE .../{aid}) and Replicate now (POST .../{aid}/replicate). Each action
+   re-renders the block in one swap and moves focus, because each destroys the
+   clicked button (#81, #171 CR #37). The id and routes are #171's, kept so the
+   swap and poll contracts below keep their targets.
+
+   Requires `item_id`, `destinations`, `latest_commands`, `replicate_warning`,
+   `poll` and `poll_interval_seconds` in context - all of them, from every
+   render site. `poll` was once read through `is defined`, and the one caller
+   that omitted it rendered a section that silently never polled: the defect
+   #212 exists to fix, reintroduced by the guard meant to be defensive (CR
+   13/14). Every site gets them by spreading `_rep_spec_assignments_context`,
+   and tests/dashboard/test_partial_contracts.py enforces that - and fails on
+   an `is defined` or `default` read of any of them (#219).
+
+   The lead sentence lives here, not in the section, because only an
+   assignment change alters it, and every one of those re-renders this block. #}
 {#- The section re-reads itself while a command is open (#212). Issuance is
    synchronous but closure arrives on `content.artifacts` a bus round trip
    later, so the swap that starts a replication is always too early to show its
@@ -35,9 +40,15 @@
      hx-swap="outerHTML"
      hx-sync="this:abort"
      hx-disinherit="hx-sync"{% endif %}>
-  <h3 id="ii-rep-spec-heading" tabindex="-1" style="margin-bottom:var(--space-2);font-size:1rem;">Replication Specs</h3>
-  {#- Re-read on a sibling's `replicationChanged` (archiver#308): the picker's
-     Assign adds a row. On a hidden element rather than the wrapper, so the
+  {% if destinations %}
+  <p class="text-sm" style="margin:0 0 var(--space-2);">Each new revision is copied to the destinations below. <strong>Replicate now</strong> sends the latest revision.</p>
+  {% else %}
+  <p class="text-sm text-muted" style="margin:0 0 var(--space-2);">Not replicated. Add a destination to publish this item's revisions.</p>
+  {% endif %}
+  <h3 id="ii-rep-spec-heading" tabindex="-1" style="margin-bottom:var(--space-2);font-size:1rem;">Destinations{% if destinations %} ({{ destinations | length }}){% endif %}</h3>
+  {#- Re-read on a sibling's `replicationChanged` (archiver#308): Assign adds a
+     row, a Fields save moves a rendered path (#654). On a hidden element
+     rather than the wrapper, so the
      wrapper's poll attributes stay exactly the poll's (#212), and synced like
      a row action - `drop` on the wrapper - so the poll yields to it (#220).
      Skips its own source: a deactivate's response already swapped the table.
@@ -51,31 +62,26 @@
        hx-target="#ii-rep-spec-assignments"
        hx-swap="outerHTML"
        hx-sync="closest #ii-rep-spec-assignments:drop"
-       aria-label="Refresh the assignments on a change elsewhere in Replication"></div>
-  {% if irs_rows %}
-  <div class="table-scroll" tabindex="0" role="region" aria-label="Active Replication Spec assignments">
-    <table class="data-table" aria-label="Active Replication Spec assignments">
+       aria-label="Refresh the destinations on a change elsewhere in Replication"></div>
+  {% if destinations %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Destinations">
+    <table class="data-table" aria-label="Destinations">
       <thead>
         <tr>
           <th class="data-table__th">Spec</th>
-          <th class="data-table__th">Provider</th>
-          <th class="data-table__th">Activated</th>
-          <th class="data-table__th">Replication</th>
+          <th class="data-table__th">Destination</th>
+          <th class="data-table__th">Last run</th>
           <th class="data-table__th">Public URL</th>
           <th class="data-table__th">Actions</th>
         </tr>
       </thead>
       <tbody>
-        {% for assignment in irs_rows %}
-        {% set rep_spec = rep_specs_by_id.get(assignment.rep_spec_id) %}
-        {% set latest_command = latest_commands.get(assignment.id) %}
+        {% for d in destinations %}
         {% include "info_items/_rep_spec_row.html" %}
         {% endfor %}
       </tbody>
     </table>
   </div>
-  {% else %}
-  <p class="text-muted" style="margin-bottom:var(--space-3);">No active Replication Spec assignments.</p>
   {% endif %}
 
   {% if poll.stalled %}{{ replication_stalled_notice() }}{% endif %}

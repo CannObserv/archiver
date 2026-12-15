@@ -50,7 +50,12 @@
    The provenance line ends with what started the occasion (archiver#653):
    "automatic" for `trigger='revision'`, "manual" for Replicate now. A NULL
    trigger is a row from before #653 and gets no note at all, so an old row
-   never reads as either. #}
+   never reads as either.
+
+   Since archiver#654 it is each destination's *Last run*, on both screens: the
+   provenance line leads with the revision the occasion sent, linked, then the
+   command id and when. `replication_trigger` is the same note on its own, for
+   the history rows' Trigger column. #}
 {% set _REPLICATION_TRIGGER = {"revision": "automatic", "manual": "manual"} %}
 {% set _REPLICATION_BADGE = {
      "complete": "success",
@@ -69,13 +74,22 @@
       {% if command.detail %}title="{{ command.detail }}"{% endif %}>{{ command.reason }}</span>
 {%- endif %}
 <div class="text-muted text-xs" style="margin-top:var(--space-1);word-break:break-all;">
-  <code>{{ command.command_id }}</code>
-  · {% if command.closed_at %}{{ command.closed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}issued {{ command.issued_at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}
+  revision <a href="/dashboard/source-revisions/{{ command.source_revision_id }}"><code>{{ command.source_revision_id }}</code></a>
+  · <code>{{ command.command_id }}</code>
+  · {{ replication_when(command) }}
   {%- if command.trigger in _REPLICATION_TRIGGER %}
-  · <span data-replication-trigger="{{ command.trigger }}">{{ _REPLICATION_TRIGGER[command.trigger] }}</span>
+  · {{ replication_trigger(command) }}
   {%- endif %}
 </div>
 {%- endif -%}
+{%- endmacro %}
+
+{% macro replication_when(command) -%}
+{% if command.closed_at %}{{ command.closed_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}issued {{ command.issued_at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}
+{%- endmacro %}
+
+{% macro replication_trigger(command) -%}
+{% if command.trigger in _REPLICATION_TRIGGER %}<span data-replication-trigger="{{ command.trigger }}">{{ _REPLICATION_TRIGGER[command.trigger] }}</span>{% endif %}
 {%- endmacro %}
 
 {# One wording for a state both screens can be in (CR 16). The InfoItem hub and

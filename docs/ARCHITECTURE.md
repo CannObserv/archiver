@@ -39,7 +39,8 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                InfoItem detail's read-only capture block, #502;
                                wait_form.py — the browser wait's three fields, shared
                                by the Capture Policy and Fetch Mode cards, #615;
-                               persist_view.py — its Persistence block, #299;
+                               persist_view.py — Revision History's Persisted column, #652, and the
+                               Destinations row warning, #654;
                                replication_actions.py — manual-replication outcome→flash for
                                both screens offering it, and why a refusal is a 200, #171;
                                bus_triage.py — the Bus triage screen's outcome→flash per

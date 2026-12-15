@@ -1766,7 +1766,7 @@ async def test_deactivate_rep_spec_assignment(client, session):
     # Re-renders the assignments section (with focus move) rather than an empty 200 (#81 CR15).
     assert 'id="ii-rep-spec-assignments"' in r.text
     assert 'getElementById("ii-rep-spec-heading")' in r.text
-    assert "No active Replication Spec assignments." in r.text  # last one removed
+    assert "Not replicated. Add a destination" in r.text  # last one removed (#654 lead)
 
     await session.refresh(assignment)
     assert assignment.deactivated_at is not None
@@ -1815,7 +1815,7 @@ async def test_deactivate_one_of_several_rerenders_remaining(client, session):
     assert r.status_code == 200
     assert 'id="ii-rep-spec-assignments"' in r.text
     assert "Keep Spec" in r.text
-    assert "Drop Spec" not in r.text
+    assert "Not replicated." not in r.text
     assert "No active Replication Spec assignments." not in r.text
 
 
@@ -2021,7 +2021,7 @@ async def test_the_assignment_table_columns_line_up(client, session):
     # Split on the <table> tag, not on the label alone: since archiver#182 the
     # scroll region wrapping the table carries the same accessible name, so the
     # bare string matches twice and the first slice holds no <tbody> at all.
-    tag = '<table class="data-table" aria-label="Active Replication Spec assignments"'
+    tag = '<table class="data-table" aria-label="Destinations"'
     head, body = r.text.split(tag)[1].split("</table>")[0].split("<tbody>")
     assert head.count('class="data-table__th"') == body.count('class="data-table__cell')
 
@@ -2233,7 +2233,8 @@ async def test_the_replicate_button_disables_itself_in_flight(client, session):
     r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
 
     assert r.status_code == 200
-    replicate_button = r.text.split("Replicate now")[0].rsplit("<button", 1)[1]
+    # By its label: since #654 the lead sentence names Replicate now first.
+    replicate_button = r.text.split('aria-label="Replicate assignment')[0].rsplit("<button", 1)[1]
     assert 'hx-disabled-elt="this"' in replicate_button
     assert 'hx-target="#ii-rep-spec-assignments"' in replicate_button
 
