@@ -54,11 +54,6 @@ async def latest_commands_by_assignment(
     return {command.info_item_rep_spec_id: command for command in result.scalars()}
 
 
-def _newest_first():
-    """The occasion order every reader here shares: ``issued_at``, then ``command_id``."""
-    return (ReplicationCommand.issued_at.desc(), ReplicationCommand.command_id.desc())
-
-
 async def recent_commands_by_assignment(
     session: AsyncSession, assignment_ids: Sequence[ULID], *, limit: int
 ) -> dict[ULID, list[ReplicationCommand]]:
@@ -74,7 +69,10 @@ async def recent_commands_by_assignment(
         return {}
     rank = (
         func.row_number()
-        .over(partition_by=ReplicationCommand.info_item_rep_spec_id, order_by=_newest_first())
+        .over(
+            partition_by=ReplicationCommand.info_item_rep_spec_id,
+            order_by=(ReplicationCommand.issued_at.desc(), ReplicationCommand.command_id.desc()),
+        )
         .label("rank")
     )
     ranked = (
@@ -86,7 +84,11 @@ async def recent_commands_by_assignment(
         select(ReplicationCommand)
         .join(ranked, ranked.c.command_id == ReplicationCommand.command_id)
         .where(ranked.c.rank <= limit)
-        .order_by(ReplicationCommand.info_item_rep_spec_id, *_newest_first())
+        .order_by(
+            ReplicationCommand.info_item_rep_spec_id,
+            ReplicationCommand.issued_at.desc(),
+            ReplicationCommand.command_id.desc(),
+        )
     )
     recent: dict[ULID, list[ReplicationCommand]] = {}
     for command in result.scalars():
@@ -120,7 +122,7 @@ async def commands_before(
             tuple_(ReplicationCommand.issued_at, ReplicationCommand.command_id)
             < tuple_(anchor.issued_at, anchor.command_id),
         )
-        .order_by(*_newest_first())
+        .order_by(ReplicationCommand.issued_at.desc(), ReplicationCommand.command_id.desc())
         .limit(limit)
     )
     return list(result.scalars())
