@@ -97,9 +97,7 @@ it, and neither works alone.
 405, and any `raise_envelope` a dashboard route makes),
 `RequestValidationError` (a `Form(...)` field that never arrived - the one arm
 the pagination clamp ([SCREENS.md](SCREENS.md)) cannot close), and `DBAPIError`
-(archiver#650: a NUL byte Postgres refused is a **400** page, or a toast on a
-partial, with no incident id since it is the operator's input; any other
-database error is re-raised to the crash arm). Each wrapper *delegates* the
+(a NUL: a 400, no incident id; [CONVENTIONS.md](CONVENTIONS.md) § Error envelope). Each wrapper *delegates* the
 non-dashboard case back to the API handler: there is one handler slot per
 exception class app-wide, so adding rather than wrapping would have answered the
 SDK with HTML. `register_dashboard(app)` must
