@@ -976,7 +976,7 @@ async def add_identifier(
 
     The value is trimmed (a paste carries whitespace) and NUL-free, as every
     dashboard text input; nothing left is a 422. The slug loses any NUL too,
-    which Postgres would refuse with a 500, so a forged one is an unknown type.
+    which Postgres refuses, so a forged one reads as an unknown type, inline.
     A pair the item already holds changes nothing. Success re-renders the row,
     the type just used still selected, focus back in the value input.
     """

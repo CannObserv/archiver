@@ -25,6 +25,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.main import app as real_app
@@ -408,3 +409,79 @@ def test_dashboard_handlers_are_the_installed_ones():
     assert installed[StarletteHTTPException] is dashboard_errors.dashboard_http_exception
     assert installed[RequestValidationError] is dashboard_errors.dashboard_request_validation
     assert installed[DashboardNotFound] is dashboard_errors.dashboard_not_found
+    assert installed[DBAPIError] is dashboard_errors.dashboard_database_error
+
+
+# ---------------------------------------------------------------------------
+# Text Postgres cannot store (archiver#650)
+# ---------------------------------------------------------------------------
+
+_NUL_MESSAGE = "held a character that cannot be stored"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sqlstate", ["22021", "22P05"])
+async def test_a_nul_the_database_refuses_is_a_400_page(boom_client, sqlstate):
+    r = await boom_client.get(f"/dashboard/db/{sqlstate}")
+
+    assert r.status_code == 400
+    assert r.headers["content-type"].startswith("text/html")
+    assert _NUL_MESSAGE in r.text
+    assert _LEAK not in r.text
+    # An input error, not a crash: no incident to look up.
+    assert "Incident" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_partial_nul_refusal_toasts(boom_client):
+    r = await boom_client.get("/dashboard/db/22021", headers={"HX-Request": "true"})
+
+    assert r.status_code == 400
+    flash = _flash(r)
+    assert flash["level"] == "error"
+    assert _NUL_MESSAGE in flash["body"]
+
+
+@pytest.mark.asyncio
+async def test_a_nul_refusal_logs_a_warning_not_a_traceback(boom_client, monkeypatch):
+    logger = MagicMock()
+    monkeypatch.setattr(dashboard_errors, "logger", logger)
+
+    await boom_client.get("/dashboard/db/22021")
+
+    logger.warning.assert_called_once()
+    assert logger.warning.call_args.kwargs["extra"] == {
+        "path": "/dashboard/db/22021",
+        "sqlstate": "22021",
+    }
+    logger.exception.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_any_other_database_error_is_still_the_crash_page(boom_client):
+    r = await boom_client.get("/dashboard/db/23505")
+
+    assert r.status_code == 500
+    assert "Something went wrong" in r.text
+    assert _incident_id(r.text)
+    assert _LEAK not in r.text
+
+
+@pytest.mark.asyncio
+async def test_an_api_nul_refusal_is_still_the_json_envelope(boom_client):
+    r = await boom_client.get("/api/v1/db/22021")
+
+    assert r.status_code == 422
+    assert r.json()["detail"]["message"] == "text may not contain a NUL character"
+
+
+@pytest.mark.asyncio
+async def test_real_app_nul_in_a_path_param_is_a_400_page(client):
+    # The domain name is bound in `Domain.name == name` before anything else.
+    r = await client.get(
+        "/dashboard/domains/a%00b",
+        headers={"X-ExeDev-UserID": "ext-err", "X-ExeDev-Email": "err@example.com"},
+    )
+
+    assert r.status_code == 400
+    assert _NUL_MESSAGE in r.text

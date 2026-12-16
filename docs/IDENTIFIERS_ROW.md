@@ -61,7 +61,7 @@ display name:
 |---|---|
 | blank (or only NUL) | "No value given." |
 | over 1024 characters | "Not added: longer than 1024 characters." |
-| `unknown_identifier_type` (a forged slug; a NUL in it is dropped first, as Postgres would 500) | "Not added: unknown identifier type '…'." |
+| `unknown_identifier_type` (a forged slug; a NUL in it is dropped first, so it reads as unknown) | "Not added: unknown identifier type '…'." |
 | `identifier_value_invalid` | "Not added: that is not a valid CO ULID. It must match …", the pattern |
 | `identifier_taken` | "Not added: CO ULID … is held by another item." and **Open** *holder's name*, a link to it |
 | `identifier_conflict` | "Not added: this item already holds CO ULID …, and a CO ULID takes one value per item." |

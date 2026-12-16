@@ -700,6 +700,22 @@ async def test_update_notes_returns_200_or_redirect(client, session):
     assert r.status_code in (200, 303)
 
 
+@pytest.mark.asyncio
+async def test_a_nul_in_notes_is_refused_not_a_500(client, session):
+    """Postgres text refuses a NUL; the error layer answers it once (#650)."""
+    session.add(_make_domain("notes-nul.example.com"))
+    await session.flush()
+
+    r = await client.post(
+        "/dashboard/domains/notes-nul.example.com/notes",
+        headers={**_HEADERS, "HX-Request": "true"},
+        data={"notes": "before\x00after"},
+    )
+
+    assert r.status_code == 400
+    assert "cannot be stored" in r.headers["HX-Trigger"]
+
+
 # ---------------------------------------------------------------------------
 # Header panel — Open button + notes (#176)
 # ---------------------------------------------------------------------------

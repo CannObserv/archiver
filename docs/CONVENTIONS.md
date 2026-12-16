@@ -101,6 +101,12 @@ exception handlers in `register_error_handlers(app)` wrap any FastAPI-raised
 HTTPException (unmatched route 404, 405) or uncaught Exception (500) into the
 envelope. See archiver#15.
 
+**A NUL byte is a 422, caught once** (archiver#650): `database_error_handler`
+answers Postgres' refusal (SQLSTATE `22021` in `text`, `22P05` in `jsonb`) with
+`kind="body"` and one error, path `""` (the driver names no column), code
+`nul_character`, logged at WARNING without a traceback; any
+other `DBAPIError` is re-raised to the 500. No route guards NUL field by field.
+
 **Except on `/dashboard`.** Those paths answer a browser, and JSON is unreadable
 to one - htmx will not even swap it. `register_dashboard(app)` therefore
 installs wrappers (`src/dashboard/errors.py`) that render HTML for a dashboard

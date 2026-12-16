@@ -91,12 +91,13 @@ covers nearly every interaction, so before #178 a failed request did *nothing at
 all*: no error, no change, no clue the click was even received. Two halves fix
 it, and neither works alone.
 
-**Server - `src/dashboard/errors.py`.** Three exception classes are wrapped so a
+**Server - `src/dashboard/errors.py`.** Four exception classes are wrapped so a
 `/dashboard` path gets HTML where the API keeps its JSON envelope: `Exception`
 (the crash), `StarletteHTTPException` (FastAPI's own 404 on a mistyped URL, its
-405, and any `raise_envelope` a dashboard route makes), and
+405, and any `raise_envelope` a dashboard route makes),
 `RequestValidationError` (a `Form(...)` field that never arrived - the one arm
-the pagination clamp ([SCREENS.md](SCREENS.md)) cannot close). Each wrapper *delegates* the
+the pagination clamp ([SCREENS.md](SCREENS.md)) cannot close), and `DBAPIError`
+(a NUL: a 400, no incident id; [CONVENTIONS.md](CONVENTIONS.md) § Error envelope). Each wrapper *delegates* the
 non-dashboard case back to the API handler: there is one handler slot per
 exception class app-wide, so adding rather than wrapping would have answered the
 SDK with HTML. `register_dashboard(app)` must
