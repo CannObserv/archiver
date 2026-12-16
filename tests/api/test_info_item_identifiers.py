@@ -576,6 +576,67 @@ async def test_deleting_the_item_frees_its_co_ulid(client):
 
 
 # ---------------------------------------------------------------------------
+# A NUL byte (archiver#669, caught once by #650's handler)
+# ---------------------------------------------------------------------------
+
+_NUL_REFUSAL = {"kind": "body", "message": "text may not contain a NUL character", "errors": []}
+
+
+async def test_a_nul_in_an_added_type_slug_is_a_422(client):
+    item = await _create(client)
+
+    resp = await client.post(
+        f"/api/v1/info-items/{item['info_item_id']}/identifiers",
+        headers=HEADERS,
+        json={"type_slug": "co\x00ulid", "value": ULID_A},
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == _NUL_REFUSAL
+
+
+async def test_a_nul_in_a_free_form_value_is_a_422(client):
+    # No pattern to refuse it first: the value reaches the insert.
+    await _add_type(client, "wa_bill")
+    item = await _create(client)
+
+    resp = await client.post(
+        f"/api/v1/info-items/{item['info_item_id']}/identifiers",
+        headers=HEADERS,
+        json={"type_slug": "wa_bill", "value": "HB\x001001"},
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == _NUL_REFUSAL
+
+
+async def test_a_nul_in_a_create_s_type_slug_is_a_422(client):
+    resp = await client.post(
+        "/api/v1/info-items",
+        headers=HEADERS,
+        json={"name": "Item", "identifiers": [{"type_slug": "co\x00ulid", "value": ULID_A}]},
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == _NUL_REFUSAL
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"identifier_type": "co\x00ulid", "identifier_value": ULID_A},
+        {"identifier_type": "co_ulid", "identifier_value": "01M4\x00"},
+    ],
+    ids=["type", "value"],
+)
+async def test_a_nul_in_the_lookup_is_a_422(client, params):
+    resp = await client.get("/api/v1/info-items", headers=HEADERS, params=params)
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == _NUL_REFUSAL
+
+
+# ---------------------------------------------------------------------------
 # The contract
 # ---------------------------------------------------------------------------
 

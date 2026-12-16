@@ -6,10 +6,27 @@ endpoints that deliberately raise / 404 / 405 without touching production routes
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
+import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DBAPIError
 
+from src.api import errors as api_errors
 from src.api.errors import register_error_handlers
+
+
+class _DriverError(Exception):
+    """A stand-in for asyncpg's error as SQLAlchemy wraps it: it carries ``sqlstate``."""
+
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(f"driver error {sqlstate}: a bound 'secret' parameter")
+        self.sqlstate = sqlstate
+
+
+def _db_error(sqlstate: str) -> DBAPIError:
+    return DBAPIError("SELECT :p", {"p": "secret"}, _DriverError(sqlstate))
 
 
 def _build_app() -> FastAPI:
@@ -36,6 +53,10 @@ def _build_app() -> FastAPI:
     @router.get("/boom")
     def _boom():
         raise RuntimeError("internal kaboom")
+
+    @router.get("/db/{sqlstate}")
+    def _db(sqlstate: str):
+        raise _db_error(sqlstate)
 
     app.include_router(router)
     return app
@@ -141,3 +162,55 @@ def test_handler_handles_non_string_non_envelope_detail():
     body = r.json()
     assert body["detail"]["kind"] == "lookup"
     assert body["detail"]["message"] == "Not Found"  # http.HTTPStatus(404).phrase
+
+
+# ---------------------------------------------------------------------------
+# Text Postgres cannot store (archiver#650)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sqlstate",
+    [
+        "22021",  # character_not_in_repertoire: a NUL bound as text
+        "22P05",  # untranslatable_character: a NUL (\u0000) inside jsonb
+    ],
+)
+def test_text_postgres_cannot_store_is_a_422_envelope(sqlstate):
+    client = TestClient(_build_app(), raise_server_exceptions=False)
+    r = client.get(f"/db/{sqlstate}")
+    assert r.status_code == 422
+    assert r.json()["detail"] == {
+        "kind": "body",
+        "message": "text may not contain a NUL character",
+        "errors": [],
+    }
+
+
+def test_the_refusal_never_leaks_the_driver_message():
+    client = TestClient(_build_app(), raise_server_exceptions=False)
+    r = client.get("/db/22021")
+    assert "secret" not in r.text
+
+
+def test_the_refusal_logs_a_warning_not_a_traceback(monkeypatch):
+    logger = MagicMock()
+    monkeypatch.setattr(api_errors, "logger", logger)
+    client = TestClient(_build_app(), raise_server_exceptions=False)
+
+    client.get("/db/22021")
+
+    logger.warning.assert_called_once()
+    assert logger.warning.call_args.kwargs["extra"] == {"path": "/db/22021", "sqlstate": "22021"}
+    logger.exception.assert_not_called()
+
+
+def test_any_other_database_error_is_still_the_500():
+    client = TestClient(_build_app(), raise_server_exceptions=False)
+    r = client.get("/db/23505")
+    assert r.status_code == 500
+    assert r.json()["detail"] == {
+        "kind": "server",
+        "message": "internal server error",
+        "errors": [],
+    }

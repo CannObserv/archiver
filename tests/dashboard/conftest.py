@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI, Form
 from fastapi.responses import PlainTextResponse
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import DBAPIError
 
 from src.api.deps import get_redis_client
 from src.api.errors import raise_envelope, register_error_handlers
@@ -188,6 +189,19 @@ def bind_source():
 BOOM_LEAK = "connection to fintel.example refused (password=hunter2)"
 
 
+class _DriverError(Exception):
+    """asyncpg's error as SQLAlchemy wraps it: what the handler reads is ``sqlstate``."""
+
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(f"driver error {sqlstate}: {BOOM_LEAK}")
+        self.sqlstate = sqlstate
+
+
+def db_error(sqlstate: str) -> DBAPIError:
+    """A database error with ``sqlstate``, as a failed statement raises it (#650)."""
+    return DBAPIError("SELECT :p", {"p": BOOM_LEAK}, _DriverError(sqlstate))
+
+
 @pytest.fixture
 def boom_app() -> FastAPI:
     """An app wired like the real one, with routes that fail on demand.
@@ -221,6 +235,14 @@ def boom_app() -> FastAPI:
     @app.get("/api/v1/boom")
     async def _api_boom() -> PlainTextResponse:
         raise RuntimeError(BOOM_LEAK)
+
+    @app.get("/dashboard/db/{sqlstate}")
+    async def _dashboard_db(sqlstate: str) -> PlainTextResponse:
+        raise db_error(sqlstate)
+
+    @app.get("/api/v1/db/{sqlstate}")
+    async def _api_db(sqlstate: str) -> PlainTextResponse:
+        raise db_error(sqlstate)
 
     return app
 
