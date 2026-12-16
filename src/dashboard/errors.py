@@ -9,13 +9,15 @@ straight back to `src/api/errors.py`. Registration order is load-bearing -
 `register_dashboard(app)` runs after `register_error_handlers(app)` in
 `src/api/main.py`, so these wrappers are the ones installed.
 
-Three classes are wrapped, because all three answer a browser today:
+Four classes are wrapped, because all four answer a browser today:
 
 * ``Exception`` - the crash the issue was filed about.
 * ``StarletteHTTPException`` - FastAPI's own 404 on a mistyped `/dashboard/...`
   URL, its 405, and any ``raise_envelope`` a dashboard route makes.
 * ``RequestValidationError`` - the one arm `src/dashboard/pagination.py` could
   not close by clamping: a `Form(...)` field that never arrives.
+* ``DBAPIError`` - a NUL byte Postgres refuses (archiver#650): a 400 page, not
+  the crash. Any other database error is re-raised to the ``Exception`` arm.
 
 **Shape depends on the request.** A *partial* htmx request (a poll, a row save)
 gets `_error_body.html` alone: its body is discarded or retargeted into part of
@@ -48,12 +50,15 @@ import secrets
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.errors import (
+    database_error_handler,
     http_exception_handler,
     request_validation_handler,
     unhandled_exception_handler,
+    unstorable_text_sqlstate,
 )
 from src.core.logging import get_logger
 from src.dashboard.build_header import build_headers, is_dashboard_path
@@ -220,12 +225,39 @@ async def dashboard_request_validation(request: Request, exc: RequestValidationE
     return _render(request, status_code=422, message=message)
 
 
+_UNSTORABLE_MESSAGE = (
+    "That input held a character that cannot be stored (a NUL byte), so nothing was "
+    "saved. Remove it and try again."
+)
+
+
+async def dashboard_database_error(request: Request, exc: DBAPIError) -> Response:
+    """A NUL Postgres refused: a 400 page, or a toast for a partial (archiver#650).
+
+    The operator's input, not a crash, so no incident id and a WARNING without a
+    traceback. A dashboard free-text filter never gets here: ``free_text`` drops
+    the NUL first, so a paste still searches. Any other database error is
+    re-raised to the ``Exception`` arm, the crash page and its incident id.
+    """
+    if not _is_dashboard(request):
+        return await database_error_handler(request, exc)
+    sqlstate = unstorable_text_sqlstate(exc)
+    if sqlstate is None:
+        raise exc
+    logger.warning(
+        "Refused text Postgres cannot store (a NUL) on a dashboard route",
+        extra={"path": request.url.path, "sqlstate": sqlstate},
+    )
+    return _render(request, status_code=400, message=_UNSTORABLE_MESSAGE)
+
+
 async def dashboard_not_found(request: Request, exc: DashboardNotFound) -> Response:
     """A dashboard route's own "no such row" - its message is the page's."""
     return _render(request, status_code=404, message=exc.message)
 
 
 __all__ = [
+    "dashboard_database_error",
     "dashboard_http_exception",
     "dashboard_not_found",
     "dashboard_request_validation",

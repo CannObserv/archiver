@@ -5,8 +5,9 @@
 non-blank, at most 200 characters, and free of control characters.
 ``InfoItemCreate`` declares the same length limit; a test pins the two
 together. The control-character refusal is stricter than the API's create: a
-NUL is refused by Postgres (a 500), and a newline or tab breaks the heading,
-the page title and a notice's subject (the tag rule's precedent, #362).
+NUL is refused by Postgres (the error layer's generic 422/400, archiver#650),
+and a newline or tab breaks the heading, the page title and a notice's
+subject (the tag rule's precedent, #362).
 
 **The write** (the caller commits) locks the row ``FOR NO KEY UPDATE`` - the tag
 service's lock - so the old name it reports is the one it actually replaced:

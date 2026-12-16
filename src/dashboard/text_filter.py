@@ -1,9 +1,10 @@
 """A dashboard free-text filter's value, safe to bind (archiver#649 CR 1).
 
-Postgres ``text`` refuses a NUL byte: bound into a ``LIKE`` it raised
-``CharacterNotInRepertoireError``, and the list 500ed. A pasted ``%00`` is
-noise, not a search term, so it is dropped, as the dashboard drops any filter
-value it can't use (docs/SCREENS.md: it clamps where the API 422s).
+Postgres ``text`` refuses a NUL byte: bound into a ``LIKE`` it raises
+``CharacterNotInRepertoireError``, which the error layer answers with a 400
+page (archiver#650). A pasted ``%00`` is noise, not a search term, so a filter
+drops it and still searches, as the dashboard drops any filter value it can't
+use (docs/SCREENS.md: it clamps where the API 422s).
 """
 
 

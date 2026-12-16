@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.core.logging import get_logger
@@ -214,11 +215,44 @@ async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONRespons
     return JSONResponse(status_code=500, content={"detail": env.model_dump(exclude_none=True)})
 
 
+# Postgres refuses a NUL byte in what a request sent, under one of two SQLSTATEs:
+# 22021 (character_not_in_repertoire) for a NUL bound as text, 22P05
+# (untranslatable_character) for a ``\u0000`` inside jsonb. Both are the
+# client's input, so a 422, caught once here rather than field by field
+# (archiver#650): the driver names no column, so the envelope names no field.
+UNSTORABLE_TEXT_SQLSTATES = frozenset({"22021", "22P05"})
+UNSTORABLE_TEXT_MESSAGE = "text may not contain a NUL character"
+
+
+def unstorable_text_sqlstate(exc: DBAPIError) -> str | None:
+    """The SQLSTATE when ``exc`` is Postgres refusing a NUL, else ``None``."""
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    return sqlstate if sqlstate in UNSTORABLE_TEXT_SQLSTATES else None
+
+
+async def database_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+    """A NUL Postgres refused: a 422 envelope, logged at WARNING (archiver#650).
+
+    Any other database error is re-raised, so it reaches the ``Exception``
+    handler and its 500 exactly as before this handler existed.
+    """
+    sqlstate = unstorable_text_sqlstate(exc)
+    if sqlstate is None:
+        raise exc
+    logger.warning(
+        "Refused text Postgres cannot store (a NUL)",
+        extra={"path": request.url.path, "sqlstate": sqlstate},
+    )
+    env = ErrorEnvelope(kind="body", message=UNSTORABLE_TEXT_MESSAGE, errors=[])
+    return JSONResponse(status_code=422, content={"detail": env.model_dump(exclude_none=True)})
+
+
 def register_error_handlers(app: FastAPI) -> None:
-    """Attach the three global handlers to ``app``.
+    """Attach the global handlers to ``app``.
 
     Must be called once during app construction, *after* ``app = FastAPI(...)``.
     """
     app.add_exception_handler(RequestValidationError, request_validation_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(DBAPIError, database_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
