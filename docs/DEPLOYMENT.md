@@ -71,15 +71,8 @@ In order, each step refusing before anything switches:
 1. **CI gate** (D6): the newest `push` run of `ci.yml` on `main` for exactly that commit,
    every job `success`, `lint test` among them; jobs `merge-check` skipped pass only by
    origin/main's `scripts/ci_tested.sh` (#460). Pending waits up to 10 min; a commit with
-   no run (not the tip of its push) is refused. **Authenticated when the deploy has a token**
-   (#672): `DEPLOY_GITHUB_TOKEN`, else `GH_TOKEN` (an agent shell has it from `gh-env.sh`),
-   else anonymous. The token goes in a header curl reads from a `0600` file, never on a
-   command line (#620), and the `ci_tested.sh` evidence call gets it as `CI_TESTED_TOKEN`;
-   nothing else the deploy runs inherits it. Anonymous still works, but its 60 requests an
-   hour are not this host's: GitHub counts them against exe.dev's outbound address, which
-   other VMs share, and on 2026-12-16 #671's deploy found them spent after 2 polls of its
-   own. The journal's `CI passed` line ends `GitHub: authenticated (<variable>)` or
-   `GitHub: anonymous`, so a rate-limit refusal can be traced to its budget.
+   no run (not the tip of its push) is refused. **With a token if any** (#672, table below;
+   anonymous shares exe.dev's 60/h), never on argv; `CI passed` ends `GitHub: <mode>`.
 2. **Build** `releases/<build>`, or reuse a finished one whose venv imports: `git archive`;
    `uv sync --locked --no-dev` through the release's `scripts/co-pypi.sh`, its key named by
    `/etc/archiver/deploy.env` (§ The co-pypi index); one Alembic head; **every unit's
@@ -131,7 +124,7 @@ fails every later PR until it is ([clients/python/README.md](../clients/python/R
 | `ARCHIVER_DEPLOY_PROBE_WAIT_SECONDS` | `90` | how long to wait out a running bus-health pass |
 | `ARCHIVER_DEPLOY_CI_WAIT_SECONDS` / `_POLL_SECONDS` | `600` / `30` | the CI gate's wait |
 | `ARCHIVER_DEPLOY_PYTHON` | `/usr/bin/python3.12` | the interpreter each venv is built on |
-| `DEPLOY_GITHUB_TOKEN`, else `GH_TOKEN` | unset: anonymous | the CI gate's GitHub token (#672); needs only Actions: read on this repo. A fine-grained read-only token is narrower than `GH_TOKEN`, which can write here; the operator mints one. Never in `/etc/archiver/` or a unit |
+| `DEPLOY_GITHUB_TOKEN`, else `GH_TOKEN` | unset: anonymous | the CI gate's token (#672); Actions: read suffices. Never in `/etc/archiver/` or a unit |
 
 **Hand-run alembic against production is refused** unless `ARCHIVER_ALLOW_PRODUCTION_DB=1`
 (D9); against dev, unset `ARCHIVER_DATABASE_URL` and set `DATABASE_URL` to the dev URL.
@@ -349,7 +342,7 @@ lines, an optional `export ` prefix and matched quotes; nothing expands or spans
 
 | Reader | Loads | Exports |
 |---|---|---|
-| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to each agent Bash call (#620), to that hook, and so to `deploy.sh`'s CI gate (#672) |
+| `gh-env.sh` hook; refresh-hook registration (#466) | the repo `.env`, via `scripts/env-value.sh` | `GH_TOKEN`: to each agent Bash call (#620), to that hook |
 | An agent shell (AGENTS.md § Environment Files) | the repo `.env` | what the command needs |
 | `scripts/pre-ship.sh` | the repo `.env` | `TEST_DATABASE_URL` |
 | `scripts/dev_server.sh` | the repo `.env` | `ARCHIVER_DEV_*`, `TEST_DATABASE_URL` |
