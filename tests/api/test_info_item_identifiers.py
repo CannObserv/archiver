@@ -579,7 +579,12 @@ async def test_deleting_the_item_frees_its_co_ulid(client):
 # A NUL byte (archiver#669, caught once by #650's handler)
 # ---------------------------------------------------------------------------
 
-_NUL_REFUSAL = {"kind": "body", "message": "text may not contain a NUL character", "errors": []}
+_NUL = "text may not contain a NUL character"
+_NUL_REFUSAL = {
+    "kind": "body",
+    "message": _NUL,
+    "errors": [{"path": "", "message": _NUL, "code": "nul_character"}],
+}
 
 
 async def test_a_nul_in_an_added_type_slug_is_a_422(client):

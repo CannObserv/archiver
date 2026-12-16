@@ -180,10 +180,13 @@ def test_text_postgres_cannot_store_is_a_422_envelope(sqlstate):
     client = TestClient(_build_app(), raise_server_exceptions=False)
     r = client.get(f"/db/{sqlstate}")
     assert r.status_code == 422
+    # No field path (the driver names no column); a code, as every other 422 has.
     assert r.json()["detail"] == {
         "kind": "body",
         "message": "text may not contain a NUL character",
-        "errors": [],
+        "errors": [
+            {"path": "", "message": "text may not contain a NUL character", "code": "nul_character"}
+        ],
     }
 
 

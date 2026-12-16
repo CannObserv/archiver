@@ -219,9 +219,11 @@ async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONRespons
 # 22021 (character_not_in_repertoire) for a NUL bound as text, 22P05
 # (untranslatable_character) for a ``\u0000`` inside jsonb. Both are the
 # client's input, so a 422, caught once here rather than field by field
-# (archiver#650): the driver names no column, so the envelope names no field.
+# (archiver#650): the driver names no column, so its one error's path is the
+# request as a whole (""), with a code to switch on.
 UNSTORABLE_TEXT_SQLSTATES = frozenset({"22021", "22P05"})
 UNSTORABLE_TEXT_MESSAGE = "text may not contain a NUL character"
+UNSTORABLE_TEXT_CODE = "nul_character"
 
 
 def unstorable_text_sqlstate(exc: DBAPIError) -> str | None:
@@ -243,7 +245,11 @@ async def database_error_handler(request: Request, exc: DBAPIError) -> JSONRespo
         "Refused text Postgres cannot store (a NUL)",
         extra={"path": request.url.path, "sqlstate": sqlstate},
     )
-    env = ErrorEnvelope(kind="body", message=UNSTORABLE_TEXT_MESSAGE, errors=[])
+    env = ErrorEnvelope(
+        kind="body",
+        message=UNSTORABLE_TEXT_MESSAGE,
+        errors=[FieldError(path="", message=UNSTORABLE_TEXT_MESSAGE, code=UNSTORABLE_TEXT_CODE)],
+    )
     return JSONResponse(status_code=422, content={"detail": env.model_dump(exclude_none=True)})
 
 
