@@ -41,6 +41,8 @@ catalog row, not an endpoint. Tables and the database rules: [SCHEMA.md](SCHEMA.
   A create's refusals name the entry, `/identifiers/<i>/…`, and create nothing.
   `DELETE /info-items/{id}` cascades the item's identifiers, so its `co_ulid` is free for a
   re-registration.
+- **The dashboard** shows, adds and removes them on the item's Overview, and its list search finds an
+  item by one: [IDENTIFIERS_ROW.md](IDENTIFIERS_ROW.md).
 - **Not on the bus.** Identifiers are no announcement's business: no consumer reads one, and none
   of these writes emits.
 

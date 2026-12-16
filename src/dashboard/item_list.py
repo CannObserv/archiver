@@ -39,6 +39,7 @@ from sqlalchemy import Select, and_, case, func, or_, select
 from src.core.models import (
     Domain,
     InfoItem,
+    InfoItemIdentifier,
     InfoItemSource,
     InfoSource,
     SourceRevision,
@@ -223,6 +224,8 @@ def search_where(text: str) -> ColumnElement[bool]:
 
     A pasted URL also matches as ``canonicalize_url`` stores it (lowercased scheme
     and host, no fragment, single slashes); one that won't parse matches raw only.
+    An identifier value of any type matches only exactly, as the API's lookup
+    does (archiver#664): a semi-join, so the list stays one row per item.
     """
     terms = {text}
     if "://" in text:
@@ -233,6 +236,9 @@ def search_where(text: str) -> ColumnElement[bool]:
     return or_(
         InfoItem.name.icontains(text, autoescape=True),
         *(InfoSource.url.icontains(term, autoescape=True) for term in sorted(terms)),
+        InfoItem.info_item_id.in_(
+            select(InfoItemIdentifier.info_item_id).where(InfoItemIdentifier.value == text)
+        ),
     )
 
 

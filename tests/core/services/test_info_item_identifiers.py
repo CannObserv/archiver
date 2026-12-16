@@ -96,3 +96,23 @@ async def test_add_type_refuses_a_taken_slug_and_a_bad_pattern(session):
             immutable=False,
             value_pattern="[",
         )
+
+
+@pytest.mark.asyncio
+async def test_all_types_is_the_whole_catalog_by_slug(session):
+    """The dashboard's Add form offers every type (archiver#664)."""
+    await svc.add_type(
+        session,
+        slug="aa_first",
+        display_name="AA",
+        full_name="Sorts first",
+        one_item_per_value=False,
+        one_value_per_item=False,
+        immutable=False,
+        value_pattern=None,
+    )
+
+    slugs = [t.slug for t in await svc.all_types(session)]
+
+    assert slugs == sorted(slugs)
+    assert {"aa_first", "co_ulid"} <= set(slugs)

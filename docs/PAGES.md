@@ -116,7 +116,7 @@ each route.
 **GET `/dashboard/info-items/`** - paginated list (archiver#649).
 
 - **Filters apply themselves** (HTMX.md § *A list that filters itself*):
-  - **Search** (`q`) is a case-insensitive, literal (`%`/`_` escaped) substring of the title or the active source's URL. A pasted URL also matches in its canonical form. `name_contains` is the pre-#649 name, read when `q` is absent.
+  - **Search** (`q`) is a case-insensitive, literal (`%`/`_` escaped) substring of the title or the active source's URL. A pasted URL also matches in its canonical form. An identifier value (a pasted `co_ulid`) matches exactly (archiver#664, [IDENTIFIERS_ROW.md](IDENTIFIERS_ROW.md)). `name_contains` is the pre-#649 name, read when `q` is absent.
   - **Status** (`status=<key>`).
 - **Columns**, each sortable (HTMX.md § *A column that sorts*; `sort=name|source|status|last_observed|last_changed`, `dir=asc|desc`):
   - **Name**, a link to the item's detail page.
@@ -182,6 +182,8 @@ toast: [ORG_ROW.md](ORG_ROW.md). The entries below stay the inventory line for e
 **PUT `…/{id}/org`**, **GET `/dashboard/power-map/orgs`** - Organization row Link / Unlink and type-ahead (also the register wizard's, by `url`, #471): [ORG_ROW.md](ORG_ROW.md) (archiver#306).
 
 **POST `…/{id}/tags`**, **`…/{id}/tags/remove`** - Tags row add (comma-separated) and remove: [TAGS_ROW.md](TAGS_ROW.md) (archiver#362).
+
+**POST `…/{id}/identifiers`**, **`…/{id}/identifiers/{identifier_id}/remove`** - Identifiers row add (a catalog type and a value) and remove (a mutable type's only): [IDENTIFIERS_ROW.md](IDENTIFIERS_ROW.md) (archiver#664).
 
 **PUT `…/{id}/name`** - rename in place in the Overview's Name row; answers the row, the `<h1>` out of band and the page's `<title>` (suffix from `_title_suffix.html`, as `base.html`'s): [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md) (archiver#474).
 
