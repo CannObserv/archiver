@@ -121,6 +121,14 @@ unset ARCHIVER_DATABASE_URL DATABASE_URL ARCHIVER_DEV_DATABASE_URL \
 # and the co-pypi wrapper passes every UV_* variable on (#498 CR 4).
 unset UV_INDEX UV_DEFAULT_INDEX UV_INDEX_URL UV_EXTRA_INDEX_URL UV_FIND_LINKS \
   UV_INSECURE_HOST UV_INDEX_STRATEGY UV_KEYRING_PROVIDER UV_CONFIG_FILE
+# The CI gate asks GitHub with DEPLOY_GITHUB_TOKEN, else GH_TOKEN (an agent
+# shell's, from gh-env.sh), else anonymously (#672). Held unexported: nothing
+# the deploy runs inherits a GitHub token, and the gate sends it from a file.
+github_token="${DEPLOY_GITHUB_TOKEN:-}" github_mode="authenticated (DEPLOY_GITHUB_TOKEN)"
+[[ -n "$github_token" ]] || github_token="${GH_TOKEN:-}" github_mode="authenticated (GH_TOKEN)"
+[[ -n "$github_token" ]] || github_mode=anonymous
+export -n github_token github_mode
+unset DEPLOY_GITHUB_TOKEN GH_TOKEN GITHUB_TOKEN CI_TESTED_TOKEN
 
 [[ "$(id -u)" -eq 0 ]] && die "run as exedev, not root; the script sudoes where it needs to"
 
@@ -145,6 +153,14 @@ flock -n 9 || die "another deploy is running (it holds the lock on $ROOT)"
 
 backup="$(mktemp -d "${TMPDIR:-/tmp}/archiver-deploy.XXXXXX")"
 trap 'rm -rf "$backup" || :' EXIT
+
+# The token as a header curl reads from a file (-H @file), exedev's alone and
+# gone with $backup: never on a command line, where any user can read it (#620).
+github_auth=""
+if [[ -n "$github_token" ]]; then
+  github_auth="$backup/github-auth"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$github_token" >"$github_auth")
+fi
 
 # .env is what the units read, root:root 0600: systemd reads it before it drops
 # to the units' user, and exedev reads it only through sudo (archiver#339).
@@ -266,13 +282,16 @@ done < <(unit_credentials)
 
 # --- CI (status#11) --------------------------------------------------------
 
-# Unauthenticated: the repo is public, and 60 requests an hour per address
-# covers a deploy's 2 (22 waiting the full 600 s), 4 for a push run merge-check
-# skipped, and at most 6 (#460).
+# Authenticated when the deploy has a token (#672): 5,000 requests an hour, the
+# token's own. A deploy makes 2 (22 waiting the full 600 s), 4 for a push run
+# merge-check skipped, and at most 6 (#460). Anonymous is the fallback, and its
+# 60 an hour are not this host's: GitHub counts them against exe.dev's outbound
+# address, which other VMs share. On 2026-12-16 #671's deploy found them spent
+# (32.185.164.108, 0/60) after 2 polls of its own.
 github() { # <path>
-  local out
-  if out="$(curl -sS --fail-with-body --max-time 10 \
-    -H 'Accept: application/vnd.github+json' "$GITHUB_API/$1")"; then
+  local out args=(-sS --fail-with-body --max-time 10 -H 'Accept: application/vnd.github+json')
+  [[ -z "$github_auth" ]] || args+=(-H "@$github_auth")
+  if out="$(curl "${args[@]}" "$GITHUB_API/$1")"; then
     jq -e 'type == "object"' <<<"$out" >/dev/null 2>&1 ||
       die "GitHub's answer about $build's CI is not the JSON expected; nothing was built." \
         "Deploy again later, or pass --skip-ci."
@@ -280,8 +299,13 @@ github() { # <path>
     return
   fi
   out="$(jq -r '.message // empty' <<<"$out" 2>/dev/null)" || out=""
-  die "GitHub did not answer about $build's CI.${out:+ GitHub says: $out}" \
-    "Nothing was built; deploy again later, or pass --skip-ci."
+  local how="deploy again later, or pass --skip-ci"
+  if [[ -z "$github_auth" ]]; then
+    how="anonymous requests share exe.dev's 60 an hour: deploy again with DEPLOY_GITHUB_TOKEN"
+    how+=" (Actions: read) or GH_TOKEN set, or later. --skip-ci is for an emergency, not this"
+  fi
+  die "GitHub ($github_mode) did not answer about $build's CI.${out:+ GitHub says: $out}" \
+    "Nothing was built; $how."
 }
 
 push_run() {
@@ -335,13 +359,14 @@ skipped_run() { # <run> <jobs>
 
 # The evidence for a skipped run: the rule merge-check applied, re-applied now
 # and never taken on merge-check's word. origin/main's copy, as with this
-# script (CR 10), and unauthenticated like every call here.
+# script (CR 10), asked as every call here is: the token, if any, goes in as
+# CI_TESTED_TOKEN, an assignment (never argv), which the rule sends from a file.
 tested_evidence() { # <push run url>
   local rule evidence code=0
   rule="$(git -C "$SRC" show origin/main:scripts/ci_tested.sh 2>/dev/null)" ||
     die "merge-check skipped $build's jobs, and origin/main has no scripts/ci_tested.sh to check" \
       "why. Nothing was built; pass --skip-ci. Run: $1"
-  evidence="$(cd "$SRC" && env -u CI_TESTED_TOKEN bash -c "$rule" ci_tested "$sha")" || code=$?
+  evidence="$(cd "$SRC" && CI_TESTED_TOKEN="$github_token" bash -c "$rule" ci_tested "$sha")" || code=$?
   case "$code" in
     0) printf '%s\n' "$evidence" ;;
     1) die "CI did not pass for $build: merge-check skipped its jobs, and no passing pull_request" \
@@ -362,8 +387,8 @@ ci_gate() {
   if skipped_run "$run" "$jobs"; then
     evidence="$(tested_evidence "$url")" || exit 1
     evidence="$(jq -r '"\(.html_url) (tree \(.tree[:12]))"' <<<"$evidence")"
-    note "CI passed for $build on $evidence; merge-check skipped its push run: $url"
-    journal "live: CI passed for $build on $evidence; merge-check skipped its push run ($url)"
+    note "CI passed for $build on $evidence; merge-check skipped its push run: $url (GitHub: $github_mode)"
+    journal "live: CI passed for $build on $evidence; merge-check skipped its push run ($url); GitHub: $github_mode"
     return
   fi
   problems="$(jq -r --arg required "${CI_JOBS[*]}" '[
@@ -377,8 +402,8 @@ ci_gate() {
   local remedy="fix it on main"
   [[ "$conclusion" == cancelled ]] && remedy="re-run it from its page (a re-run counts), or deploy a newer commit"
   [[ -z "$problems" ]] || die "CI did not pass for $build: $problems. Nothing was built; $remedy. Run: $url"
-  note "CI passed for $build: $url"
-  journal "live: CI passed for $build ($url)"
+  note "CI passed for $build: $url (GitHub: $github_mode)"
+  journal "live: CI passed for $build ($url); GitHub: $github_mode"
 }
 
 if ((skip_ci)); then
