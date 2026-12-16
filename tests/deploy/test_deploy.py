@@ -1220,8 +1220,8 @@ class TestTheCIGate:
         assert "main" in workflow.get(True, workflow.get("on"))["push"]["branches"]
 
 
-TOKEN = "github_pat_not-a-real-token"
-OTHER_TOKEN = "ghp_also-not-a-real-token"
+TOKEN = "github_pat_NotARealToken_0"
+OTHER_TOKEN = "ghp_AlsoNotARealToken1"
 
 
 def assert_asked_with(world: World, token: str, *, calls: int) -> None:
@@ -1313,6 +1313,16 @@ class TestTheGitHubToken:
         assert f"replace {named}" in result.stderr
         assert "unset DEPLOY_GITHUB_TOKEN and GH_TOKEN" in result.stderr
         assert TOKEN not in result.stderr
+        assert_nothing_happened(world)
+
+    @pytest.mark.parametrize("bad", [f"{TOKEN}\r", f"{TOKEN}\nX-Evil: 1", f"Bearer {TOKEN}"])
+    def test_a_token_that_is_not_one_is_refused_by_name_before_github_is_asked(self, world, bad):
+        """CR 3: a stray CR or newline would corrupt the header, and read as a 401."""
+        result = world.run(GH_TOKEN=bad)
+        assert result.returncode == 1
+        assert "GH_TOKEN is not a GitHub token" in result.stderr
+        assert TOKEN not in result.stderr
+        assert not world.github_calls()
         assert_nothing_happened(world)
 
     def test_nothing_the_release_runs_inherits_a_token(self, world):

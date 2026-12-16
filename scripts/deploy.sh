@@ -127,6 +127,11 @@ unset UV_INDEX UV_DEFAULT_INDEX UV_INDEX_URL UV_EXTRA_INDEX_URL UV_FIND_LINKS \
 github_token="${DEPLOY_GITHUB_TOKEN:-}" github_var=DEPLOY_GITHUB_TOKEN
 [[ -n "$github_token" ]] || github_token="${GH_TOKEN:-}" github_var=GH_TOKEN
 [[ -n "$github_token" ]] || github_var=""
+# A token is [A-Za-z0-9_]: a stray CR or newline (a .env edited elsewhere) would
+# corrupt the header and read as a 401. The variable is named, never its value.
+[[ -z "$github_token" || "$github_token" =~ ^[A-Za-z0-9_]+$ ]] ||
+  die "$github_var is not a GitHub token (a character outside [A-Za-z0-9_]: a stray CR" \
+    "or newline?). Fix it, or unset DEPLOY_GITHUB_TOKEN and GH_TOKEN to ask anonymously"
 github_mode="${github_var:+authenticated ($github_var)}"
 github_mode="${github_mode:-anonymous}"
 export -n github_token github_var github_mode
