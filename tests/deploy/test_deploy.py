@@ -1297,6 +1297,24 @@ class TestTheGitHubToken:
         assert TOKEN not in result.stderr
         assert_nothing_happened(world)
 
+    @pytest.mark.parametrize(
+        ("fake", "named"),
+        [
+            ({"DEPLOY_GITHUB_TOKEN": TOKEN}, "DEPLOY_GITHUB_TOKEN"),
+            ({"GH_TOKEN": TOKEN}, "GH_TOKEN"),
+        ],
+        ids=["deploy-token", "gh-token"],
+    )
+    def test_a_token_github_refuses_is_named_not_waited_out(self, world, fake, named):
+        """CR 1: a 401 or 403 is the token: waiting will not help, nor --skip-ci."""
+        result = world.run(FAKE_CI_ERROR="Bad credentials", **fake)
+        assert result.returncode == 1
+        assert "Bad credentials" in result.stderr
+        assert f"replace {named}" in result.stderr
+        assert "unset DEPLOY_GITHUB_TOKEN and GH_TOKEN" in result.stderr
+        assert TOKEN not in result.stderr
+        assert_nothing_happened(world)
+
     def test_nothing_the_release_runs_inherits_a_token(self, world):
         assert_ok(world.run(FAKE_SCHEMA="behind", DEPLOY_GITHUB_TOKEN=TOKEN, GH_TOKEN=OTHER_TOKEN))
         uv = [c for c in world.calls() if c.startswith("uv ")]

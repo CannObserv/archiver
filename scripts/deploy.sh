@@ -124,10 +124,12 @@ unset UV_INDEX UV_DEFAULT_INDEX UV_INDEX_URL UV_EXTRA_INDEX_URL UV_FIND_LINKS \
 # The CI gate asks GitHub with DEPLOY_GITHUB_TOKEN, else GH_TOKEN (an agent
 # shell's, from gh-env.sh), else anonymously (#672). Held unexported: nothing
 # the deploy runs inherits a GitHub token, and the gate sends it from a file.
-github_token="${DEPLOY_GITHUB_TOKEN:-}" github_mode="authenticated (DEPLOY_GITHUB_TOKEN)"
-[[ -n "$github_token" ]] || github_token="${GH_TOKEN:-}" github_mode="authenticated (GH_TOKEN)"
-[[ -n "$github_token" ]] || github_mode=anonymous
-export -n github_token github_mode
+github_token="${DEPLOY_GITHUB_TOKEN:-}" github_var=DEPLOY_GITHUB_TOKEN
+[[ -n "$github_token" ]] || github_token="${GH_TOKEN:-}" github_var=GH_TOKEN
+[[ -n "$github_token" ]] || github_var=""
+github_mode="${github_var:+authenticated ($github_var)}"
+github_mode="${github_mode:-anonymous}"
+export -n github_token github_var github_mode
 unset DEPLOY_GITHUB_TOKEN GH_TOKEN GITHUB_TOKEN CI_TESTED_TOKEN
 
 [[ "$(id -u)" -eq 0 ]] && die "run as exedev, not root; the script sudoes where it needs to"
@@ -299,10 +301,14 @@ github() { # <path>
     return
   fi
   out="$(jq -r '.message // empty' <<<"$out" 2>/dev/null)" || out=""
-  local how="deploy again later, or pass --skip-ci"
+  local how
   if [[ -z "$github_auth" ]]; then
     how="anonymous requests share exe.dev's 60 an hour: deploy again with DEPLOY_GITHUB_TOKEN"
     how+=" (Actions: read) or GH_TOKEN set, or later. --skip-ci is for an emergency, not this"
+  else
+    how="deploy again later, or pass --skip-ci. A 401 or 403 is the token itself (expired,"
+    how+=" revoked, or no Actions: read): replace $github_var, or unset DEPLOY_GITHUB_TOKEN and"
+    how+=" GH_TOKEN to ask anonymously"
   fi
   die "GitHub ($github_mode) did not answer about $build's CI.${out:+ GitHub says: $out}" \
     "Nothing was built; $how."
