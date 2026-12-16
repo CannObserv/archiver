@@ -317,8 +317,9 @@ removes the error path rather than styling it.
 
 **A free-text filter drops a NUL byte** (archiver#649 CR 1): `free_text`
 (`src/dashboard/text_filter.py`) strips it, as Postgres `text` refuses one: a
-pasted `%00` still searches, where any other input carrying a NUL is a 400 page
-(archiver#650, [HTMX.md](HTMX.md) § Failures are surfaced, not swallowed). The Information Items `q`, Domains `q`, Information
+pasted `%00` still searches, where any other input that reaches the database
+with one is a 400 page (archiver#650, [HTMX.md](HTMX.md) § Failures are
+surfaced, not swallowed). The Information Items `q`, Domains `q`, Information
 Sources `url_contains` and the notification log's `item_name` read through it; a
 new free-text filter does too.
 
