@@ -28,8 +28,12 @@
 # Exits 0 with the evidence, {"id","html_url","tree"}, as one JSON line; 1 when
 # not tested, the reason on stderr; 2 when git or GitHub gave no usable answer.
 #
-# Unauthenticated unless CI_TESTED_TOKEN is set (CI's GITHUB_TOKEN), sent from a
-# file, never argv. Never GH_TOKEN: deploy.sh stays on the public 60 an hour.
+# Unauthenticated unless CI_TESTED_TOKEN is set, sent from a file, never argv.
+# The caller picks the token, never this script: CI's merge-check passes its
+# GITHUB_TOKEN, deploy.sh its own (DEPLOY_GITHUB_TOKEN, else GH_TOKEN; #672).
+# deploy.sh was anonymous until #672, budgeting 60 an hour per host; GitHub
+# counts them against exe.dev's shared outbound address instead (32.185.164.108
+# on 2026-12-16, spent by others when #671's deploy asked).
 # Calls: one runs list, then one jobs list per candidate, at most MAX_CANDIDATES.
 set -euo pipefail
 

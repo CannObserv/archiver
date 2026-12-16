@@ -312,7 +312,7 @@ class TestGitHub:
         assert not [x for x in log if x.startswith("argv") and TOKEN in x]
 
     def test_gh_token_is_never_borrowed(self, world):
-        """The operator's shell holds GH_TOKEN; deploy.sh stays unauthenticated."""
+        """The caller picks the token: deploy.sh passes its own as CI_TESTED_TOKEN (#672)."""
         world.runs(pr_run(5, world.head))
         world.jobs(5)
         world.run(GH_TOKEN=TOKEN, GITHUB_TOKEN=TOKEN)

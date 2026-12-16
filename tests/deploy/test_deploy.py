@@ -59,7 +59,8 @@ steer='^UV_(INDEX|DEFAULT_INDEX|INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS'
 steer+='|INSECURE_HOST|INDEX_STRATEGY|KEYRING_PROVIDER|CONFIG_FILE)='
 echo "uv $PWD ALLOW=${ARCHIVER_ALLOW_PRODUCTION_DB:-} URL=${ARCHIVER_DATABASE_URL:-}" \
   "GAC=${GOOGLE_APPLICATION_CREDENTIALS:-} PYDL=${UV_PYTHON_DOWNLOADS:-}" \
-  "STEER=$(env | grep -E "$steer" | tr '\n' ,) $*" \
+  "STEER=$(env | grep -E "$steer" | tr '\n' ,)" \
+  "GHTOK=${DEPLOY_GITHUB_TOKEN:+deploy}${GH_TOKEN:+gh}${CI_TESTED_TOKEN:+ci} $*" \
   >> "$FAKE_LOG"
 state_dir="$(dirname "$FAKE_LOG")"
 db="${ARCHIVER_DATABASE_URL##*/}"
@@ -192,6 +193,13 @@ url="${@: -1}"
 echo "curl $url" >> "$FAKE_LOG"
 [[ " $* " == *" -H @"* ]] && echo "curl-authenticated $url" >> "$FAKE_LOG"
 if [[ "$url" == https://api.github.com/* ]]; then
+  # #672: the whole command line, and each header read from a file as what it held.
+  echo "curl-argv $*" >> "$FAKE_LOG"
+  prev=""
+  for a in "$@"; do
+    [[ "$prev" == -H && "$a" == @* ]] && echo "curl-header-file $(cat "${a#@}")" >> "$FAKE_LOG"
+    prev="$a"
+  done
   ci="$(dirname "$FAKE_LOG")/ci"
   if [[ -n "${FAKE_CI_ERROR:-}" ]]; then
     [[ " $* " == *" --fail-with-body "* ]] && echo "{\"message\":\"$FAKE_CI_ERROR\"}"
@@ -1212,6 +1220,124 @@ class TestTheCIGate:
         assert "main" in workflow.get(True, workflow.get("on"))["push"]["branches"]
 
 
+TOKEN = "github_pat_NotARealToken_0"
+OTHER_TOKEN = "ghp_AlsoNotARealToken1"
+
+
+def assert_asked_with(world: World, token: str, *, calls: int) -> None:
+    """Every GitHub call signed with *token* from a file; it on no command line."""
+    log = world.calls()
+    asked = world.github_calls()
+    assert len(asked) == calls, asked
+    assert len([c for c in log if c.startswith("curl-authenticated ")]) == calls
+    assert log.count(f"curl-header-file Authorization: Bearer {token}") == calls
+    # Each stub logs its command line: only the header file's contents hold the token.
+    assert not [c for c in log if token in c and not c.startswith("curl-header-file ")]
+
+
+class TestTheGitHubToken:
+    """#672: CI is asked authenticated when the deploy has a token, anonymously else.
+
+    The anonymous 60 an hour are counted against exe.dev's outbound address,
+    shared with other VMs: #671's deploy found them spent. DEPLOY_GITHUB_TOKEN
+    first, else GH_TOKEN; the token goes in a header read from a file, never on
+    a command line (#620), and never into what the release runs.
+    """
+
+    def test_deploy_github_token_signs_every_call(self, world):
+        result = world.run(DEPLOY_GITHUB_TOKEN=TOKEN)
+        assert_ok(result)
+        assert_asked_with(world, TOKEN, calls=2)
+        assert TOKEN not in result.stdout + result.stderr
+
+    def test_gh_token_signs_when_there_is_no_deploy_token(self, world):
+        assert_ok(world.run(GH_TOKEN=TOKEN))
+        assert_asked_with(world, TOKEN, calls=2)
+
+    def test_deploy_github_token_comes_before_gh_token(self, world):
+        assert_ok(world.run(DEPLOY_GITHUB_TOKEN=TOKEN, GH_TOKEN=OTHER_TOKEN))
+        assert_asked_with(world, TOKEN, calls=2)
+        assert OTHER_TOKEN not in world.log.read_text()
+
+    @pytest.mark.parametrize("empty", [{}, {"DEPLOY_GITHUB_TOKEN": "", "GH_TOKEN": ""}])
+    def test_without_a_token_it_deploys_anonymously(self, world, empty):
+        assert_ok(world.run(**empty))
+        assert world.live() == f"releases/{world.build(world.main[-1])}"
+        assert len(world.github_calls()) == 2
+        assert not [c for c in world.calls() if c.startswith("curl-authenticated")]
+
+    @pytest.mark.parametrize(
+        ("fake", "mode"),
+        [
+            (
+                {"DEPLOY_GITHUB_TOKEN": TOKEN, "GH_TOKEN": OTHER_TOKEN},
+                "authenticated (DEPLOY_GITHUB_TOKEN)",
+            ),
+            ({"GH_TOKEN": TOKEN}, "authenticated (GH_TOKEN)"),
+            ({}, "anonymous"),
+        ],
+        ids=["deploy-token", "gh-token", "anonymous"],
+    )
+    def test_the_journal_says_which_way_github_was_asked(self, world, fake, mode):
+        """The wire check: a refusal for the rate limit can be traced to its budget."""
+        assert_ok(world.run(**fake))
+        passed = world.calls()[index_of(world.calls(), "CI passed")]
+        assert passed.startswith("logger -t archiver-deploy ")
+        assert f"GitHub: {mode}" in passed
+
+    @pytest.mark.parametrize(
+        "fake", [{"DEPLOY_GITHUB_TOKEN": TOKEN}, {}], ids=["token", "anonymous"]
+    )
+    def test_a_rate_limit_refusal_says_nothing_was_built_and_how_it_asked(self, world, fake):
+        result = world.run(FAKE_CI_ERROR="API rate limit exceeded for 192.0.2.1.", **fake)
+        assert result.returncode == 1
+        assert "API rate limit exceeded for 192.0.2.1." in result.stderr
+        assert "Nothing was built" in result.stderr
+        assert ("authenticated" if fake else "anonymous") in result.stderr
+        assert TOKEN not in result.stderr
+        assert_nothing_happened(world)
+
+    @pytest.mark.parametrize(
+        ("fake", "named"),
+        [
+            ({"DEPLOY_GITHUB_TOKEN": TOKEN}, "DEPLOY_GITHUB_TOKEN"),
+            ({"GH_TOKEN": TOKEN}, "GH_TOKEN"),
+        ],
+        ids=["deploy-token", "gh-token"],
+    )
+    def test_a_token_github_refuses_is_named_not_waited_out(self, world, fake, named):
+        """CR 1: a 401 or 403 is the token: waiting will not help, nor --skip-ci."""
+        result = world.run(FAKE_CI_ERROR="Bad credentials", **fake)
+        assert result.returncode == 1
+        assert "Bad credentials" in result.stderr
+        assert f"replace {named}" in result.stderr
+        assert "unset DEPLOY_GITHUB_TOKEN and GH_TOKEN" in result.stderr
+        assert TOKEN not in result.stderr
+        assert_nothing_happened(world)
+
+    @pytest.mark.parametrize("bad", [f"{TOKEN}\r", f"{TOKEN}\nX-Evil: 1", f"Bearer {TOKEN}"])
+    def test_a_token_that_is_not_one_is_refused_by_name_before_github_is_asked(self, world, bad):
+        """CR 3: a stray CR or newline would corrupt the header, and read as a 401."""
+        result = world.run(GH_TOKEN=bad)
+        assert result.returncode == 1
+        assert "GH_TOKEN is not a GitHub token" in result.stderr
+        assert TOKEN not in result.stderr
+        assert not world.github_calls()
+        assert_nothing_happened(world)
+
+    def test_nothing_the_release_runs_inherits_a_token(self, world):
+        assert_ok(world.run(FAKE_SCHEMA="behind", DEPLOY_GITHUB_TOKEN=TOKEN, GH_TOKEN=OTHER_TOKEN))
+        uv = [c for c in world.calls() if c.startswith("uv ")]
+        assert uv and all(" GHTOK= " in c for c in uv), uv
+
+    def test_the_header_file_is_gone_after_the_deploy(self, world):
+        assert_ok(world.run(DEPLOY_GITHUB_TOKEN=TOKEN))
+        argv = next(c for c in world.calls() if c.startswith("curl-argv "))
+        header = re.search(r"-H @(\S+)", argv)
+        assert header, argv
+        assert not Path(header.group(1)).exists()
+
+
 def pr_run(run_id: int, head: str, conclusion: str = "success") -> dict:
     """A pull_request run of ci.yml from this repo, as the runs API lists it."""
     run = ci_run(run_id, head, event="pull_request", branch="pr", conclusion=conclusion)
@@ -1255,11 +1381,18 @@ class TestTheSkippedPushRun:
         assert "event=push" in runs and jobs.endswith("/runs/7/jobs?per_page=100")
         assert "event=pull_request" in pr_runs and pr_jobs.endswith("/runs/5/jobs?per_page=100")
 
-    def test_it_stays_unauthenticated(self, world):
+    def test_it_asks_with_the_deploys_token(self, world):
+        """#672: origin/main's rule gets the token as CI_TESTED_TOKEN, sent from a file."""
         merge = self._skipped_merge(world)
-        result = world.run(FAKE_NEW_BUILD=world.build(merge), CI_TESTED_TOKEN="ghs_x")
-        assert_ok(result)
+        assert_ok(world.run(FAKE_NEW_BUILD=world.build(merge), DEPLOY_GITHUB_TOKEN=TOKEN))
+        assert_asked_with(world, TOKEN, calls=4)
+
+    def test_a_callers_ci_tested_token_is_never_used(self, world):
+        """The shell's CI_TESTED_TOKEN is not the deploy's token, nor a reason to sign."""
+        merge = self._skipped_merge(world)
+        assert_ok(world.run(FAKE_NEW_BUILD=world.build(merge), CI_TESTED_TOKEN=OTHER_TOKEN))
         assert not [c for c in world.calls() if c.startswith("curl-authenticated")]
+        assert OTHER_TOKEN not in world.log.read_text()
 
     def test_a_pr_run_that_tested_another_tree_is_refused(self, world):
         """A base that moved after the PR run: merge-check would have run in full."""
