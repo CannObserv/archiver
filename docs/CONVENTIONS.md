@@ -426,3 +426,22 @@ The checks behind every rule above, by file (moved from the layout tree in
                                clone — installs both pre-commit and pre-push
                                hook types via default_install_hook_types.
 ```
+
+**`main` takes PRs only** (#644, #673): ruleset *main: PRs only*, no bypass
+(the operator included), no deletion or force-push, 0 approvals, **merge
+commits only** (`scripts/ci_tested.sh` needs the second parent). It requires
+`merge-check`, `lint`, `test` and `browser` (app 15368) on a PR's head; a
+skipped `merge-check` counts as passed. **Required, not strict:** a `BEHIND`
+PR reads `CLEAN` and merges as it is. What still holds: the head passes all
+four; `main`'s push run re-tests any merge commit no PR run tested; `deploy.sh`
+refuses a commit without green, so a bad combination lands but never deploys
+(fix forward); a conflict blocks (`DIRTY`).
+
+- **Change the ruleset only by API:** `PUT repos/CannObserv/archiver/rulesets/<id>`
+  built from the live copy, `jq -S` before and after. Unticking "up to date"
+  in the UI drops the whole required-checks rule (CannObserv/broker#182, V1).
+- **Dependabot:** `@dependabot rebase` only on a conflict. Never *Update
+  branch*: Dependabot stops maintaining the PR (`@dependabot recreate` after).
+- **The cadence PR** (`context-cadence.yml`) is opened with `GITHUB_TOKEN`, so
+  no check runs on it and it reads `BLOCKED`. Close and reopen it just before
+  merging; each weekly append resets its head to no checks.
