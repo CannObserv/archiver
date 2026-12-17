@@ -9,6 +9,9 @@ they bill no minute of their own. Every job has a time limit.
 The push run always exists, so ``src/core/drift.py`` still clocks a push from
 its ``created_at`` (``tests/core/test_drift.py``), and ``scripts/deploy.sh``
 accepts a skipped run only by applying the same rule (``tests/deploy``).
+
+``TestConcurrency`` keeps that push run from being cancelled while pending:
+a push is grouped by its commit (#667).
 """
 
 import os
