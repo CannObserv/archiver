@@ -28,8 +28,9 @@ on:
 permissions:
   contents: read
 
+# A push is grouped by its commit, as ci.yml's is (#667).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
