@@ -283,7 +283,7 @@ out (co-core moves by hand; § Lock audit covers the locks), security updates ne
 registry to admit this repo (#437). The generated
 `context-cadence.yml` excluded. A bot PR lands
 like any other, merge commit on green CI, with **no CHANGELOG entry and no deploy**: it
-touches only `.github/`. Behind `main` is fine; rebase only on a conflict ([CONVENTIONS.md](CONVENTIONS.md) § CI and pre-commit). Red at WIF auth: suspect the bot run's credentials, not the bump.
+touches only `.github/`. Red at WIF auth: suspect the bot run's credentials, not the bump.
 Read release notes for silent default flips (setup-uv v9 `prune-cache`,
 `tests/ci/test_workflow_pins.py`).
 
