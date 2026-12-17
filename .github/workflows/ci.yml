@@ -11,9 +11,12 @@ permissions:
   contents: read
 
 # Cancel superseded runs on the same PR; never cancel runs on main (keep
-# CI signal for every commit that lands on the protected branch).
+# CI signal for every commit that lands on the protected branch). A push is
+# grouped by its commit, not its ref (#667): GitHub keeps one pending run per
+# group and cancels the older one whatever cancel-in-progress says, which
+# would leave a merge commit with no verdict for deploy.sh's gate.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A merged PR's merge commit is not tested twice (archiver#460). merge-check

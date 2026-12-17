@@ -9,6 +9,9 @@ they bill no minute of their own. Every job has a time limit.
 The push run always exists, so ``src/core/drift.py`` still clocks a push from
 its ``created_at`` (``tests/core/test_drift.py``), and ``scripts/deploy.sh``
 accepts a skipped run only by applying the same rule (``tests/deploy``).
+
+``TestConcurrency`` keeps that push run from being cancelled while pending:
+a push is grouped by its commit (#667).
 """
 
 import os
@@ -144,3 +147,22 @@ class TestLint:
         ):
             step = job["steps"][names.index(name)]
             assert "github.event_name == 'pull_request'" in step["if"]
+
+
+class TestConcurrency:
+    """A push's group is its commit, so main's pending run is never cancelled (#667).
+
+    GitHub keeps one pending run per group and cancels the older pending one
+    whatever ``cancel-in-progress`` says. Keyed on ``github.ref``, two quick
+    merges share ``refs/heads/main`` and the first can end with no verdict,
+    which ``scripts/deploy.sh``'s CI gate then refuses. A pull request keeps
+    one group per branch, so a new push still cancels its superseded run.
+    """
+
+    GROUP = "${{ github.workflow }}-${{ github.head_ref || github.sha }}"
+    CANCEL = "${{ github.event_name == 'pull_request' }}"
+
+    @pytest.mark.parametrize("path", [CI, AUDIT], ids=["ci", "audit"])
+    def test_a_push_is_grouped_by_its_commit_and_a_pr_by_its_branch(self, path: Path) -> None:
+        concurrency = yaml.safe_load(path.read_text(encoding="utf-8"))["concurrency"]
+        assert concurrency == {"group": self.GROUP, "cancel-in-progress": self.CANCEL}
