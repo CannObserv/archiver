@@ -427,7 +427,7 @@ The checks behind every rule above, by file (moved from the layout tree in
                                hook types via default_install_hook_types.
 ```
 
-**`main` takes PRs only** (#644, #673): ruleset *main: PRs only*, no bypass
+**`main` takes PRs only** (#644, #673): ruleset `29796620` (*main: PRs only*), no bypass
 (the operator included), no deletion or force-push, 0 approvals, **merge
 commits only** (`scripts/ci_tested.sh` needs the second parent). It requires
 `merge-check`, `lint`, `test` and `browser` (app 15368) on a PR's head; a
@@ -437,7 +437,7 @@ four; `main`'s push run re-tests any merge commit no PR run tested; `deploy.sh`
 refuses a commit without green, so a bad combination lands but never deploys
 (fix forward); a conflict blocks (`DIRTY`).
 
-- **Change the ruleset only by API:** `PUT repos/CannObserv/archiver/rulesets/<id>`
+- **Change the ruleset only by API:** `PUT repos/CannObserv/archiver/rulesets/29796620`
   built from the live copy, `jq -S` before and after. Unticking "up to date"
   in the UI drops the whole required-checks rule (CannObserv/broker#182, V1).
 - **Dependabot:** `@dependabot rebase` only on a conflict. Never *Update
