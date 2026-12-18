@@ -23,7 +23,7 @@ Ported from processor#35, itself from status#12; the rules are in `src/core/drif
 | Verdict | When | Status sees |
 |---|---|---|
 | `ok` | live is `main`; or behind only in paths that never run; or behind in code for 8 h or less | `ok` |
-| `lag` | behind in code for more than 8 h since the push that brought it; past 8 earlier pushes checked (`WALK_LIMIT`), since the first unchecked one, a bound the body names: "or later … walk limit 8 reached" (#677) | `alert`, naming `main`'s CI result and the remedy (`success` for a merge whose jobs `merge-check` skipped, #460: the push run still exists, so it still clocks the push) |
+| `lag` | behind in code for more than 8 h since the push that brought it; with more than 8 (`WALK_LIMIT`) pushes before `main`'s, the clock starts at the first unchecked one, a bound: the body says "or later … walk limit 8 reached" (#677) | `alert`, naming `main`'s CI result and the remedy (`success` for a merge whose jobs `merge-check` skipped, #460: the push run still exists, so it still clocks the push) |
 | `off_main` | live is not an ancestor of `main` (or GitHub doesn't know it) | `alert` at once |
 | `unstamped` | the release has no `REVISION` | `alert` at once |
 | `test` | `--test-alert`, by hand | `alert` |
