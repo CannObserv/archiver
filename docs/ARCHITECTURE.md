@@ -279,7 +279,9 @@ alembic/                       Migration root (information schema scoped within 
 tests/                         Mirrors src/ structure; tests/integration/ for cross-component flows
                                (HTTP + DB + bus); tests/api/ for single-route HTTP behavior;
                                tests/core/ for domain logic; tests/dashboard/ for the HTMX UI;
-                               tests/js/ for the dashboard JS modules; tests/browser/ for
+                               tests/js/ for the dashboard JS modules (boot real Alpine
+                               via tests/js/support/alpine.js's bootAlpine, which waits on
+                               init, never a fixed sleep: archiver#681); tests/browser/ for
                                real Chromium (BROWSER_TESTS.md); tests/scripts/ for the
                                shell/Python helpers under scripts/ (incl.
                                test_db_guard_parity.py, which keeps dev_server.sh in step

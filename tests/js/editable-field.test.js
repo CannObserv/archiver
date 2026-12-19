@@ -11,14 +11,7 @@
  * CR finding 2 fixed on the server side.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-
-async function boot(html) {
-    document.body.innerHTML = html;
-    await import("../../src/dashboard/static/main.js");
-    await import("../../src/dashboard/static/vendor/alpine.min.js");
-    await new Promise(function (resolve) { setTimeout(resolve, 100); });
-    return window.Alpine.$data(document.querySelector("[x-data]"));
-}
+import { bootAlpine as boot } from "./support/alpine.js";
 
 describe("editableField — <select> (the cadence row)", function () {
     beforeEach(function () {

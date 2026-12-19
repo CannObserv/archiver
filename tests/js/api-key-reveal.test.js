@@ -8,18 +8,12 @@
  * and the clipboard both stayed empty (from #37 until this fix).
  */
 import { describe, it, expect } from "vitest";
+import { bootAlpine } from "./support/alpine.js";
 
 const KEY = "co_786acTESTKEY0123456789";
 
 describe("apiKeyReveal", function () {
     it("keeps the server-rendered key and copies exactly it", async function () {
-        document.body.innerHTML = `
-          <div x-data="apiKeyReveal">
-            <code x-ref="key">${KEY}</code>
-            <button type="button" @click="copy()">
-              <span x-text="copied ? '✓ Copied' : 'Copy'"></span>
-            </button>
-          </div>`;
         const written = [];
         Object.defineProperty(navigator, "clipboard", {
             configurable: true,
@@ -31,9 +25,13 @@ describe("apiKeyReveal", function () {
             }
         });
 
-        await import("../../src/dashboard/static/main.js");
-        await import("../../src/dashboard/static/vendor/alpine.min.js");
-        await new Promise(function (resolve) { setTimeout(resolve, 100); });
+        await bootAlpine(`
+          <div x-data="apiKeyReveal">
+            <code x-ref="key">${KEY}</code>
+            <button type="button" @click="copy()">
+              <span x-text="copied ? '✓ Copied' : 'Copy'"></span>
+            </button>
+          </div>`);
 
         expect(document.querySelector("code").textContent).toBe(KEY);
         document.querySelector("button").click();

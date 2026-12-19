@@ -11,6 +11,7 @@
  * still shows that org's label.
  */
 import { describe, it, expect, beforeEach } from "vitest";
+import { bootAlpine as boot } from "./support/alpine.js";
 
 const OPTIONS = `
   <ul role="listbox" id="ii-org-listbox">
@@ -30,14 +31,6 @@ const ROW = `
     <p role="status" class="sr-only" x-ref="live"></p>
     <template x-ref="local">${OPTIONS}</template>
   </form>`;
-
-async function boot(html) {
-    document.body.innerHTML = html;
-    await import("../../src/dashboard/static/main.js");
-    await import("../../src/dashboard/static/vendor/alpine.min.js");
-    await new Promise(function (resolve) { setTimeout(resolve, 100); });
-    return window.Alpine.$data(document.querySelector("[x-data]"));
-}
 
 const STALE = '<button id="link-and-move">Link and move</button>';
 
