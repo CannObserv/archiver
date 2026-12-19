@@ -229,6 +229,9 @@ src/core/                      Domain logic
                                import_watcher_item_tags.py for their tags,
                                fill-if-empty (#362).
                                temporal_boundary.py: the boundary timer (#365).
+                               check_alignment_reader.py proves the unit's
+                               processing-output read on one stored object,
+                               never printing it (#662): docs/PROCESSING.md.
   logging.py                   Structured logging config (configure_logging at
                                entry points). Service-local — Watcher keeps its
                                own copy and there is NO parity requirement; see

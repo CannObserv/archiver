@@ -18,14 +18,19 @@ annex to the layout tree in [ARCHITECTURE.md](ARCHITECTURE.md). The contracts ar
                                and persist outcomes (archiver#276, via
                                services/persist_writeback.py) and media
                                outcomes (archiver#662, services/
-                               media_preservation.py);
+                               media_preservation.py); derived_consumer.py
+                               applies processing facts from content.derived
+                               (archiver#662, services/processing_requests.py):
+                               group archiver.derived, from $, no DLQ, another
+                               issuer's fact acked at DEBUG;
                                replication_reaper.py closes commands that produced
                                no fact at all, on a timer because it detects an
                                absence, and re-issues silent persist commands
                                (services/persist_issuance.py, which also issues
                                content.persist on receipt, archiver#276), and
                                abandons silent content.media commands on their
-                               own horizon (archiver#662). publisher.py drains changes_outbox to
+                               own horizon, and silent content.process commands
+                               past 24 h (archiver#662). publisher.py drains changes_outbox to
                                info.changes; consumer.py ingests
                                source_revision_observed from content.revisions
                                (archiver#139) and is gated on
