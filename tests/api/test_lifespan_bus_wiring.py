@@ -291,7 +291,9 @@ async def test_the_registry_snapshot_fills_the_drains_cap_map(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("topic", ["info.watch-check", "content.capture"])
+@pytest.mark.parametrize(
+    "topic", ["info.watch-check", "content.capture", "content.media", "content.process"]
+)
 async def test_command_streams_are_neither_trimmed_nor_capped(
     bus_env, bus_client_calls, test_engine, topic
 ):
