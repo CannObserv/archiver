@@ -96,8 +96,8 @@ Tables `processing_requests`, `processing_commands` (migration `6879724eef70`):
 
 The inline read is its own identity: the service account `archiver-alignment-reader` with
 `roles/storage.objectViewer` on `gs://co-gcs-processor`, never the processor-text reader's key.
-One key per reader, so either can be revoked alone. Its credential ships **commented out** in
-`deploy/archiver.service`; until the flip every JSON output reads `reader_not_configured`.
+One key per reader, so either can be revoked alone. `deploy/archiver.service` loads it since the
+flip (2026-12-19, step 3); without a key every JSON output reads `reader_not_configured`.
 
 1. **Done 2026-12-19:** the account, `objectViewer` on `co-gcs-processor` (bucket-level, nothing
    else), and its key at `/etc/archiver/alignment-reader.json` (CannObserv/cli#1558
@@ -116,7 +116,8 @@ One key per reader, so either can be revoked alone. Its credential ships **comme
    ```
 
    Exit 0 prints `ok <bytes> json|not-json`; 1 `unavailable: <reason>`; 2 no reader.
-3. **The flip:** uncomment both lines in `deploy/archiver.service` (`LoadCredential=alignment-reader:…`
+3. **Done 2026-12-19:** step 2 printed `ok 41 not-json` on release 5b02f71c0ca6
+   (CannObserv/cli#1558 issuecomment-7870233817). **The flip:** uncomment both lines in `deploy/archiver.service` (`LoadCredential=alignment-reader:…`
    and its empty `SetCredential=` fallback), update
    `tests/deploy/test_archiver_unit_alignment_reader.py`, and deploy. The journal says
    `processing output reader configured (bucket co-gcs-processor)`.
