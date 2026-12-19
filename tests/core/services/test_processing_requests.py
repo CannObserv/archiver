@@ -644,12 +644,43 @@ async def test_a_command_inside_processors_own_bound_is_not_reissued(session):
     assert len(await _commands(session, silent)) == 1
 
 
-async def test_a_reissue_is_not_reissued(session):
+async def test_a_silent_reissue_is_abandoned_not_reissued(session):
+    """A lost re-issue frees its in-flight slot at the next answer, not the reaper's day."""
     silent, silent_command, answered_command = await _two_in_flight(
         session, silent_age=timedelta(hours=1), attempt=2
     )
     await pr.apply_processing_complete(session, _complete(answered_command.command_id), environ=ON)
-    assert silent_command.state == "requested"
+    assert silent_command.state == "abandoned"
+    assert silent_command.reason == pr.REASON_SUPERSEDED
+    assert silent_command.closed_at is not None
+    assert silent.state == "abandoned"
+    assert silent.reason == pr.REASON_SUPERSEDED
+    assert len(await _commands(session, silent)) == 1
+
+
+async def test_a_silent_command_of_a_settled_request_is_abandoned(session):
+    """Attempt 1's late success stored the request; its lost re-issue frees the slot."""
+    await _analysis_copy(session, digest="3" * 64)
+    silent, silent_command, answered_command = await _two_in_flight(
+        session, silent_age=timedelta(hours=1)
+    )
+    await pr.apply_processing_complete(session, _complete(answered_command.command_id), environ=ON)
+    await pr.apply_processing_complete(session, _complete(silent_command.command_id), environ=ON)
+    assert silent.state == "stored"
+    [_, reissue] = await _commands(session, silent)
+    reissue.issued_at = datetime.now(UTC) - timedelta(hours=1)
+    await session.flush()
+    later, _ = await _features(session, digest="3" * 64)
+    [later_command] = await _commands(session, later)
+
+    await pr.apply_processing_complete(session, _complete(later_command.command_id), environ=ON)
+
+    assert reissue.state == "abandoned"
+    assert reissue.reason == pr.REASON_SUPERSEDED
+    assert reissue.closed_at is not None
+    assert silent.state == "stored"
+    assert silent.decided_by_command_id == silent_command.command_id
+    assert len(await _commands(session, silent)) == 2
 
 
 async def test_nothing_is_reissued_while_the_switch_is_off(session):
