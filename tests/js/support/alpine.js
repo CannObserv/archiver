@@ -32,9 +32,11 @@ function tick() {
     return new Promise(function (resolve) { setTimeout(resolve, 0); });
 }
 
+// Roots Alpine should have initialised: an x-ignore subtree is skipped by
+// design, so a root inside one stays bare and is no sign of a dead observer.
 function bareRoots() {
     return Array.from(document.querySelectorAll("[x-data]")).filter(function (el) {
-        return !el._x_dataStack;
+        return !el._x_dataStack && !el.closest("[x-ignore]");
     });
 }
 

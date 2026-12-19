@@ -32,6 +32,16 @@ describe("bootAlpine", function () {
         expect(await bootAlpine("<p>static</p>")).toBe(null);
     });
 
+    it("does not wait on a root inside x-ignore, which Alpine skips by design", async function () {
+        const data = await bootAlpine(`
+          <div id="live" x-data="{ live: 1 }">
+            <div x-ignore><div id="skipped" x-data="{ skipped: 1 }"></div></div>
+          </div>`);
+
+        expect(data.live).toBe(1);
+        expect(document.getElementById("skipped")._x_dataStack).toBe(undefined);
+    });
+
     it("fails, naming the root and the cause, when Alpine never initialises it", async function () {
         await bootAlpine("<p>warm</p>");
         window.Alpine.stopObservingMutations();
