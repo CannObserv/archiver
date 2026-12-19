@@ -22,12 +22,14 @@ from src.core.models import (
     InfoItem,
     InfoItemRepSpec,
     InfoSource,
+    MediaCommand,
+    MediaPreservation,
     PersistCommand,
     ReplicationCommand,
     RepSpec,
     SourceRevision,
 )
-from src.core.services import capture, persist_issuance
+from src.core.services import capture, media_preservation, persist_issuance
 from src.core.services.replication_issuance import STATE_REQUESTED
 from src.core.services.replication_writeback import STATE_ABANDONED
 
@@ -413,3 +415,70 @@ async def test_a_failing_catch_up_does_not_cost_the_capture_abandon(session_fact
 
     state, reason, _ = await _capture_state(session_factory, command_id)
     assert (state, reason) == (capture.STATE_ABANDONED, capture.REASON_NO_FACT)
+
+
+# --- media commands (archiver#662 slice B) ---
+
+
+def test_media_horizon_parses_seconds_and_floors_above_replicators_worst_case():
+    """Below 12 h 30 m the reaper would re-issue a command Replicator is still working."""
+    assert replication_reaper.resolve_media_horizon(None) == timedelta(hours=24)
+    assert replication_reaper.resolve_media_horizon("172800") == timedelta(hours=48)
+    assert replication_reaper.resolve_media_horizon("3600") == timedelta(hours=12, minutes=30)
+
+
+async def _open_media(session_factory, *, age: timedelta) -> str:
+    async with session_factory() as s:
+        source = InfoSource(url="https://tvw.org/watch/reaper", source_specs=[])
+        item = InfoItem(name="media-reaper", rep_fields={})
+        s.add_all([source, item])
+        await s.flush()
+        preservation = MediaPreservation(
+            info_item_id=item.info_item_id,
+            info_source_id=source.info_source_id,
+            url=source.url,
+            outputs=["analysis-audio/1"],
+            state=media_preservation.STATE_REQUESTED,
+        )
+        s.add(preservation)
+        await s.flush()
+        command = MediaCommand(
+            command_id="mcmd-reaper-1",
+            preservation_id=preservation.preservation_id,
+            state=media_preservation.STATE_REQUESTED,
+            issued_at=datetime.now(UTC) - age,
+        )
+        s.add(command)
+        await s.commit()
+        return command.command_id
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_abandons_a_silent_media_command_reissues_it_and_commits(
+    session_factory, monkeypatch
+):
+    monkeypatch.setenv(media_preservation.ISSUANCE_ENV, "1")
+    command_id = await _open_media(session_factory, age=timedelta(hours=25))
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        first = await s.get(MediaCommand, command_id)
+        [reissue] = (
+            (await s.execute(select(MediaCommand).where(MediaCommand.reissue_of == command_id)))
+            .scalars()
+            .all()
+        )
+    assert first.state == media_preservation.STATE_ABANDONED
+    assert (reissue.state, reissue.attempt) == (media_preservation.STATE_REQUESTED, 2)
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_leaves_a_media_command_inside_its_own_horizon(session_factory):
+    """Replication's 6 h horizon doesn't reach media: 12 h is still inside 24 h."""
+    command_id = await _open_media(session_factory, age=timedelta(hours=12))
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        assert (await s.get(MediaCommand, command_id)).state == media_preservation.STATE_REQUESTED

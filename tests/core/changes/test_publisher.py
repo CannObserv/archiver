@@ -2213,3 +2213,37 @@ async def test_drain_never_stamps_when_the_database_is_down(publisher):
     with pytest.raises(RuntimeError):
         await drain_once(session_factory=_down, publisher=publisher, progress=stamps)
     assert stamps.log == []
+
+
+@pytest.mark.asyncio
+async def test_a_media_command_publishes_uncapped(session_factory, fake_redis):
+    """content.media is never capped by its producer (archiver#662, broker#185).
+
+    A command stream: broker's STREAMS.md says "never XTRIMmed", and Archiver's
+    ``+xadd ~content.media`` alone would admit ``XADD ... MAXLEN``.
+    """
+    captured: list = []
+    real = AsyncBusPublisher(fake_redis)
+
+    class SpyPublisher:
+        async def execute(self, effect):
+            captured.append(effect)
+            return await real.execute(effect)
+
+    await _insert_row(
+        session_factory,
+        payload=_media_payload(
+            "content_media", "cmd-media-uncapped", outputs=["analysis-audio/1"], destination=None
+        ),
+        topic="content.media",
+    )
+
+    n = await drain_once(
+        session_factory=session_factory,
+        publisher=SpyPublisher(),
+        topic_maxlen={"info.registry": 50_000},
+    )
+    assert n == 1
+    [effect] = captured
+    assert effect.topic == "content.media"
+    assert effect.maxlen is None
