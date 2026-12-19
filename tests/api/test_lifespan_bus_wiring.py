@@ -291,7 +291,9 @@ async def test_the_registry_snapshot_fills_the_drains_cap_map(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("topic", ["info.watch-check", "content.capture"])
+@pytest.mark.parametrize(
+    "topic", ["info.watch-check", "content.capture", "content.media", "content.process"]
+)
 async def test_command_streams_are_neither_trimmed_nor_capped(
     bus_env, bus_client_calls, test_engine, topic
 ):
@@ -330,6 +332,7 @@ async def test_artifacts_consumer_and_reaper_start_behind_the_gate(
 
     async with lifespan(app):
         assert app.state.artifacts_consumer_task is not None
+        assert app.state.derived_consumer_task is not None
         assert app.state.replication_reaper_task is not None
 
 
@@ -341,6 +344,7 @@ async def test_redis_without_the_gate_starts_neither_artifacts_nor_reaper(
 
     async with lifespan(app):
         assert app.state.artifacts_consumer_task is None
+        assert app.state.derived_consumer_task is None
         assert app.state.replication_reaper_task is None
 
 
@@ -362,6 +366,7 @@ async def test_no_redis_url_nulls_every_handle(bus_env, test_engine):
     """
     for handle in (
         "artifacts_consumer_task",
+        "derived_consumer_task",
         "replication_reaper_task",
         "bus_reachability_task",
     ):
@@ -369,6 +374,7 @@ async def test_no_redis_url_nulls_every_handle(bus_env, test_engine):
 
     async with lifespan(app):
         assert app.state.artifacts_consumer_task is None
+        assert app.state.derived_consumer_task is None
         assert app.state.replication_reaper_task is None
         assert app.state.bus_reachability_task is None
 

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from co_core.pure.adapters.bus.streams import (
     CONTENT_ARTIFACTS,
+    CONTENT_DERIVED,
     CONTENT_REVISIONS,
     INFO_WATCH_EVENTS,
 )
@@ -253,6 +254,7 @@ _CONSUMERS: tuple[tuple[str, str, str], ...] = (
     ("revisions", "revisions_consumer_task", CONTENT_REVISIONS),
     ("artifacts", "artifacts_consumer_task", CONTENT_ARTIFACTS),
     ("watch-events", "watch_events_consumer_task", INFO_WATCH_EVENTS),  # archiver#369
+    ("derived", "derived_consumer_task", CONTENT_DERIVED),  # archiver#662
 )
 
 

@@ -3144,6 +3144,355 @@
         "title": "PreviewExtractionResult",
         "type": "object"
       },
+      "ProcessInputOut": {
+        "description": "One input as sent: the store URI Archiver derived, and the digest.",
+        "properties": {
+          "digest": {
+            "description": "Bare hex.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "uri": {
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "digest"
+        ],
+        "title": "ProcessInputOut",
+        "type": "object"
+      },
+      "ProcessingOutputOut": {
+        "description": "What the deciding ``processing_complete`` fact reported.",
+        "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`sha256:<hex>`; null when empty.",
+            "title": "Digest"
+          },
+          "empty": {
+            "description": "A result with nothing stored, not a failure.",
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "processor_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reported, never part of the cache key.",
+            "title": "Processor Version"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "spec_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Processor's fingerprint of the spec run.",
+            "title": "Spec Fingerprint"
+          },
+          "spec_schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Schema Version"
+          },
+          "uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where Processor stored it; null when empty.",
+            "title": "Uri"
+          }
+        },
+        "required": [
+          "empty",
+          "digest",
+          "uri",
+          "size_bytes",
+          "media_type",
+          "processor_version",
+          "spec_fingerprint",
+          "spec_schema_version"
+        ],
+        "title": "ProcessingOutputOut",
+        "type": "object"
+      },
+      "ProcessingRequestCreate": {
+        "additionalProperties": false,
+        "description": "Request body for ``POST /processing-requests``.",
+        "properties": {
+          "inputs": {
+            "description": "Digests, bare hex or `sha256:<hex>`, in order. `audio_features`: one, the `content_fingerprint` of a stored `analysis-audio/1` output. `align`: two, reference then target, each the `output.digest` of a stored `audio_features` request. Archiver derives every store URI; none is taken.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "processor": {
+            "description": "`audio_features`: the speech envelope of one analysis copy. `align`: per-Segment offsets between two envelopes. `extract` is Watcher's and is not offered.",
+            "enum": [
+              "audio_features",
+              "align"
+            ],
+            "title": "Processor",
+            "type": "string"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The processor's spec (co-core `FeaturesSpec` / `AlignSpec`), integers only. Omitted fields take their defaults; it is sent, and stored, whole.",
+            "title": "Spec"
+          }
+        },
+        "required": [
+          "processor",
+          "inputs"
+        ],
+        "title": "ProcessingRequestCreate",
+        "type": "object"
+      },
+      "ProcessingRequestOut": {
+        "description": "A processing request: what was asked, its latest command, and what came back.",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest command's attempt number.",
+            "title": "Attempt"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest command's id; null until sent.",
+            "title": "Command Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "info_source_id": {
+            "description": "The source the work concerns, derived from the inputs.",
+            "title": "Info Source Id",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingOutputOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until stored."
+          },
+          "output_inline": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A stored JSON output (an alignment) of at most 1 MiB, read and hash-checked: null otherwise, with `output_inline_reason` saying why.",
+            "title": "Output Inline"
+          },
+          "output_inline_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_json",
+                  "too_large",
+                  "reader_not_configured",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a stored, non-empty output isn't inline: `not_json` (an envelope), `too_large`, `reader_not_configured`, `unavailable` (the read failed). Null when inlined or when there is no output.",
+            "title": "Output Inline Reason"
+          },
+          "processor": {
+            "title": "Processor",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed or was abandoned.",
+            "title": "Reason"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "spec": {
+            "additionalProperties": true,
+            "description": "The spec as sent, whole.",
+            "title": "Spec",
+            "type": "object"
+          },
+          "spec_fingerprint": {
+            "description": "co-core's fingerprint of `spec`, at the request.",
+            "title": "Spec Fingerprint",
+            "type": "string"
+          },
+          "state": {
+            "description": "`queued` waits for a free slot (or for issuance to be on); `requested` is sent; the rest are closed. `stored` includes an empty outcome.",
+            "enum": [
+              "queued",
+              "requested",
+              "stored",
+              "failed",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "processor",
+          "info_source_id",
+          "inputs",
+          "spec",
+          "spec_fingerprint",
+          "media_type",
+          "state",
+          "reason",
+          "detail",
+          "output",
+          "output_inline",
+          "output_inline_reason",
+          "command_id",
+          "attempt",
+          "created_at",
+          "issued_at",
+          "closed_at"
+        ],
+        "title": "ProcessingRequestOut",
+        "type": "object"
+      },
       "ProposeSelectorsRequest": {
         "description": "Request body for POST /api/v1/tools/propose-selectors.",
         "properties": {
@@ -4264,7 +4613,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.59.0"
+    "version": "4.60.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9553,6 +9902,233 @@
           "notification-subscriptions"
         ],
         "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/processing-requests": {
+      "post": {
+        "description": "Ask Archiver to run a media processor over recorded inputs (archiver#662).\n\n- **202**: a new request, ``queued`` or, with a free slot, ``requested``.\n- **200**: a request already answers: one still open, one stored under the same\n  spec fingerprint (an empty outcome included), or one that failed\n  ``extraction_error``. Nothing is written.\n- **422** with the refusal's code: ``invalid_inputs``, ``unknown_input``,\n  ``invalid_spec``, ``invalid_command``.\n\nPoll ``GET /processing-requests/{request_id}`` for the outcome.",
+        "operationId": "request_processing_api_v1_processing_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessingRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingRequestOut"
+                }
+              }
+            },
+            "description": "Already answered"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Request Processing",
+        "tags": [
+          "processing-requests"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/processing-requests/{request_id}": {
+      "get": {
+        "description": "Read a processing request (archiver#662), its JSON output inline when readable.\n\n**404** when there is no such request.",
+        "operationId": "get_processing_request_api_v1_processing_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Processing Request",
+        "tags": [
+          "processing-requests"
+        ],
+        "x-api-key-scope": "read"
       }
     },
     "/api/v1/rep-specs": {

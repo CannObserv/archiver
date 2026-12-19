@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from co_core.pure.adapters.bus.streams import (
     CONTENT_ARTIFACTS,
+    CONTENT_DERIVED,
     CONTENT_REVISIONS,
     INFO_WATCH_EVENTS,
 )
@@ -20,6 +21,7 @@ from src.api.main import app
 from src.core.bus_health import OWNED_GROUPS
 from src.core.changes.artifacts_consumer import CONSUMER_GROUP as ARTIFACTS_GROUP
 from src.core.changes.consumer import CONSUMER_GROUP as REVISIONS_GROUP
+from src.core.changes.derived_consumer import CONSUMER_GROUP as DERIVED_GROUP
 from src.core.changes.watch_events_consumer import CONSUMER_GROUP as WATCH_EVENTS_GROUP
 from src.core.models import (
     ChangesOutboxRow,
@@ -359,13 +361,25 @@ def _dead_task(exc=RuntimeError("consumer crashed")):
 _LIKE_REVISIONS = object()
 
 
-def _consumers(monkeypatch, redis, *, revisions, artifacts, watch_events=_LIKE_REVISIONS, gate="1"):
+def _consumers(
+    monkeypatch,
+    redis,
+    *,
+    revisions,
+    artifacts,
+    watch_events=_LIKE_REVISIONS,
+    derived=_LIKE_REVISIONS,
+    gate="1",
+):
     """Put the app in the state a given lifespan branch leaves behind.
 
-    The watch-events consumer (archiver#369) starts under the revisions consumer's
-    gates, so unless a test says otherwise it is in the same state."""
+    The watch-events consumer (archiver#369) and the derived consumer (archiver#662)
+    start under the revisions consumer's gates, so unless a test says otherwise they
+    are in the same state."""
     if watch_events is _LIKE_REVISIONS:
         watch_events = revisions
+    if derived is _LIKE_REVISIONS:
+        derived = revisions
     if gate is None:
         monkeypatch.delenv("ARCHIVER_BUS_CONSUMER", raising=False)
     else:
@@ -373,6 +387,7 @@ def _consumers(monkeypatch, redis, *, revisions, artifacts, watch_events=_LIKE_R
     monkeypatch.setattr(app.state, "revisions_consumer_task", revisions, raising=False)
     monkeypatch.setattr(app.state, "artifacts_consumer_task", artifacts, raising=False)
     monkeypatch.setattr(app.state, "watch_events_consumer_task", watch_events, raising=False)
+    monkeypatch.setattr(app.state, "derived_consumer_task", derived, raising=False)
     app.dependency_overrides[get_redis_client] = lambda: redis
 
 
@@ -380,6 +395,7 @@ _GROUPS = (
     (CONTENT_REVISIONS, REVISIONS_GROUP),
     (CONTENT_ARTIFACTS, ARTIFACTS_GROUP),
     (INFO_WATCH_EVENTS, WATCH_EVENTS_GROUP),
+    (CONTENT_DERIVED, DERIVED_GROUP),
 )
 
 
@@ -431,6 +447,24 @@ async def test_health_consumers_danger_when_a_task_has_exited(client, monkeypatc
     assert r.status_code == 200
     assert "badge--danger" in r.text
     assert "stopped" in r.text
+    assert "consumer crashed" in r.text
+
+
+@pytest.mark.asyncio
+async def test_health_consumers_danger_when_the_derived_consumer_has_exited(
+    client, monkeypatch, fake_redis
+):
+    """archiver#662: the content.derived consumer is one of the four."""
+    _consumers(
+        monkeypatch,
+        fake_redis,
+        revisions=_live_task(),
+        artifacts=_live_task(),
+        derived=_dead_task(),
+    )
+    r = await client.get("/dashboard/health/consumers", headers=_HEADERS)
+    assert "badge--danger" in r.text
+    assert "derived=" in r.text
     assert "consumer crashed" in r.text
 
 

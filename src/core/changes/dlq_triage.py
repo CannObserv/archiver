@@ -71,8 +71,10 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_SOURCE_TOPIC_BY_DLQ: dict[str, str] = {dlq_name(g.topic): g.topic for g in OWNED_GROUPS}
-_GROUP_BY_DLQ: dict[str, str] = {dlq_name(g.topic): g.group for g in OWNED_GROUPS}
+# A group that keeps no DLQ (``archiver.derived``) has no queue to triage.
+_DLQ_GROUPS = tuple(g for g in OWNED_GROUPS if g.dead_letters)
+_SOURCE_TOPIC_BY_DLQ: dict[str, str] = {dlq_name(g.topic): g.topic for g in _DLQ_GROUPS}
+_GROUP_BY_DLQ: dict[str, str] = {dlq_name(g.topic): g.group for g in _DLQ_GROUPS}
 
 ParkedAs = Literal["handler_poison", "undecodable"]
 _PARKED_AS_BY_PREFIX: dict[str, ParkedAs] = {

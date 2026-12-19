@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from co_core.pure.adapters.bus.streams import (
     CONTENT_ARTIFACTS,
+    CONTENT_DERIVED,
     CONTENT_REPLICATE,
     CONTENT_REVISIONS,
     INFO_REGISTRY,
@@ -112,7 +113,21 @@ def test_inventory_covers_exactly_the_groups_archiver_consumes() -> None:
         (CONTENT_REVISIONS, "archiver.revisions"),
         (CONTENT_ARTIFACTS, "archiver.artifacts"),
         (INFO_WATCH_EVENTS, "archiver.watch-events"),
+        (CONTENT_DERIVED, "archiver.derived"),
     }
+
+
+async def test_a_group_without_a_dlq_reports_none_and_reads_none(fake_redis) -> None:
+    """``archiver.derived`` acks what it can't decode and keeps no DLQ (broker#185 (a)),
+    and the broker grants it nothing on ``content.derived.dlq``: XLEN there is NOPERM
+    in production. Another issuer's entries there are not archiver's to count."""
+    [derived] = [g for g in OWNED_GROUPS if g.topic == CONTENT_DERIVED]
+    assert derived.dead_letters is False
+    await fake_redis.xadd(dlq_name(CONTENT_DERIVED), {"k": "v"})
+
+    lag = _lag_for(await bus_health.collect_group_lag(fake_redis), CONTENT_DERIVED)
+
+    assert lag.dlq_depth == 0
 
 
 # --- group lag for the dashboard panel (archiver#147) ---

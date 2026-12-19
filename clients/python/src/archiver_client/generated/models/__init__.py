@@ -106,6 +106,17 @@ from .page_rep_spec_out import PageRepSpecOut
 from .preview_extraction_request import PreviewExtractionRequest
 from .preview_extraction_request_source_spec import PreviewExtractionRequestSourceSpec
 from .preview_extraction_result import PreviewExtractionResult
+from .process_input_out import ProcessInputOut
+from .processing_output_out import ProcessingOutputOut
+from .processing_request_create import ProcessingRequestCreate
+from .processing_request_create_processor import ProcessingRequestCreateProcessor
+from .processing_request_create_spec_type_0 import ProcessingRequestCreateSpecType0
+from .processing_request_out import ProcessingRequestOut
+from .processing_request_out_output_inline_reason_type_0 import (
+    ProcessingRequestOutOutputInlineReasonType0,
+)
+from .processing_request_out_spec import ProcessingRequestOutSpec
+from .processing_request_out_state import ProcessingRequestOutState
 from .propose_selectors_request import ProposeSelectorsRequest
 from .rearm_outbox_rows_request import RearmOutboxRowsRequest
 from .rearm_outbox_rows_response import RearmOutboxRowsResponse
@@ -252,6 +263,15 @@ __all__ = (
     "PreviewExtractionRequest",
     "PreviewExtractionRequestSourceSpec",
     "PreviewExtractionResult",
+    "ProcessingOutputOut",
+    "ProcessingRequestCreate",
+    "ProcessingRequestCreateProcessor",
+    "ProcessingRequestCreateSpecType0",
+    "ProcessingRequestOut",
+    "ProcessingRequestOutOutputInlineReasonType0",
+    "ProcessingRequestOutSpec",
+    "ProcessingRequestOutState",
+    "ProcessInputOut",
     "ProposeSelectorsRequest",
     "RearmOutboxRowsRequest",
     "RearmOutboxRowsResponse",
