@@ -48,7 +48,7 @@ triaged - discarded or rearmed on that screen or through
 
 **GET `/dashboard/health/consumers`** - over
 `src/core/bus_health.collect_group_lag` (archiver#147). Liveness from
-`app.state.{revisions,artifacts,watch_events}_consumer_task` (#369), no broker call; depths from
+`app.state.{revisions,artifacts,watch_events,derived}_consumer_task` (#369, #662), no broker call; depths from
 `OWNED_GROUPS`, the same list archiver's own bus surface reads (broker-side
 alerting is CannObserv/broker's since #193). Ladder, first match wins - the
 no-client branch above / muted "gated off" (`ARCHIVER_BUS_CONSUMER` unset, the
@@ -58,7 +58,9 @@ missing" (absent group, not a healthy zero) / warning "lagging" / success
 "running". Liveness outranks lag: a stopped consumer is the cause, its lag the
 symptom. `title` carries `<name>=<state> pending=N dlq=N` per consumer.
 "N dead-lettered" is the sum of each owned topic's `XLEN <topic>.dlq`, every group's
-entries, not only archiver's - the entries the triage screen lists. **Every state is an
+entries, not only archiver's - the entries the triage screen lists. `archiver.derived`
+(#662) keeps no DLQ and holds no grant on `content.derived.dlq`, so it is never read and
+its `dlq=0`. **Every state is an
 `<a>` to `/dashboard/bus-triage`** (archiver#271), `aria-label` `Consumers: <state> - open
 Bus triage`; the no-client badge links only here, never as the Redis badge, which reports
 the broker's reachability rather than a queue.

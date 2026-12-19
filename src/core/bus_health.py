@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING
 
 from co_core.pure.adapters.bus.streams import (
     CONTENT_ARTIFACTS,
+    CONTENT_DERIVED,
     CONTENT_REVISIONS,
     INFO_WATCH_EVENTS,
     dlq_name,
@@ -49,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.changes.artifacts_consumer import CONSUMER_GROUP as ARTIFACTS_GROUP
 from src.core.changes.consumer import CONSUMER_GROUP as REVISIONS_GROUP
+from src.core.changes.derived_consumer import CONSUMER_GROUP as DERIVED_GROUP
 from src.core.changes.outbox_stats import (
     BACKLOG_WARN_AGE_SECONDS,
     OutboxStats,
@@ -112,10 +114,16 @@ class OwnedGroup:
     whether it is trimmed - and every one of those fields measured the broker,
     so they left with it (archiver#193 D6). What archiver still needs is the
     much smaller thing: which groups are ours to report lag for.
+
+    ``dead_letters`` is ``False`` for a group that acks what it can't decode
+    rather than quarantining it (``archiver.derived``, broker#185 (a)). The
+    broker grants such a group nothing on its ``.dlq`` stream, so its depth is
+    never read and the triage screen never lists it.
     """
 
     topic: str
     group: str
+    dead_letters: bool = True
 
     def __post_init__(self) -> None:
         """Refuse a group on a config/state stream.
@@ -164,6 +172,7 @@ OWNED_GROUPS: tuple[OwnedGroup, ...] = (
     OwnedGroup(CONTENT_REVISIONS, REVISIONS_GROUP),
     OwnedGroup(CONTENT_ARTIFACTS, ARTIFACTS_GROUP),
     OwnedGroup(INFO_WATCH_EVENTS, WATCH_EVENTS_GROUP),
+    OwnedGroup(CONTENT_DERIVED, DERIVED_GROUP, dead_letters=False),  # archiver#662
 )
 """The groups archiver consumes, and only those.
 
@@ -266,8 +275,9 @@ async def collect_group_lag(client: Redis) -> list[GroupLag]:
                 group=owned.group,
                 pending=pending,
                 # XLEN on a missing key is 0, which is the right answer: a DLQ
-                # is created by its first quarantine, so absent means empty.
-                dlq_depth=await client.xlen(dlq_name(owned.topic)),
+                # is created by its first quarantine, so absent means empty. A
+                # group that keeps none is never read: no grant (broker#185).
+                dlq_depth=(await client.xlen(dlq_name(owned.topic)) if owned.dead_letters else 0),
             )
         )
     return lags

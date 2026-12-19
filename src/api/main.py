@@ -31,6 +31,7 @@ from src.core.capture_reader import announced_capture_reader
 from src.core.changes import (
     artifacts_consumer,
     bus_client,
+    derived_consumer,
     fetch_policy_snapshot,
     outbox_prune,
     registry_snapshot,
@@ -99,6 +100,7 @@ _LIVENESS_LOOPS = (
     "publisher",
     "revisions_consumer",
     "artifacts_consumer",
+    "derived_consumer",
     "watch_events_consumer",
     "watch_status_tail",
 )
@@ -214,6 +216,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pub_task: asyncio.Task | None = None
     consumer_task: asyncio.Task | None = None
     artifacts_task: asyncio.Task | None = None
+    derived_task: asyncio.Task | None = None
     reaper_task: asyncio.Task | None = None
     reaper_stop_event: asyncio.Event | None = None
     snapshot_task: asyncio.Task | None = None
@@ -455,6 +458,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 extra={"reason": "gate" if redis_client is not None else "no_redis_client"},
             )
 
+        # --- Optional content.derived consumer (archiver#662 slice C) ---
+        # The return leg of content.process. Same gate as the artifacts consumer,
+        # and started whatever ARCHIVER_PROCESSING_ISSUANCE says: the group is
+        # created at ``$`` here, so it exists before the first command is sent.
+        if redis_client is not None and derived_consumer.consumer_enabled(gate):
+            try:
+                derived_task = asyncio.create_task(
+                    derived_consumer.run(
+                        session_factory=async_sessionmaker(
+                            bind=get_engine(), expire_on_commit=False
+                        ),
+                        consumer=derived_consumer.build_consumer(redis_client),
+                        stop_event=stop_event,
+                        progress=stamps.get("derived_consumer"),
+                    )
+                )
+                derived_task.add_done_callback(
+                    _bus_task_exit_logger("derived_consumer", stop_event)
+                )
+                app.state.derived_consumer_task = derived_task
+                logger.info(
+                    "content.derived consumer task scheduled",
+                    extra={"group": derived_consumer.CONSUMER_GROUP},
+                )
+            except Exception:
+                logger.exception("Failed to initialise content.derived consumer; skipping")
+                app.state.derived_consumer_task = None
+        else:
+            app.state.derived_consumer_task = None
+            logger.info(
+                "content.derived consumer disabled",
+                extra={"reason": "gate" if redis_client is not None else "no_redis_client"},
+            )
+
         # --- info.watch-status tail (archiver#151) ---
         # Groupless: no PEL, no gate beyond the Redis URL. Its own try so a
         # tail that cannot start leaves the publisher and group consumer
@@ -495,6 +532,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.fetch_policy_task = None
         app.state.watch_status_task = None
         app.state.artifacts_consumer_task = None
+        app.state.derived_consumer_task = None
         app.state.bus_reachability_task = None
         logger.info("ARCHIVER_REDIS_URL not set — outbox publisher and bus consumers disabled")
 
@@ -648,6 +686,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if consumers_on:
             loops["revisions_consumer"] = (consumer_task, stamps["revisions_consumer"])
             loops["artifacts_consumer"] = (artifacts_task, stamps["artifacts_consumer"])
+            loops["derived_consumer"] = (derived_task, stamps["derived_consumer"])
             tasks["replication_reaper"] = reaper_task
             tasks["notification_reminders"] = reminder_task
             if redis_url:
@@ -697,6 +736,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             fetch_policy_task,
             watch_status_task,
             artifacts_task,
+            derived_task,
             reaper_task,
             reachability_task,
         ):

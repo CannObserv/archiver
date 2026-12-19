@@ -174,7 +174,8 @@ async def test_another_issuers_fact_is_dropped_quietly(fake_redis, session_facto
     await fake_redis.xadd(CONTENT_DERIVED, _failed("watcher-extract-2"))
 
     with patch.object(derived_consumer.logger, "warning") as warning:
-        assert await _consume(consumer, session_factory) == 2
+        assert await _consume(consumer, session_factory) == 1  # READ_COUNT is 1
+        assert await _consume(consumer, session_factory) == 1
 
     warning.assert_not_called()
     assert await _pending(fake_redis) == 0
