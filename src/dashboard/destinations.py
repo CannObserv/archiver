@@ -96,11 +96,16 @@ def _destination(
     if spec is not None:
         document = spec.document or {}
         alias = document.get("credentials_alias") if isinstance(document, dict) else None
-        template, path, problem = judge_path(bag, spec, occasion=occasion, org=org)
         if is_media(spec):
-            output, path, problem = OUTPUT_MEDIA, None, None
-        elif occasion.is_example:
-            path, problem = None, NO_REVISION
+            # The row shows the template, never a path: rendering one would fill
+            # media.* with the example video and pass its stem off as this one's.
+            raw = document.get("path_template") if isinstance(document, dict) else None
+            template = raw if isinstance(raw, str) else None
+            output = OUTPUT_MEDIA
+        else:
+            template, path, problem = judge_path(bag, spec, occasion=occasion, org=org)
+            if occasion.is_example:
+                path, problem = None, NO_REVISION
     return Destination(
         assignment=assignment,
         spec=spec,

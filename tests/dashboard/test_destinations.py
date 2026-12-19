@@ -7,6 +7,7 @@ from ulid import ULID
 
 from src.core.models import InfoItemRepSpec, RepSpec
 from src.core.replication.destination import example_occasion
+from src.dashboard import destinations as destinations_module
 from src.dashboard.destinations import (
     OUTPUT_MEDIA,
     OUTPUT_RAW,
@@ -180,6 +181,29 @@ def test_a_revision_assignment_beside_it_stays_a_raw_row_with_its_path():
 
     assert [r.output for r in rows] == [OUTPUT_RAW, OUTPUT_MEDIA]
     assert rows[0].path == f"r/{occasion.source_revision_id}.html"
+
+
+def test_a_media_row_does_not_render_the_path_it_would_discard(monkeypatch):
+    """A media row shows the template, never a path (#687 CR 8): it must not
+    pay for a render it throws away."""
+
+    def no_render(*args, **kwargs):
+        raise AssertionError("judge_path called for a media spec")
+
+    monkeypatch.setattr(destinations_module, "judge_path", no_render)
+    assignment, spec = _assigned(_media_spec())
+
+    (row,) = build_destinations(
+        [assignment],
+        {spec.rep_spec_id: spec},
+        {},
+        bag={"event": {"date_slug": "2026_12_01"}},
+        occasion=_real_occasion(),
+        org=None,
+        cap=3,
+    )
+
+    assert row.output == OUTPUT_MEDIA and row.template == _MEDIA_TEMPLATE
 
 
 def test_a_media_group_is_marked_so_its_path_reads_as_one_outputs_stem():
