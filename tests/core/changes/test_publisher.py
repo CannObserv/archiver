@@ -1306,6 +1306,19 @@ def _capture_payload(event_type: str, command_id: str, **fields) -> dict:
     }
 
 
+def _media_payload(event_type: str, command_id: str, **fields) -> dict:
+    """A full ``content.media`` command or outcome payload (co-core 0.54.10, cannobserv#861)."""
+    return {
+        "schema_version": 1,
+        "event_type": event_type,
+        "occurred_at": _OCCURRED_AT,
+        "command_id": command_id,
+        "url": "https://example.com/hearing.mp4",
+        "info_source_id": _INFO_SOURCE_ID,
+        **fields,
+    }
+
+
 def _watch_event(event_type: str, event_id: str, **fields) -> dict:
     """A full ``info.watch-events`` fact payload (co-core 0.37.0, cannobserv#563)."""
     return {
@@ -1406,6 +1419,65 @@ _UNION_CASES = [
         _capture_payload("capture_failed", "cmd-cf", reason="timeout", terminal=True),
         "capture_failed",
         f"cmd-cf:{_OCCURRED_AT}",
+    ),
+    # co-core 0.54.10: the media trio (cannobserv#861). Archiver issues
+    # content_media from #662's slice B and consumes both facts.
+    (
+        _media_payload(
+            "content_media",
+            "cmd-cm",
+            outputs=["full", "analysis-audio/1"],
+            destination={
+                "provider": "gcs",
+                "credentials_alias": "gcs-publication",
+                "stems": {"full": "media/hearing/video-tvw"},
+                "object_options": None,
+                "info_item_rep_spec_id": "rs-1",
+            },
+        ),
+        "content_media",
+        "cmd-cm",
+    ),
+    (
+        _media_payload(
+            "media_stored",
+            "cmd-ms",
+            tools={"ffmpeg": "7.1"},
+            fetched=[
+                {
+                    "url": "https://example.com/hearing.mp4",
+                    "via": "direct",
+                    "sha256": "a" * 64,
+                    "size_bytes": 4096,
+                    "media_type": "video/mp4",
+                    "container_start_us": 0,
+                    "duration_us": 60_000_000,
+                    "fetched_at": _OCCURRED_AT,
+                }
+            ],
+            outputs=[
+                {
+                    "output": "full",
+                    "status": "stored",
+                    "content_fingerprint": "sha256:" + "a" * 64,
+                    "uri": "gs://co-gcs-publication/media/hearing/video-tvw-" + "a" * 64 + ".mp4",
+                    "media_type": "video/mp4",
+                    "size_bytes": 4096,
+                    "public_url": None,
+                    "source_sha256": "a" * 64,
+                    "method": "copy",
+                    "reason": None,
+                    "detail": None,
+                }
+            ],
+        ),
+        "media_stored",
+        f"cmd-ms:{_OCCURRED_AT}",
+    ),
+    (
+        _media_payload("media_failed", "cmd-mf", reason="media_too_large", terminal=True),
+        "media_failed",
+        f"cmd-mf:{_OCCURRED_AT}",
     ),
     (
         {
