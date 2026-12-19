@@ -1,0 +1,882 @@
+"""Media preservation: queue, issue ``content.media`` under a throttle, apply its facts.
+
+Slice B of archiver#662, to #410's Q7 decision. A client asks for an Information Item's
+media to be preserved (``request_preservation``). Archiver records a
+``MediaPreservation``, sends one ``content.media`` command for it when the
+switch and the in-flight limit allow (``dispatch``), and applies Replicator's
+answer on ``content.artifacts`` (``apply_media_stored`` /
+``apply_media_failed``). The wire models are co-core's (cannobserv#861).
+
+**Off unless switched on.** ``ARCHIVER_MEDIA_ISSUANCE`` is set only in
+``deploy/archiver.service``, never in an env file. While it is off, a request is
+still recorded, ``queued``, so a client can build against the routes. Nothing
+is sent until the operator switches it on, after broker#185's thresholds are
+live and Replicator has created ``replicator.media``.
+
+**At most N commands in flight** (``ARCHIVER_MEDIA_MAX_IN_FLIGHT``, default 2),
+counted on ``content.media`` alone (the design's per-stream amendment,
+2026-12-19). Replicator has one media worker, and its worst case of 12 h 10 m
+before a closing fact assumes two commands open. ``dispatch`` sends the oldest
+queued preservations into free slots. It runs after a request, after every
+fact that closes a command, and on every reaper tick. A transaction-scoped
+advisory lock serializes it, so two writers can't both see a free slot.
+
+**One stem per kept output** (§4). ``full``, ``audio_track`` and
+``audio_rendition`` are filed at the item's single active media assignment
+(``"purpose": "media"``), with the template rendered once per output and the
+output's ``media.*`` values. ``analysis-audio/1`` goes to Replicator's
+content-addressed store and needs no assignment. Every refusal happens here,
+synchronously, before anything is queued.
+
+**Facts** (§6), correlated on ``command_id``:
+
+- ``media_stored`` always closes the command. **The first success decides** the
+  preservation's outputs, and it outranks a failure or an abandon.
+- ``media_failed`` closes the command only when ``terminal``, and fails the
+  preservation only when it came from the preservation's latest command: a
+  late failure from a command already re-issued says nothing about the re-issue.
+- An unknown ``command_id`` raises ``UnknownCommandError``, which the consumer
+  acks and drops.
+
+**The reaper** (``reap_open_media``) abandons a command still open past
+``DEFAULT_REAP_HORIZON`` (24 h, against Replicator's 12 h 10 m worst case). When
+the switch is on, it re-issues the command once under a fresh ``command_id``
+(``MAX_MEDIA_REISSUES``), as capture's reaper does. Re-issue is safe here,
+unlike replication's, because every output is content-addressed
+(``<stem>-<sha256>.<ext>``, ``blobs/<sha256>.bin``), so a rerun never overwrites
+anything. It doesn't re-issue earlier, when a later command answers first:
+Replicator reclaims a crashed command only after 4 h 10 m idle, so the earlier
+one may still be owed.
+
+**Never capped.** ``content.media`` is a command stream, so it stays out of the
+publisher's ``trim_topics`` (broker#185: never XTRIMmed).
+
+Nothing here commits: the caller owns the transaction, so a command row and its
+outbox row land together.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
+
+from co_core.pure.adapters.bus.streams import CONTENT_MEDIA
+from co_core.pure.models.changes import (
+    ContentMediaCommandEmit,
+    MediaFailedEvent,
+    MediaOutputResult,
+    MediaStoredEvent,
+)
+from pydantic import ValidationError
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from ulid import ULID
+
+from src.core.logging import get_logger
+from src.core.models import (
+    ChangesOutboxRow,
+    InfoItem,
+    InfoItemRepSpec,
+    InfoItemSource,
+    InfoSource,
+    MediaCommand,
+    MediaOutput,
+    MediaPreservation,
+    RepSpec,
+)
+from src.core.power_map.snapshots import load_org_values
+from src.core.replication.destination import (
+    MEDIA_KINDS,
+    MediaVars,
+    example_occasion,
+    render_destination,
+)
+from src.core.replication.errors import ReplicationRenderError
+from src.core.replication.template import PURPOSE_MEDIA, document_purpose
+from src.core.services.replication_writeback import UnknownCommandError
+
+logger = get_logger(__name__)
+
+MEDIA_TOPIC = CONTENT_MEDIA
+
+ISSUANCE_ENV = "ARCHIVER_MEDIA_ISSUANCE"
+"""Set only in ``deploy/archiver.service``; never in an env file."""
+MAX_IN_FLIGHT_ENV = "ARCHIVER_MEDIA_MAX_IN_FLIGHT"
+REAP_HORIZON_ENV = "ARCHIVER_MEDIA_REAP_HORIZON"
+
+DEFAULT_MAX_IN_FLIGHT = 2
+DEFAULT_REAP_HORIZON = timedelta(hours=24)
+MAX_MEDIA_REISSUES = 1
+"""Re-issues of one silent command: two commands at most, each given the horizon."""
+
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+OUTPUT_FULL = "full"
+OUTPUT_AUDIO_TRACK = "audio_track"
+OUTPUT_AUDIO_RENDITION = "audio_rendition"
+OUTPUT_ANALYSIS = "analysis-audio/1"
+OUTPUTS = (OUTPUT_FULL, OUTPUT_AUDIO_TRACK, OUTPUT_AUDIO_RENDITION, OUTPUT_ANALYSIS)
+KEPT_OUTPUTS = frozenset({OUTPUT_FULL, OUTPUT_AUDIO_TRACK, OUTPUT_AUDIO_RENDITION})
+"""The outputs filed at the media assignment; ``analysis-audio/1`` is not."""
+
+STATE_QUEUED = "queued"
+STATE_REQUESTED = "requested"
+STATE_STORED = "stored"
+STATE_FAILED = "failed"
+STATE_ABANDONED = "abandoned"
+OPEN_STATES = frozenset({STATE_QUEUED, STATE_REQUESTED})
+
+OUTPUT_STATUSES = frozenset({"stored", "failed", "not_applicable"})
+_COVERING_STATUSES = frozenset({"stored", "not_applicable"})
+
+REASON_NO_FACT = "no_fact_before_horizon"
+"""The reaper's local reason, capture's and replication's token for the same thing."""
+
+# pg_advisory_xact_lock's key for every media write that reads the in-flight
+# count or the queue. One key: the traffic is a backfill's, not a hot path.
+_LOCK_KEY = 662_000_001
+
+
+class ReapResult(NamedTuple):
+    """One reaper pass: commands abandoned, and how many of those were re-issued."""
+
+    abandoned: int
+    reissued: int
+
+
+class MediaRequestError(ValueError):
+    """A request Archiver refuses before anything is queued. ``code`` is the API's."""
+
+    code = "invalid_request"
+
+
+class InvalidOutputs(MediaRequestError):
+    """``outputs`` is empty, repeats one, or names one off the vocabulary."""
+
+    code = "invalid_outputs"
+
+
+class InvalidKind(MediaRequestError):
+    """``kind`` is neither ``video`` nor ``audio``."""
+
+    code = "invalid_kind"
+
+
+class KindRequired(MediaRequestError):
+    """``full`` is filed under the item's kind (§4), which the request must name."""
+
+    code = "kind_required"
+
+
+class NoSource(MediaRequestError):
+    """No source was named and the item has no active binding."""
+
+    code = "no_source"
+
+
+class SourceNotBound(MediaRequestError):
+    """The named source has never been bound to this item."""
+
+    code = "source_not_bound"
+
+
+class NoMediaAssignment(MediaRequestError):
+    """A kept output was asked for, but the item has no active media assignment."""
+
+    code = "no_media_assignment"
+
+
+class AmbiguousMediaAssignment(MediaRequestError):
+    """The item has more than one active media assignment."""
+
+    code = "ambiguous_media_assignment"
+
+
+class Unrenderable(MediaRequestError):
+    """A kept output's stem won't render from the item's bag."""
+
+    code = "unrenderable"
+
+
+class InvalidCommand(MediaRequestError):
+    """The command co-core's Emit would refuse: the alias rule, the provider."""
+
+    code = "invalid_destination"
+
+
+def issuance_enabled(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether ``content.media`` may be sent. Read per call, so a test flips it."""
+    return (environ.get(ISSUANCE_ENV) or "").strip().lower() in _TRUTHY
+
+
+def max_in_flight(environ: Mapping[str, str] = os.environ) -> int:
+    """``ARCHIVER_MEDIA_MAX_IN_FLIGHT``, parsed defensively: a typo keeps the default.
+
+    Below 1 is a typo too: zero would stop issuance, which is the switch's job.
+    """
+    raw = (environ.get(MAX_IN_FLIGHT_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_MAX_IN_FLIGHT
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logger.warning(
+            "Ignoring an unusable media in-flight limit; using the default",
+            extra={"value": raw, "default": DEFAULT_MAX_IN_FLIGHT},
+        )
+        return DEFAULT_MAX_IN_FLIGHT
+    return value
+
+
+def media_vars_for(output: str, kind: str | None) -> MediaVars:
+    """The output's ``media.*`` values (#410 §4's table)."""
+    if output == OUTPUT_FULL:
+        if kind is None:
+            raise KindRequired("full is filed under the item's kind: name kind (video or audio)")
+        return MediaVars(kind=kind, label=kind)
+    if output == OUTPUT_AUDIO_TRACK:
+        return MediaVars(kind="video", label="audio")
+    if output == OUTPUT_AUDIO_RENDITION:
+        return MediaVars(kind="audio", label="audio")
+    raise InvalidOutputs(f"{output!r} is not filed at a destination")
+
+
+# --- the request ---
+
+
+async def request_preservation(
+    session: AsyncSession,
+    info_item_id: ULID,
+    *,
+    outputs: Sequence[str],
+    kind: str | None = None,
+    info_source_id: ULID | None = None,
+    refresh: bool = False,
+    environ: Mapping[str, str] = os.environ,
+) -> tuple[MediaPreservation, bool]:
+    """Record a preservation and send it if a slot is free. Caller commits.
+
+    Returns ``(preservation, created)``. ``created`` is ``False`` when an existing
+    preservation covers the request and is returned instead (see
+    :func:`_covering`). A paused or archived item preserves like any other:
+    ``watch_active`` stops Watcher's schedule, not this.
+
+    Raises:
+        LookupError: no such item.
+        MediaRequestError: a subclass naming the refusal; nothing is written.
+    """
+    _check_request(outputs, kind)
+    await _lock(session)
+    item = await session.get(InfoItem, info_item_id)
+    if item is None:
+        raise LookupError(f"no InfoItem {info_item_id}")
+    source = await _resolve_source(session, item, info_source_id)
+
+    existing = await _covering(session, item, source, outputs, kind, refresh=refresh)
+    if existing is not None:
+        return existing, False
+
+    destination, assignment_id = await _destination(session, item, outputs, kind)
+    emit = _emit(
+        command_id=str(ULID()),
+        url=source.url,
+        info_source_id=source.info_source_id,
+        outputs=outputs,
+        destination=destination,
+    )
+    preservation = MediaPreservation(
+        info_item_id=item.info_item_id,
+        info_source_id=source.info_source_id,
+        url=source.url,
+        outputs=list(outputs),
+        kind=kind,
+        info_item_rep_spec_id=assignment_id,
+        destination=_destination_as_sent(emit),
+        refresh=refresh,
+        created_at=datetime.now(UTC),
+        state=STATE_QUEUED,
+    )
+    session.add(preservation)
+    await session.flush()
+    logger.info(
+        "Media preservation requested",
+        extra={
+            "preservation_id": str(preservation.preservation_id),
+            "info_item_id": str(item.info_item_id),
+            "info_source_id": str(source.info_source_id),
+            "outputs": list(outputs),
+            "refresh": refresh,
+        },
+    )
+    await dispatch(session, environ=environ)
+    return preservation, True
+
+
+def _check_request(outputs: Sequence[str], kind: str | None) -> None:
+    if not outputs:
+        raise InvalidOutputs("outputs must name at least one output")
+    unknown = [o for o in outputs if o not in OUTPUTS]
+    if unknown:
+        raise InvalidOutputs(f"unknown outputs {unknown}; the outputs are {list(OUTPUTS)}")
+    if len(set(outputs)) != len(outputs):
+        raise InvalidOutputs("outputs must not repeat an output")
+    if kind is not None and kind not in MEDIA_KINDS:
+        raise InvalidKind(f"kind must be one of {sorted(MEDIA_KINDS)}, got {kind!r}")
+    if OUTPUT_FULL in outputs and kind is None:
+        raise KindRequired("full is filed under the item's kind: name kind (video or audio)")
+
+
+async def _resolve_source(
+    session: AsyncSession, item: InfoItem, info_source_id: ULID | None
+) -> InfoSource:
+    """The named source, if the item has ever bound it, else the active binding's."""
+    binding = select(InfoItemSource).where(InfoItemSource.info_item_id == item.info_item_id)
+    if info_source_id is None:
+        row = (
+            await session.execute(binding.where(InfoItemSource.deactivated_at.is_(None)))
+        ).scalar_one_or_none()
+        if row is None:
+            raise NoSource(f"InfoItem {item.info_item_id} has no active source binding")
+        info_source_id = row.info_source_id
+    else:
+        bound = (
+            await session.execute(
+                binding.where(InfoItemSource.info_source_id == info_source_id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if bound is None:
+            raise SourceNotBound(
+                f"InfoSource {info_source_id} has never been bound to InfoItem {item.info_item_id}"
+            )
+    source = await session.get(InfoSource, info_source_id)
+    if source is None:  # unreachable: a binding's foreign key holds it
+        raise SourceNotBound(f"no InfoSource {info_source_id}")
+    return source
+
+
+async def _covering(
+    session: AsyncSession,
+    item: InfoItem,
+    source: InfoSource,
+    outputs: Sequence[str],
+    kind: str | None,
+    *,
+    refresh: bool,
+) -> MediaPreservation | None:
+    """An existing preservation that already answers this request, or ``None``.
+
+    Same item and source, every requested output among its own, and the same
+    ``kind`` when ``full`` is asked (its stem depends on it). One that is still
+    open is returned even on ``refresh``: it is fetching anyway. A closed one
+    covers only when each requested output came back ``stored`` or
+    ``not_applicable``, and never on ``refresh``.
+    """
+    candidates = (
+        await session.execute(
+            select(MediaPreservation)
+            .where(
+                MediaPreservation.info_item_id == item.info_item_id,
+                MediaPreservation.info_source_id == source.info_source_id,
+            )
+            .order_by(MediaPreservation.created_at.desc())
+        )
+    ).scalars()
+    wanted = set(outputs)
+    for candidate in candidates:
+        if not wanted <= set(candidate.outputs):
+            continue
+        if OUTPUT_FULL in wanted and candidate.kind != kind:
+            continue
+        if candidate.state in OPEN_STATES:
+            return candidate
+        if refresh or candidate.state != STATE_STORED:
+            continue
+        statuses = await output_statuses(session, candidate)
+        if all(statuses.get(o) in _COVERING_STATUSES for o in wanted):
+            return candidate
+    return None
+
+
+async def output_statuses(session: AsyncSession, preservation: MediaPreservation) -> dict:
+    """``{output: status}`` for the outputs a fact has reported."""
+    rows = await session.execute(
+        select(MediaOutput.output, MediaOutput.status).where(
+            MediaOutput.preservation_id == preservation.preservation_id
+        )
+    )
+    return dict(rows.tuples().all())
+
+
+async def _destination(
+    session: AsyncSession, item: InfoItem, outputs: Sequence[str], kind: str | None
+) -> tuple[dict | None, ULID | None]:
+    """The command's destination for the kept outputs, and its assignment's id."""
+    kept = [o for o in outputs if o in KEPT_OUTPUTS]
+    if not kept:
+        return None, None
+    rows = (
+        await session.execute(
+            select(InfoItemRepSpec, RepSpec)
+            .join(RepSpec, RepSpec.rep_spec_id == InfoItemRepSpec.rep_spec_id)
+            .where(
+                InfoItemRepSpec.info_item_id == item.info_item_id,
+                InfoItemRepSpec.deactivated_at.is_(None),
+            )
+            .order_by(InfoItemRepSpec.id)
+        )
+    ).all()
+    media = [(a, s) for a, s in rows if document_purpose(s.document) == PURPOSE_MEDIA]
+    if not media:
+        raise NoMediaAssignment(
+            f"InfoItem {item.info_item_id} has no active media assignment for {kept}"
+        )
+    if len(media) > 1:
+        raise AmbiguousMediaAssignment(
+            f"InfoItem {item.info_item_id} has {len(media)} active media assignments: "
+            + ", ".join(str(a.id) for a, _ in media)
+        )
+    assignment, spec = media[0]
+    document = spec.document or {}
+    org = await load_org_values(session, item)
+    stems: dict[str, str] = {}
+    for output in kept:
+        try:
+            stems[output] = render_destination(
+                document.get("path_template", ""),
+                rep_fields=item.rep_fields or {},
+                occasion=example_occasion(),
+                org=org,
+                media=media_vars_for(output, kind),
+            )
+        except ReplicationRenderError as e:
+            raise Unrenderable(f"{output}: {e}") from e
+    return (
+        {
+            "provider": document.get("provider"),
+            "credentials_alias": document.get("credentials_alias"),
+            "stems": stems,
+            "object_options": document.get("object_options") or None,
+            "info_item_rep_spec_id": str(assignment.id),
+        },
+        assignment.id,
+    )
+
+
+def _emit(
+    *,
+    command_id: str,
+    url: str,
+    info_source_id: ULID,
+    outputs: Sequence[str],
+    destination: dict | None,
+) -> ContentMediaCommandEmit:
+    """The wire command, validated by co-core's Emit; a refusal is ``InvalidCommand``."""
+    try:
+        return ContentMediaCommandEmit(
+            occurred_at=datetime.now(UTC),
+            command_id=command_id,
+            url=url,
+            info_source_id=str(info_source_id),
+            outputs=list(outputs),
+            destination=destination,
+            source_credentials_alias=None,
+        )
+    except ValidationError as e:
+        raise InvalidCommand(f"the content.media command would be refused: {e}") from e
+
+
+def _destination_as_sent(emit: ContentMediaCommandEmit) -> dict | None:
+    return emit.model_dump(mode="json")["destination"]
+
+
+# --- dispatch ---
+
+
+async def dispatch(
+    session: AsyncSession, *, environ: Mapping[str, str] = os.environ
+) -> list[MediaCommand]:
+    """Send the oldest queued preservations into free in-flight slots. Caller commits.
+
+    Returns the commands sent; none while the switch is off.
+    """
+    if not issuance_enabled(environ):
+        return []
+    await _lock(session)
+    open_count = (
+        await session.execute(
+            select(func.count())
+            .select_from(MediaCommand)
+            .where(MediaCommand.state == STATE_REQUESTED, MediaCommand.closed_at.is_(None))
+        )
+    ).scalar_one()
+    slots = max_in_flight(environ) - open_count
+    if slots <= 0:
+        return []
+    queued = (
+        await session.execute(
+            select(MediaPreservation)
+            .where(MediaPreservation.state == STATE_QUEUED)
+            .order_by(MediaPreservation.created_at, MediaPreservation.preservation_id)
+            .limit(slots)
+            .with_for_update(skip_locked=True)
+        )
+    ).scalars()
+    sent = []
+    for preservation in queued:
+        command = _issue(session, preservation)
+        preservation.state = STATE_REQUESTED
+        preservation.issued_at = command.issued_at
+        sent.append(command)
+    await session.flush()
+    return sent
+
+
+def _issue(
+    session: AsyncSession,
+    preservation: MediaPreservation,
+    *,
+    reissue_of: str | None = None,
+    attempt: int = 1,
+) -> MediaCommand:
+    """Add one command row and its outbox row, from what the preservation recorded."""
+    emit = _emit(
+        command_id=str(ULID()),
+        url=preservation.url,
+        info_source_id=preservation.info_source_id,
+        outputs=preservation.outputs,
+        destination=preservation.destination,
+    )
+    command = MediaCommand(
+        command_id=emit.command_id,
+        preservation_id=preservation.preservation_id,
+        reissue_of=reissue_of,
+        attempt=attempt,
+        issued_at=emit.occurred_at,
+        state=STATE_REQUESTED,
+    )
+    session.add(command)
+    session.add(ChangesOutboxRow(topic=MEDIA_TOPIC, payload=emit.model_dump(mode="json")))
+    logger.info(
+        "Media command issued",
+        extra={
+            "command_id": emit.command_id,
+            "preservation_id": str(preservation.preservation_id),
+            "reissue_of": reissue_of,
+            "attempt": attempt,
+        },
+    )
+    return command
+
+
+# --- the facts ---
+
+
+async def apply_media_stored(
+    session: AsyncSession,
+    fact: MediaStoredEvent,
+    *,
+    environ: Mapping[str, str] = os.environ,
+) -> MediaPreservation:
+    """Record ``media_stored``: it always closes the command. Does not commit.
+
+    The first success decides the preservation's outputs. A success from a
+    command already abandoned or failed still stores, since the media exists.
+
+    Raises:
+        UnknownCommandError: the registry never issued this command.
+    """
+    command = await _load(session, fact.command_id)
+    preservation = await _preservation_of(session, command)
+    if command.state == STATE_STORED:
+        logger.info(
+            "Redelivered media success; keeping the first",
+            extra={"command_id": fact.command_id, "occurred_at": fact.occurred_at.isoformat()},
+        )
+        return preservation
+
+    command.reason = None
+    command.detail = None
+    command.status_code = None
+    _close(command, STATE_STORED, fact.occurred_at)
+    if preservation.state == STATE_STORED:
+        logger.info(
+            "Media success for a preservation another command already stored; keeping the first",
+            extra={
+                "command_id": fact.command_id,
+                "preservation_id": str(preservation.preservation_id),
+                "stored_command_id": preservation.stored_command_id,
+            },
+        )
+    else:
+        await _write_outputs(session, preservation, command.command_id, fact.outputs)
+        preservation.tools = dict(fact.tools)
+        preservation.fetched = [f.model_dump(mode="json") for f in fact.fetched]
+        preservation.stored_command_id = command.command_id
+        preservation.reason = None
+        preservation.detail = None
+        _close_preservation(preservation, STATE_STORED)
+        logger.info(
+            "Media preserved",
+            extra={
+                "command_id": fact.command_id,
+                "preservation_id": str(preservation.preservation_id),
+                "outputs": {o.output: o.status for o in fact.outputs},
+            },
+        )
+    await dispatch(session, environ=environ)
+    return preservation
+
+
+async def apply_media_failed(
+    session: AsyncSession,
+    fact: MediaFailedEvent,
+    *,
+    environ: Mapping[str, str] = os.environ,
+) -> MediaPreservation:
+    """Record ``media_failed``. It closes the command only when ``terminal``. Does not commit.
+
+    It never overrides a success, and an older fact never overrides a newer one.
+    A terminal failure fails the preservation only when it came from the
+    preservation's latest command.
+
+    Raises:
+        UnknownCommandError: the registry never issued this command.
+    """
+    command = await _load(session, fact.command_id)
+    preservation = await _preservation_of(session, command)
+    if command.state == STATE_STORED:
+        logger.warning(
+            "Ignoring a failure fact for an already-stored media command",
+            extra={"command_id": fact.command_id, "reason": fact.reason},
+        )
+        return preservation
+    if not fact.terminal and command.state != STATE_REQUESTED:
+        logger.info(
+            "Ignoring a non-terminal media fact for a closed command",
+            extra={"command_id": fact.command_id, "state": command.state},
+        )
+        return preservation
+    if command.last_fact_at is not None and fact.occurred_at < command.last_fact_at:
+        logger.info(
+            "Ignoring a media fact older than one already applied",
+            extra={"command_id": fact.command_id, "occurred_at": fact.occurred_at.isoformat()},
+        )
+        return preservation
+
+    command.reason = fact.reason
+    command.detail = fact.detail
+    command.status_code = fact.status_code
+    command.attempts = fact.attempts
+    command.terminal = fact.terminal
+    command.last_fact_at = fact.occurred_at
+    logger.log(
+        logging.WARNING if fact.terminal else logging.INFO,
+        "Media command failed" if fact.terminal else "Media attempt failed; still retrying",
+        extra={
+            "command_id": fact.command_id,
+            "preservation_id": str(preservation.preservation_id),
+            "reason": fact.reason,
+            "terminal": fact.terminal,
+        },
+    )
+    if not fact.terminal:
+        return preservation
+
+    _close(command, STATE_FAILED, fact.occurred_at)
+    latest = await _latest_command(session, preservation)
+    if preservation.state != STATE_STORED and latest.command_id == command.command_id:
+        preservation.reason = fact.reason
+        preservation.detail = fact.detail
+        if fact.outputs:
+            await _write_outputs(session, preservation, command.command_id, fact.outputs)
+        _close_preservation(preservation, STATE_FAILED)
+    await dispatch(session, environ=environ)
+    return preservation
+
+
+async def _write_outputs(
+    session: AsyncSession,
+    preservation: MediaPreservation,
+    command_id: str,
+    outputs: Sequence[MediaOutputResult],
+) -> None:
+    """Replace the preservation's output rows with this fact's.
+
+    The consumer class decodes an output co-core's Emit would refuse, so a
+    repeat or an unknown status is logged and skipped here rather than reaching
+    the table's constraints, where it would raise on every redelivery.
+    """
+    await session.execute(
+        delete(MediaOutput).where(MediaOutput.preservation_id == preservation.preservation_id)
+    )
+    seen: set[str] = set()
+    for result in outputs:
+        if result.output in seen or result.status not in OUTPUT_STATUSES:
+            logger.warning(
+                "Skipping a malformed media output in a fact",
+                extra={"command_id": command_id, "output": result.output, "status": result.status},
+            )
+            continue
+        seen.add(result.output)
+        session.add(
+            MediaOutput(
+                preservation_id=preservation.preservation_id,
+                output=result.output,
+                status=result.status,
+                command_id=command_id,
+                content_fingerprint=result.content_fingerprint,
+                uri=result.uri,
+                public_url=result.public_url,
+                media_type=result.media_type,
+                size_bytes=result.size_bytes,
+                source_sha256=result.source_sha256,
+                method=result.method,
+                reason=result.reason,
+                detail=result.detail,
+            )
+        )
+    await session.flush()
+
+
+# --- the reaper ---
+
+
+async def reap_open_media(
+    session: AsyncSession,
+    *,
+    horizon: timedelta = DEFAULT_REAP_HORIZON,
+    environ: Mapping[str, str] = os.environ,
+) -> ReapResult:
+    """Abandon commands open past ``horizon``, re-issuing each within the cap.
+
+    A preservation whose latest command is abandoned with no re-issue left
+    closes ``abandoned``. Then the queue is dispatched into any freed slot. Does
+    not commit.
+    """
+    cutoff = datetime.now(UTC) - horizon
+    stale = list(
+        (
+            await session.execute(
+                select(MediaCommand)
+                .where(
+                    MediaCommand.state == STATE_REQUESTED,
+                    MediaCommand.closed_at.is_(None),
+                    MediaCommand.issued_at <= cutoff,
+                )
+                .order_by(MediaCommand.issued_at, MediaCommand.command_id)
+                # A row the consumer is writing is judged next tick on its
+                # committed state (capture's CR 1).
+                .with_for_update(skip_locked=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    now = datetime.now(UTC)
+    reissued = 0
+    for command in stale:
+        command.state = STATE_ABANDONED
+        command.reason = REASON_NO_FACT
+        command.closed_at = now
+        logger.warning(
+            "Media command produced no fact before the horizon; abandoning",
+            extra={
+                "command_id": command.command_id,
+                "preservation_id": str(command.preservation_id),
+                "issued_at": command.issued_at.isoformat(),
+                "horizon_hours": horizon.total_seconds() / 3600,
+                "attempt": command.attempt,
+            },
+        )
+        await session.flush()
+        preservation = await _preservation_of(session, command)
+        if preservation.state != STATE_REQUESTED:
+            continue
+        if (await _latest_command(session, preservation)).command_id != command.command_id:
+            continue
+        if await _contained_reissue(session, preservation, command, environ):
+            reissued += 1
+            continue
+        preservation.reason = REASON_NO_FACT
+        preservation.detail = None
+        _close_preservation(preservation, STATE_ABANDONED)
+    await session.flush()
+    await dispatch(session, environ=environ)
+    return ReapResult(abandoned=len(stale), reissued=reissued)
+
+
+async def _contained_reissue(
+    session: AsyncSession,
+    preservation: MediaPreservation,
+    command: MediaCommand,
+    environ: Mapping[str, str],
+) -> bool:
+    """Re-issue ``command`` in a savepoint if it is owed one; a defect is logged."""
+    if not issuance_enabled(environ) or command.attempt > MAX_MEDIA_REISSUES:
+        return False
+    try:
+        async with session.begin_nested():
+            _issue(
+                session, preservation, reissue_of=command.command_id, attempt=command.attempt + 1
+            )
+            await session.flush()
+    except Exception:  # noqa: BLE001 - any defect is logged; the abandon stands
+        logger.exception(
+            "Media re-issue failed; the preservation is abandoned",
+            extra={"command_id": command.command_id},
+        )
+        return False
+    return True
+
+
+# --- helpers ---
+
+
+async def _lock(session: AsyncSession) -> None:
+    """Serialize media writes that read the in-flight count or the queue."""
+    await session.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
+
+
+async def _load(session: AsyncSession, command_id: str) -> MediaCommand:
+    command = await session.get(MediaCommand, command_id)
+    if command is None:
+        raise UnknownCommandError(command_id)
+    return command
+
+
+async def _preservation_of(session: AsyncSession, command: MediaCommand) -> MediaPreservation:
+    preservation = await session.get(MediaPreservation, command.preservation_id)
+    if preservation is None:  # unreachable: the foreign key cascades
+        raise UnknownCommandError(command.command_id)
+    return preservation
+
+
+async def _latest_command(session: AsyncSession, preservation: MediaPreservation) -> MediaCommand:
+    return (
+        await session.execute(
+            select(MediaCommand)
+            .where(MediaCommand.preservation_id == preservation.preservation_id)
+            .order_by(MediaCommand.attempt.desc(), MediaCommand.issued_at.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+
+
+def _close(command: MediaCommand, state: str, occurred_at: datetime) -> None:
+    command.state = state
+    command.terminal = True
+    if command.last_fact_at is None or occurred_at > command.last_fact_at:
+        command.last_fact_at = occurred_at
+    if command.closed_at is None:
+        command.closed_at = datetime.now(UTC)
+
+
+def _close_preservation(preservation: MediaPreservation, state: str) -> None:
+    preservation.state = state
+    if preservation.closed_at is None:
+        preservation.closed_at = datetime.now(UTC)
