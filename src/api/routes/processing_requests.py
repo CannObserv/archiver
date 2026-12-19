@@ -99,7 +99,15 @@ async def get_processing_request(
 
 
 async def _out(session: AsyncSession, request: ProcessingRequest) -> ProcessingRequestOut:
+    """Read the view, end the transaction, then read the output inline.
+
+    The bucket read can wait a minute. A cache hit still holds the advisory lock
+    every processing write takes, and any read holds its transaction open: both
+    end before the wait (#521). A commit, never a rollback: the factory's
+    ``expire_on_commit=False`` keeps what was loaded, and a cache hit wrote nothing.
+    """
     view = await processing.view(session, request)
+    await session.commit()
     inline, reason = await _inline(request)
     return processing_request_to_out(view, inline=inline, inline_reason=reason)
 
