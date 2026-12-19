@@ -28,6 +28,7 @@ import contextlib
 import hashlib
 
 import pytest
+from co_core.pure.align.models import AUDIO_ENVELOPE_MEDIA_TYPE
 from fakeredis import aioredis as fakeredis_aio
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.dependencies.models import Dependant
@@ -45,9 +46,14 @@ from src.api.deps import (
     resolve_api_key,
 )
 from src.api.main import app
+from src.core import alignment_reader
+from src.core.alignment_reader import AlignmentReader
 from src.core.database import get_engine, reset_engine
-from src.core.models import ApiKey, InfoItem
+from src.core.models import ApiKey, InfoItem, ProcessingRequest
+from tests.api.test_processing_requests import ALIGNMENT_BYTES, ALIGNMENT_HEX, SEGMENTS
+from tests.api.test_processing_requests import _stored as stored_processing
 from tests.core.power_map.fake import WSLCB_ID, FakePowerMap, org
+from tests.core.test_capture_reader import FakeBlob, FakeStorage
 
 _KEY = "test-secret-key"  # seeded, committed, by conftest's test_engine
 _KEY_HASH = hashlib.sha256(_KEY.encode()).hexdigest()
@@ -376,3 +382,69 @@ async def test_a_dlq_reprocess_runs_with_no_transaction(client, session, test_en
 
     assert r.status_code == 200, r.text
     assert redis.held and not any(redis.held), redis.held
+
+
+class _WatchingStorage(FakeStorage):
+    """Records, per bucket read, whether the request's session held a transaction.
+
+    A held transaction on a cache hit is the advisory lock every processing write
+    takes (``processing_requests._lock``): a slow read would stall them all.
+    """
+
+    def __init__(self, session, objects) -> None:
+        super().__init__(objects)
+        self.session = session
+        self.held: list[bool] = []
+
+    def bucket(self, name):
+        self.held.append(self.session.in_transaction())
+        return super().bucket(name)
+
+
+async def _stored_alignment(session) -> tuple[ProcessingRequest, dict]:
+    """A stored alignment, its two envelope inputs stored too, so a POST hits the cache."""
+    for digest in ("c" * 64, "d" * 64):
+        await stored_processing(
+            session,
+            processor="audio_features",
+            digest=digest,
+            media_type=AUDIO_ENVELOPE_MEDIA_TYPE,
+        )
+    request = await stored_processing(session)
+    uri = f"gs://co-gcs-processor/blobs/{ALIGNMENT_HEX}.bin"
+    return request, {uri: FakeBlob(ALIGNMENT_BYTES)}
+
+
+async def test_reading_a_processing_output_inline_holds_no_transaction(client, session):
+    request, objects = await _stored_alignment(session)
+    await _cold(session)
+    storage = _WatchingStorage(session, objects)
+    alignment_reader.bind(AlignmentReader(storage))
+    try:
+        r = await client.get(f"/api/v1/processing-requests/{request.request_id}", headers=_HEADERS)
+    finally:
+        alignment_reader.bind(None)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["output_inline"] is not None
+    assert storage.held == [False]
+
+
+async def test_a_processing_cache_hit_reads_inline_with_no_lock_held(client, session):
+    request, objects = await _stored_alignment(session)
+    await _cold(session)
+    storage = _WatchingStorage(session, objects)
+    alignment_reader.bind(AlignmentReader(storage))
+    try:
+        r = await client.post(
+            "/api/v1/processing-requests",
+            headers=_HEADERS,
+            json={"processor": "align", "inputs": ["c" * 64, "d" * 64], "spec": SEGMENTS},
+        )
+    finally:
+        alignment_reader.bind(None)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["request_id"] == str(request.request_id)
+    assert r.json()["output_inline"] is not None
+    assert storage.held == [False]
