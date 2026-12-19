@@ -939,6 +939,7 @@ def _close(command: MediaCommand, state: str, occurred_at: datetime) -> None:
 
 
 def _close_preservation(preservation: MediaPreservation, state: str) -> None:
-    preservation.state = state
-    if preservation.closed_at is None:
+    """Close into ``state``; ``closed_at`` dates the state it now holds (CR 4)."""
+    if preservation.closed_at is None or preservation.state != state:
         preservation.closed_at = datetime.now(UTC)
+    preservation.state = state
