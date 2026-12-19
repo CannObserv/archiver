@@ -15,6 +15,10 @@
       "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"},
       "uniqueItems": true
     },
-    "object_options": {"type": "object"}
+    "object_options": {"type": "object"},
+    "purpose": {
+      "enum": ["revision", "media"],
+      "description": "What the RepSpec is for. Absent means revision: a content.replicate destination per SourceRevision. media renders one stem per preserved output for content.media (archiver#662); it must use provider gcs and may not name source_revision.*."
+    }
   }
 }

@@ -30,7 +30,7 @@ from typing import TypedDict
 from co_core.pure.util.aliases import REPLICATION_PROVIDERS, alias_provider
 from jsonschema import Draft202012Validator
 
-from src.core.replication.template import validate_path_template
+from src.core.replication.template import PURPOSE_MEDIA, document_purpose, validate_path_template
 
 ENVELOPE_PATH = Path(__file__).resolve().parent / "v1.json"
 PROVIDERS_DIR = Path(__file__).resolve().parent / "providers"
@@ -91,7 +91,13 @@ def validate_rep_spec(doc: object) -> tuple[bool, list[ValidationError]]:
         and isinstance(required_fields, list)
         and all(isinstance(f, str) for f in required_fields)
     ):
-        errors.extend(validate_path_template(template, required_fields=required_fields))
+        errors.extend(
+            validate_path_template(
+                template, required_fields=required_fields, purpose=document_purpose(doc)
+            )
+        )
+
+    errors.extend(_purpose_errors(doc, envelope_errors=errors))
 
     errors.extend(_alias_errors(doc, envelope_errors=errors))
 
@@ -117,6 +123,30 @@ def validate_rep_spec(doc: object) -> tuple[bool, list[ValidationError]]:
                 )
 
     return (len(errors) == 0, errors)
+
+
+def _purpose_errors(doc: dict, *, envelope_errors: list[ValidationError]) -> list[ValidationError]:
+    """A media document writes to GCS only (archiver#662, #410 §4).
+
+    Replicator refuses any other provider for ``content.media`` with
+    ``provider_disabled``, asynchronously; this refuses it when the RepSpec is
+    saved. Skipped when the envelope already refused ``provider``.
+    """
+    if document_purpose(doc) != PURPOSE_MEDIA:
+        return []
+    provider = doc.get("provider")
+    if (
+        not isinstance(provider, str)
+        or provider == "gcs"
+        or any(e["path"] == "/provider" for e in envelope_errors)
+    ):
+        return []
+    return [
+        {
+            "path": "/purpose",
+            "message": f"a media RepSpec must use provider 'gcs', not {provider!r}",
+        }
+    ]
 
 
 def _alias_errors(doc: dict, *, envelope_errors: list[ValidationError]) -> list[ValidationError]:
