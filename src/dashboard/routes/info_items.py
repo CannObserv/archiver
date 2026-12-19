@@ -481,7 +481,7 @@ async def _item_media_context(item_id: ULID, source_ids: list[ULID], session: As
         issuance_on=media_preservation.issuance_enabled(),
         open_commands=await media_preservation.open_command_count(session),
         max_in_flight=media_preservation.max_in_flight(),
-        horizon=resolve_media_horizon(os.environ.get(media_preservation.REAP_HORIZON_ENV)),
+        horizon=resolve_media_horizon(os.environ.get("ARCHIVER_MEDIA_REAP_HORIZON")),
     )
     processing_throttle = Throttle(
         issuance_on=processing_requests.issuance_enabled(),

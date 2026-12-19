@@ -427,7 +427,7 @@ async def item_views(
     """The item's newest ``limit`` preservations as ``view`` shows each, and how many it has.
 
     The dashboard's read (archiver#687): three queries for the page, not two
-    per row. The latest command is ``_latest_query``'s, by the same order.
+    per row. The latest command is ``_latest_query``'s, in its order.
     """
     total = (
         await session.execute(
@@ -462,7 +462,13 @@ async def item_views(
             await session.execute(
                 select(MediaCommand)
                 .where(MediaCommand.preservation_id.in_(ids))
-                .order_by(MediaCommand.preservation_id, *_LATEST_ORDER)
+                # DISTINCT ON keeps the first row per preservation_id: ``_latest_query``'s order.
+                .order_by(
+                    MediaCommand.preservation_id,
+                    MediaCommand.attempt.desc(),
+                    MediaCommand.issued_at.desc(),
+                    MediaCommand.command_id.desc(),
+                )
                 .distinct(MediaCommand.preservation_id)
             )
         ).scalars()
@@ -973,20 +979,15 @@ async def _latest_command(session: AsyncSession, preservation: MediaPreservation
     return (await session.execute(_latest_query(preservation))).scalar_one()
 
 
-# Which command is a preservation's latest: one order for ``_latest_query`` and
-# ``item_views``'s batched read.
-_LATEST_ORDER = (
-    MediaCommand.attempt.desc(),
-    MediaCommand.issued_at.desc(),
-    MediaCommand.command_id.desc(),
-)
-
-
 def _latest_query(preservation: MediaPreservation) -> Select:
     return (
         select(MediaCommand)
         .where(MediaCommand.preservation_id == preservation.preservation_id)
-        .order_by(*_LATEST_ORDER)
+        .order_by(
+            MediaCommand.attempt.desc(),
+            MediaCommand.issued_at.desc(),
+            MediaCommand.command_id.desc(),
+        )
         .limit(1)
     )
 

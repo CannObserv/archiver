@@ -414,7 +414,7 @@ async def source_views(
 
     The dashboard's read (archiver#687). ``info_source_id`` is reporting only,
     the one link from a request to an item's sources. Two queries for the page,
-    and the latest command is ``_latest_query``'s, by the same order.
+    and the latest command is ``_latest_query``'s, in its order.
     """
     ids = list(info_source_ids)
     if not ids:
@@ -441,7 +441,13 @@ async def source_views(
             await session.execute(
                 select(ProcessingCommand)
                 .where(ProcessingCommand.request_id.in_([r.request_id for r in requests]))
-                .order_by(ProcessingCommand.request_id, *_LATEST_ORDER)
+                # DISTINCT ON keeps the first row per request_id: ``_latest_query``'s order.
+                .order_by(
+                    ProcessingCommand.request_id,
+                    ProcessingCommand.attempt.desc(),
+                    ProcessingCommand.issued_at.desc(),
+                    ProcessingCommand.command_id.desc(),
+                )
                 .distinct(ProcessingCommand.request_id)
             )
         ).scalars()
@@ -911,20 +917,15 @@ async def _latest_command(session: AsyncSession, request: ProcessingRequest) -> 
     return (await session.execute(_latest_query(request))).scalar_one()
 
 
-# Which command is a request's latest: one order for ``_latest_query`` and
-# ``source_views``'s batched read.
-_LATEST_ORDER = (
-    ProcessingCommand.attempt.desc(),
-    ProcessingCommand.issued_at.desc(),
-    ProcessingCommand.command_id.desc(),
-)
-
-
 def _latest_query(request: ProcessingRequest) -> Select:
     return (
         select(ProcessingCommand)
         .where(ProcessingCommand.request_id == request.request_id)
-        .order_by(*_LATEST_ORDER)
+        .order_by(
+            ProcessingCommand.attempt.desc(),
+            ProcessingCommand.issued_at.desc(),
+            ProcessingCommand.command_id.desc(),
+        )
         .limit(1)
     )
 
