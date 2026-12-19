@@ -145,12 +145,12 @@ SetCredential=capture-reader:\n
 # archiver-alignment-reader, objectViewer on that bucket - never the
 # processor-text reader's key, and never the buckets raw blobs live in
 # (content.blobs). The capture reader's shape: a credential WITH the empty
-# fallback. DARK until proven (docs/PROCESSING.md § Provisioning): the account,
-# the grant and the key exist (2026-12-19); the flip uncomments both lines once
-# this release's check_alignment_reader reads as this identity. Until then
-# outputs are described, not inlined.
-#LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json
-#SetCredential=alignment-reader:\n
+# fallback, so a missing key starts the service with outputs described, not
+# inlined, and one WARNING. Flipped 2026-12-19, once this release's
+# check_alignment_reader read as this identity (CannObserv/cli#1558,
+# docs/PROCESSING.md § Provisioning); rollback re-comments both lines.
+LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json
+SetCredential=alignment-reader:\n
 
 # Where notification and API links point (archiver#367): the origin people open,
 # never an internal address. A line in /etc/archiver/.env would override this one
