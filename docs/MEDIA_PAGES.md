@@ -88,7 +88,7 @@ is off.
 
 **The horizons:**
 - **Media**: `resolve_media_horizon(ARCHIVER_MEDIA_REAP_HORIZON)`, the startup's resolver. Default
-  24 h, floor 16 h 10 min.
+  24 h, floor 16 h 10 min. Cached per distinct value, so a bad value warns once, not per render.
 - **Processing**: `processing_requests.DEFAULT_REAP_HORIZON` (24 h), since its sweep passes no
   horizon.
 - Media re-issues a first command once while issuance is on, so `stalled` means "the reaper takes

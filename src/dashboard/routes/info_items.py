@@ -1,5 +1,6 @@
 """Dashboard — Information Items (list, detail, create, sub-resource mutations)."""
 
+import functools
 import json
 import os
 import re
@@ -465,6 +466,16 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
 MEDIA_CAP = 20
 
 
+@functools.lru_cache(maxsize=8)
+def _media_horizon(raw: str | None) -> timedelta:
+    """The reaper's media horizon, resolved once per distinct env value (archiver#687).
+
+    ``resolve_media_horizon`` warns on a malformed or below-floor value; the
+    app's startup does that once, and a page render must not repeat it.
+    """
+    return resolve_media_horizon(raw)
+
+
 async def _item_media_context(item_id: ULID, source_ids: list[ULID], session: AsyncSession) -> dict:
     """Everything ``info_items/_media_section.html`` reads (archiver#687).
 
@@ -481,7 +492,7 @@ async def _item_media_context(item_id: ULID, source_ids: list[ULID], session: As
         issuance_on=media_preservation.issuance_enabled(),
         open_commands=await media_preservation.open_command_count(session),
         max_in_flight=media_preservation.max_in_flight(),
-        horizon=resolve_media_horizon(os.environ.get("ARCHIVER_MEDIA_REAP_HORIZON")),
+        horizon=_media_horizon(os.environ.get("ARCHIVER_MEDIA_REAP_HORIZON")),
     )
     processing_throttle = Throttle(
         issuance_on=processing_requests.issuance_enabled(),

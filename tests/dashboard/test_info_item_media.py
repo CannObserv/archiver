@@ -13,6 +13,7 @@ services' own numbers.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -188,6 +189,29 @@ async def test_a_queued_preservation_with_issuance_on_waits_on_the_services_coun
 
     assert 'data-reading="waiting"' in row
     assert "Waiting for a free slot: 1 of 2 commands open." in row
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_horizon_warns_once_not_on_every_render(
+    client, session, monkeypatch, caplog
+):
+    """The detail page resolves the horizon per distinct value (archiver#687 CR 4):
+    a bad env value warns once, and the page still reads against the default."""
+    monkeypatch.setenv("ARCHIVER_MEDIA_REAP_HORIZON", "not-a-horizon-cr4")
+    item, source = await _item(session, "Media bad horizon")
+    stuck = _preservation(item, source, "requested", ago=timedelta(hours=26))
+    session.add(stuck)
+    await session.flush()
+    session.add(_media_command(stuck, ago=timedelta(hours=25)))
+    await session.flush()
+
+    with caplog.at_level(logging.WARNING, logger="src.core.changes.replication_reaper"):
+        await _section(client, item)
+        html = await _section(client, item)
+
+    warnings = [r for r in caplog.records if "malformed media reap horizon" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "No answer for over 24 h" in _block(html, stuck.preservation_id)
 
 
 @pytest.mark.asyncio
