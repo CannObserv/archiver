@@ -158,7 +158,7 @@ dev = [
 
 [[package]]
 name = "archiver-client"
-version = "5.26.0"
+version = "5.27.0"
 source = { editable = "clients/python" }
 dependencies = [
     { name = "attrs" },

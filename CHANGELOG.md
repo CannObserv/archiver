@@ -20,6 +20,15 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.60.0 (2026-12-19)
+
+[both] **Processing requests: `POST`/`GET /processing-requests`, `content.process` to Processor, and its facts from `content.derived`** (archiver#662 slice C). Ships dark: nothing is sent until `ARCHIVER_PROCESSING_ISSUANCE` is on. Migration `6879724eef70` (expand-only: two new tables). **SDK 5.27.0** (`sdk-v5.27.0`). Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
+
+- **API:** `POST /api/v1/processing-requests` (`create`) takes `processor` (`audio_features` or `align`), `inputs` (digests: one stored `analysis-audio/1` copy, or two stored envelopes, reference then target) and an optional `spec` (co-core `FeaturesSpec` / `AlignSpec`, sent whole). **202** for a new request, **200** for one that already answers (open, stored under the same spec fingerprint, or failed `extraction_error`); **422** `kind: "domain"` with the refusal's code (`invalid_inputs`, `unknown_input`, `invalid_spec`, `invalid_command`). `GET /api/v1/processing-requests/{request_id}` (`read`) reads it back; a stored JSON output of at most 1 MiB (an alignment) comes back in `output_inline`, else `output_inline_reason` says why.
+- **Bus:** one `content.process` command per request (uncapped), at most `ARCHIVER_PROCESSING_MAX_IN_FLIGHT` (default 2) open at once. `processing_complete` / `processing_failed` on `content.derived` close it, read by the new group `archiver.derived` (from `$`, no DLQ: an undecodable frame is acked with a WARNING). A command silent past 30 min when a later one is answered is re-issued once; the reaper abandons one open past 24 h.
+- **Media reaper floor:** `ARCHIVER_MEDIA_REAP_HORIZON` now floors at 16 h 10 m (was 12 h 30 m), Replicator's bound (replicator#370). The 24 h default is unchanged.
+- **SDK 5.27.0:** `ArchiverClient.request_processing(processor, *, inputs, spec=)` and `get_processing_request(request_id)`; `ProcessingRequestOut` and `ProcessingOutputOut` exported. Additive.
+
 ## v4.59.0 (2026-12-19)
 
 [both] **Media preservation: `POST`/`GET /info-items/{id}/media-preservations`, `content.media` to Replicator, and the RepSpec `purpose` key** (archiver#662 slice B, #410 Q7). Ships dark: nothing is sent until `ARCHIVER_MEDIA_ISSUANCE` is on. Migration `a696349b2223` (expand-only: three new tables). **SDK 5.26.0** (`sdk-v5.26.0`). Contract: [docs/MEDIA.md](docs/MEDIA.md).
