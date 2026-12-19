@@ -31,7 +31,9 @@ fingerprint). **200** returns a request that already answers, and writes nothing
 
 - one still open, matched on the fingerprint computed at its request;
 - one `stored` (an `empty` outcome included), matched on the **fact's** `spec_fingerprint`:
-  Processor's word, never a local one;
+  Processor's word, never a local one. A fact whose fingerprint is null (co-core's derivation
+  raised) or differs from Archiver's (a co-core skew) never answers from the cache: each repeat
+  runs again;
 - one `failed` `extraction_error`: an `align` miss means "no alignment", and it would miss again.
 
 Any other failure, and an abandon, lets a repeat issue again: **202** with a new request.
