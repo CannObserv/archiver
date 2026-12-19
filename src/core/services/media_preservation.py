@@ -555,12 +555,39 @@ async def dispatch(
     ).scalars()
     sent = []
     for preservation in queued:
-        command = _issue(session, preservation)
+        command = await _contained_issue(session, preservation)
+        if command is None:
+            continue
         preservation.state = STATE_REQUESTED
         preservation.issued_at = command.issued_at
         sent.append(command)
     await session.flush()
     return sent
+
+
+async def _contained_issue(
+    session: AsyncSession, preservation: MediaPreservation
+) -> MediaCommand | None:
+    """Issue one queued preservation in a savepoint; a refused one fails alone.
+
+    ``dispatch`` runs inside every fact and every reaper sweep, so one row the
+    Emit now refuses (a later co-core tightening, while the queue waited) must
+    not roll back those writes or block the rows behind it (CR 1).
+    """
+    try:
+        async with session.begin_nested():
+            command = _issue(session, preservation)
+            await session.flush()
+    except InvalidCommand as e:
+        logger.error(
+            "Queued media preservation refused at issue; failing it",
+            extra={"preservation_id": str(preservation.preservation_id), "error": str(e)},
+        )
+        preservation.reason = InvalidCommand.code
+        preservation.detail = str(e)[:2000]
+        _close_preservation(preservation, STATE_FAILED)
+        return None
+    return command
 
 
 def _issue(
