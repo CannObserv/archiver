@@ -7,12 +7,14 @@ one entry per requested output.
 """
 
 from datetime import UTC, datetime
+from typing import get_args
 
 import pytest
 from co_core.pure.models.changes import MediaStoredEvent
 from sqlalchemy import func, select
 from ulid import ULID
 
+from src.api.schemas.media_preservation import MediaOutputName
 from src.core.models import (
     ChangesOutboxRow,
     InfoItem,
@@ -91,6 +93,11 @@ async def _media_commands(session) -> int:
         .select_from(ChangesOutboxRow)
         .where(ChangesOutboxRow.topic == "content.media")
     )
+
+
+def test_the_body_takes_exactly_the_services_outputs():
+    """Two lists of one vocabulary: this pins them together (CR 5)."""
+    assert get_args(MediaOutputName) == mp.OUTPUTS
 
 
 # ---------------------------------------------------------------------------
