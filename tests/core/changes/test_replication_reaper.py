@@ -428,10 +428,13 @@ async def test_a_failing_catch_up_does_not_cost_the_capture_abandon(session_fact
 
 
 def test_media_horizon_parses_seconds_and_floors_above_replicators_worst_case():
-    """Below 12 h 30 m the reaper would re-issue a command Replicator is still working."""
+    """Below 3 x the 4 h deadline plus the 4 h 10 m reclaim (16 h 10 m) the reaper would
+    re-issue a command Replicator may still be working (#662 issuecomment-7863909611)."""
     assert replication_reaper.resolve_media_horizon(None) == timedelta(hours=24)
     assert replication_reaper.resolve_media_horizon("172800") == timedelta(hours=48)
-    assert replication_reaper.resolve_media_horizon("3600") == timedelta(hours=12, minutes=30)
+    assert replication_reaper.resolve_media_horizon("3600") == timedelta(hours=16, minutes=10)
+    assert replication_reaper.resolve_media_horizon("50000") == timedelta(hours=16, minutes=10)
+    assert replication_reaper.resolve_media_horizon("60000") == timedelta(seconds=60000)
 
 
 async def _open_media(session_factory, *, age: timedelta) -> str:
