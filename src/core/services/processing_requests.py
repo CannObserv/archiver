@@ -41,10 +41,12 @@ free slots, under a transaction-scoped advisory lock.
   raises ``UnknownCommandError``, which the consumer acks and drops quietly.
 
 **Re-issue (Watcher's issuer rule).** Processor answers in order, so a command
-still silent when one issued after it is answered was lost. It is re-issued
-once, under a fresh ``command_id``, but only when it has been open past
-``REISSUE_GRACE``, Processor's own bound. **The reaper** abandons a command
-still open after ``DEFAULT_REAP_HORIZON`` (24 h), and its request with it.
+still silent when one issued after it is answered was lost, once it has been
+open past ``REISSUE_GRACE``, Processor's own bound. It is abandoned, freeing its
+in-flight slot, and re-issued once under a fresh ``command_id`` when it was a
+first attempt its open request still waits on; a lost re-issue abandons its
+request. **The reaper** abandons a command still open after
+``DEFAULT_REAP_HORIZON`` (24 h), and its request with it.
 
 **Never capped.** ``content.process`` is a command stream: never XTRIMmed.
 
@@ -691,11 +693,14 @@ async def apply_processing_failed(
 async def _reissue_silent(
     session: AsyncSession, answered: ProcessingCommand, environ: Mapping[str, str]
 ) -> None:
-    """Re-issue each command issued before ``answered`` and silent past the grace.
+    """Close each command issued before ``answered`` and silent past the grace.
 
     Processor answers in order, so an earlier command still open when a later
-    one is answered was lost. Only a first attempt is re-issued, and only while
-    the switch is on; the reaper closes the rest.
+    one is answered was lost. Each is abandoned, so it stops holding an
+    in-flight slot, and re-issued only when it is a first attempt and still its
+    open request's latest command; otherwise its request, if still waiting on
+    it, is abandoned too. Nothing happens while the switch is off: nothing is
+    dispatched then, so no slot is held.
     """
     if not issuance_enabled(environ):
         return
@@ -707,7 +712,6 @@ async def _reissue_silent(
                 .where(
                     ProcessingCommand.state == STATE_REQUESTED,
                     ProcessingCommand.closed_at.is_(None),
-                    ProcessingCommand.attempt <= MAX_REISSUES,
                     ProcessingCommand.issued_at < answered.issued_at,
                     ProcessingCommand.issued_at <= cutoff,
                     ProcessingCommand.command_id != answered.command_id,
@@ -721,24 +725,30 @@ async def _reissue_silent(
     )
     for command in silent:
         request = await _request_of(session, command)
-        if request.state != STATE_REQUESTED:
-            continue
-        if (await _latest_command(session, request)).command_id != command.command_id:
-            continue
+        waiting = (
+            request.state == STATE_REQUESTED
+            and (await _latest_command(session, request)).command_id == command.command_id
+        )
+        reissue = waiting and command.attempt <= MAX_REISSUES
         command.state = STATE_ABANDONED
         command.reason = REASON_SUPERSEDED
         command.closed_at = datetime.now(UTC)
         logger.warning(
-            "Processing command silent after a later one was answered; re-issuing",
+            "Processing command silent after a later one was answered; "
+            + ("re-issuing" if reissue else "abandoning"),
             extra={
                 "command_id": command.command_id,
                 "request_id": str(request.request_id),
                 "answered_command_id": answered.command_id,
                 "issued_at": command.issued_at.isoformat(),
+                "attempt": command.attempt,
+                "request_state": request.state,
             },
         )
         await session.flush()
-        if not await _contained_reissue(session, request, command):
+        if reissue and await _contained_reissue(session, request, command):
+            continue
+        if waiting:
             request.reason = REASON_SUPERSEDED
             request.detail = None
             _close_request(request, STATE_ABANDONED)

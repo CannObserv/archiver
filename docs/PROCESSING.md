@@ -79,9 +79,11 @@ way, so a cache hit carries its alignment.
   request fails only on its latest command's terminal failure, and never once stored. A fact
   older than one already applied is ignored.
 - **Re-issue (Watcher's issuer rule).** Processor answers in order, so a command still silent
-  when one issued after it is answered was lost. It is abandoned (`no_fact_after_a_later_answer`)
-  and re-issued once under a fresh `command_id`, but only past `REISSUE_GRACE` (30 min, above
-  Processor's own bound of 2 × 3 × 240 s + 120 s) and only while issuance is on.
+  when one issued after it is answered was lost, once past `REISSUE_GRACE` (30 min, above
+  Processor's own bound of 2 × 3 × 240 s + 120 s), and only while issuance is on. It is abandoned
+  (`no_fact_after_a_later_answer`), which frees its in-flight slot, and re-issued once under a
+  fresh `command_id` when it was a first attempt its open request still waits on. A lost
+  re-issue abandons its request; a lost command whose request is already settled is just closed.
 - **The reaper** abandons a command open past 24 h (`no_fact_before_horizon`), and its request
   with it, on the replication reaper's timer. It never re-issues.
 
