@@ -25,7 +25,8 @@ from src.api.routes.rep_specs import router as rep_specs_router
 from src.api.routes.source_revisions import router as source_revisions_router
 from src.api.routes.temporal_profiles import router as temporal_profiles_router
 from src.api.routes.tools import router as tools_router
-from src.core import capture_reader, liveness
+from src.core import alignment_reader, capture_reader, liveness
+from src.core.alignment_reader import announced_alignment_reader
 from src.core.build import build_id
 from src.core.capture_reader import announced_capture_reader
 from src.core.changes import (
@@ -594,6 +595,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # identity, the captures bucket alone. No GCS request here.
     app.state.capture_reader = announced_capture_reader(os.environ)
     capture_reader.bind(app.state.capture_reader)
+    # The processing output reader (archiver#662 slice C): its own identity, the
+    # processor bucket's output addresses alone. No GCS request here.
+    app.state.alignment_reader = announced_alignment_reader(os.environ)
+    alignment_reader.bind(app.state.alignment_reader)
     _announce_links()
 
     # --- Notifications (archiver#369): the consumer, the timer, the drain ---
@@ -761,6 +766,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         capture_reader.bind(None)
         if app.state.capture_reader is not None:
             app.state.capture_reader.close()
+        alignment_reader.bind(None)
+        if app.state.alignment_reader is not None:
+            app.state.alignment_reader.close()
 
 
 def _announce_links() -> None:
