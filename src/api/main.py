@@ -19,6 +19,7 @@ from src.api.routes.health import router as health_router
 from src.api.routes.identifier_types import router as identifier_types_router
 from src.api.routes.info_items import router as info_items_router
 from src.api.routes.info_sources import router as info_sources_router
+from src.api.routes.media_preservations import router as media_preservations_router
 from src.api.routes.notification_subscriptions import router as notification_subscriptions_router
 from src.api.routes.rep_specs import router as rep_specs_router
 from src.api.routes.source_revisions import router as source_revisions_router
@@ -757,6 +758,7 @@ v1_router.include_router(domains_router)
 v1_router.include_router(identifier_types_router)
 v1_router.include_router(info_items_router)
 v1_router.include_router(info_sources_router)
+v1_router.include_router(media_preservations_router)
 v1_router.include_router(notification_subscriptions_router)
 v1_router.include_router(rep_specs_router)
 v1_router.include_router(source_revisions_router)

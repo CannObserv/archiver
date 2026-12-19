@@ -71,7 +71,7 @@ from co_core.pure.models.changes import (
     MediaStoredEvent,
 )
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -400,6 +400,33 @@ async def _covering(
         if all(statuses.get(o) in _COVERING_STATUSES for o in wanted):
             return candidate
     return None
+
+
+class PreservationView(NamedTuple):
+    """A preservation with its reported outputs (by name) and its latest command."""
+
+    preservation: MediaPreservation
+    outputs: dict[str, MediaOutput]
+    latest: MediaCommand | None
+
+
+async def view(session: AsyncSession, preservation: MediaPreservation) -> PreservationView:
+    """What a reader is shown of ``preservation``: its outputs and latest command."""
+    rows = await session.execute(
+        select(MediaOutput).where(MediaOutput.preservation_id == preservation.preservation_id)
+    )
+    latest = (await session.execute(_latest_query(preservation))).scalar_one_or_none()
+    return PreservationView(preservation, {o.output: o for o in rows.scalars()}, latest)
+
+
+async def find_preservation(
+    session: AsyncSession, info_item_id: ULID, preservation_id: ULID
+) -> MediaPreservation | None:
+    """The item's preservation ``preservation_id``, or ``None`` (absent or another item's)."""
+    preservation = await session.get(MediaPreservation, preservation_id)
+    if preservation is None or preservation.info_item_id != info_item_id:
+        return None
+    return preservation
 
 
 async def output_statuses(session: AsyncSession, preservation: MediaPreservation) -> dict:
@@ -857,14 +884,16 @@ async def _preservation_of(session: AsyncSession, command: MediaCommand) -> Medi
 
 
 async def _latest_command(session: AsyncSession, preservation: MediaPreservation) -> MediaCommand:
+    return (await session.execute(_latest_query(preservation))).scalar_one()
+
+
+def _latest_query(preservation: MediaPreservation) -> Select:
     return (
-        await session.execute(
-            select(MediaCommand)
-            .where(MediaCommand.preservation_id == preservation.preservation_id)
-            .order_by(MediaCommand.attempt.desc(), MediaCommand.issued_at.desc())
-            .limit(1)
-        )
-    ).scalar_one()
+        select(MediaCommand)
+        .where(MediaCommand.preservation_id == preservation.preservation_id)
+        .order_by(MediaCommand.attempt.desc(), MediaCommand.issued_at.desc())
+        .limit(1)
+    )
 
 
 def _close(command: MediaCommand, state: str, occurred_at: datetime) -> None:
