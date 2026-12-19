@@ -122,8 +122,7 @@ question.
 The MUST-, T- and R- numbers below are clauses of Replicator's issuer contract,
 which [BUS.md](BUS.md) § **`content.replicate`** introduces.
 
-`media_stored` / `media_failed` (archiver#662) close `content.media` commands under the same
-rules - unknown id ack-and-drop, out-of-order facts ignored - and their own: [MEDIA.md](MEDIA.md).
+`media_stored` / `media_failed` (archiver#662): [MEDIA.md](MEDIA.md).
 
 `replication_complete` → `public_url` onto the assignment row and the command
 closed. `replication_failed` → `reason` / `terminal` / `attempts` / `detail`

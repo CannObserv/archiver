@@ -425,10 +425,7 @@ reshapes - field removal, type change, semantic redefinition. Additive
 fields are not a bump; consumers must tolerate them. Apply the same
 convention to any future event type added to `info.changes`.
 
-**`content.media` - the media command channel (archiver#662).** One command per media
-preservation, co-core's `ContentMediaCommandEmit`, consumed by Replicator; uncapped, like
-`content.replicate`, because an unread command is work owed. At most
-`ARCHIVER_MEDIA_MAX_IN_FLIGHT` open at once; facts return on `content.artifacts`. Contract:
+**`content.media` (archiver#662)** - a command channel, uncapped like `content.replicate`:
 [MEDIA.md](MEDIA.md).
 
 Consumer rule: parsers must accept extra fields. With a Pydantic model,
