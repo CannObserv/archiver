@@ -48,6 +48,8 @@ from src.core.models import (
     InfoItem,
     InfoItemRepSpec,
     InfoSource,
+    MediaCommand,
+    MediaPreservation,
     PersistCommand,
     ReplicationCommand,
     RepSpec,
@@ -619,3 +621,132 @@ def test_consumer_group_conforms_to_the_cluster_convention() -> None:
     """
     assert CONSUMER_GROUP == group_name(CONTENT_ARTIFACTS, "archiver")
     assert CONSUMER_GROUP == "archiver.artifacts"
+
+
+# --- the media outcomes (archiver#662 slice B) ---
+#
+# co-core 0.54.10 decodes the pair, and #662 slice A acked them as foreign while
+# Archiver issued no content.media. Each now closes the media command it names.
+
+MEDIA_SHA = "d" * 64
+
+
+@pytest.fixture
+async def media_command(session_factory) -> MediaCommand:
+    """One preservation with one open media command, committed for real."""
+    async with session_factory() as s:
+        source = InfoSource(url="https://tvw.org/watch/media", source_specs=[])
+        item = InfoItem(name="media-item", rep_fields={})
+        s.add_all([source, item])
+        await s.flush()
+        preservation = MediaPreservation(
+            info_item_id=item.info_item_id,
+            info_source_id=source.info_source_id,
+            url=source.url,
+            outputs=["analysis-audio/1"],
+            state="requested",
+        )
+        s.add(preservation)
+        await s.flush()
+        command = MediaCommand(
+            command_id="mcmd-artifacts-1",
+            preservation_id=preservation.preservation_id,
+            state="requested",
+        )
+        s.add(command)
+        await s.commit()
+        return command
+
+
+_MEDIA_STORED = {
+    "tools": {"ffmpeg": "7.1"},
+    "fetched": [
+        {
+            "url": "https://m-download.invintus.com/x_audio.mp3",
+            "via": "invintus",
+            "sha256": MEDIA_SHA,
+            "size_bytes": 4096,
+            "media_type": "audio/mpeg",
+            "container_start_us": 0,
+            "duration_us": 60_000_000,
+            "fetched_at": OCCURRED_AT.isoformat(),
+        }
+    ],
+    "outputs": [
+        {
+            "output": "analysis-audio/1",
+            "status": "stored",
+            "content_fingerprint": "f" * 64,
+            "uri": "gs://co-gcs-replicator/blobs/" + "f" * 64 + ".bin",
+            "media_type": "audio/ogg",
+            "size_bytes": 512,
+            "source_sha256": MEDIA_SHA,
+            "method": "encoded",
+        }
+    ],
+}
+
+
+async def _media(session_factory, command: MediaCommand) -> tuple[MediaCommand, MediaPreservation]:
+    async with session_factory() as s:
+        row = await s.get(MediaCommand, command.command_id)
+        return row, await s.get(MediaPreservation, row.preservation_id)
+
+
+@pytest.mark.asyncio
+async def test_media_stored_closes_the_command_and_acks(fake_redis, session_factory, media_command):
+    await _publish(
+        fake_redis,
+        _capture_frame("media_stored", _MEDIA_STORED, command_id=media_command.command_id),
+    )
+
+    assert await _consume(fake_redis, session_factory) == 1
+    assert await _pending(fake_redis) == 0
+    assert await fake_redis.xlen(f"{CONTENT_ARTIFACTS}.dlq") == 0
+    command, preservation = await _media(session_factory, media_command)
+    assert (command.state, preservation.state) == ("stored", "stored")
+
+
+@pytest.mark.asyncio
+async def test_media_failed_is_recorded_and_acked(fake_redis, session_factory, media_command):
+    await _publish(
+        fake_redis,
+        _capture_frame(
+            "media_failed",
+            {"reason": "media_too_large", "terminal": True},
+            command_id=media_command.command_id,
+        ),
+    )
+
+    assert await _consume(fake_redis, session_factory) == 1
+    assert await _pending(fake_redis) == 0
+    command, preservation = await _media(session_factory, media_command)
+    assert (command.state, preservation.state, preservation.reason) == (
+        "failed",
+        "failed",
+        "media_too_large",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("event_type", "payload"),
+    [
+        ("media_stored", _MEDIA_STORED),
+        ("media_failed", {"reason": "origin_refused", "terminal": True}),
+    ],
+)
+async def test_media_outcome_for_unknown_command_is_dropped(
+    fake_redis, session_factory, media_command, event_type, payload
+):
+    await _publish(fake_redis, _capture_frame(event_type, payload, command_id="mcmd-unknown"))
+
+    with patch.object(artifacts_consumer.logger, "warning") as warning:
+        assert await _consume(fake_redis, session_factory) == 1
+
+    assert await _pending(fake_redis) == 0
+    assert await fake_redis.xlen(f"{CONTENT_ARTIFACTS}.dlq") == 0
+    dropped = [c for c in warning.call_args_list if "never issued" in c.args[0]]
+    assert [c.kwargs["extra"]["command_id"] for c in dropped] == ["mcmd-unknown"]
+    command, _ = await _media(session_factory, media_command)
+    assert command.state == "requested"

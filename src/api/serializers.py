@@ -12,6 +12,7 @@ from src.api.schemas.info_item import (
     InfoItemSourceOut,
 )
 from src.api.schemas.info_source import FetchDiscontinuityOut, InfoSourceOut
+from src.api.schemas.media_preservation import MediaOutputOut, MediaPreservationOut
 from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.source_revision import SourceRevisionOut
 from src.core.models import (
@@ -21,12 +22,14 @@ from src.core.models import (
     InfoItemRepSpec,
     InfoItemSource,
     InfoSource,
+    MediaOutput,
     PmOrganization,
     RepSpec,
     SourceRevision,
 )
 from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
+from src.core.services.media_preservation import PreservationView
 
 
 def identifier_type_to_out(t: IdentifierType) -> IdentifierTypeOut:
@@ -52,6 +55,61 @@ def info_item_identifier_to_out(r: IdentifierRow) -> InfoItemIdentifierOut:
         type_slug=r.type_slug,
         value=r.identifier.value,
         created_at=r.identifier.created_at,
+    )
+
+
+def media_preservation_to_out(v: PreservationView) -> MediaPreservationOut:
+    """Serialise a media preservation, one entry per requested output (archiver#662)."""
+    p = v.preservation
+    return MediaPreservationOut(
+        preservation_id=str(p.preservation_id),
+        info_item_id=str(p.info_item_id),
+        info_source_id=str(p.info_source_id),
+        url=p.url,
+        kind=p.kind,
+        refresh=p.refresh,
+        state=p.state,
+        reason=p.reason,
+        detail=p.detail,
+        outputs=[_media_output_to_out(name, v.outputs.get(name)) for name in p.outputs],
+        destination=p.destination,
+        command_id=v.latest.command_id if v.latest else None,
+        attempt=v.latest.attempt if v.latest else None,
+        tools=p.tools,
+        fetched=p.fetched,
+        created_at=p.created_at,
+        issued_at=p.issued_at,
+        closed_at=p.closed_at,
+    )
+
+
+def _media_output_to_out(name: str, row: MediaOutput | None) -> MediaOutputOut:
+    if row is None:
+        return MediaOutputOut(
+            output=name,
+            status=None,
+            content_fingerprint=None,
+            uri=None,
+            public_url=None,
+            media_type=None,
+            size_bytes=None,
+            source_sha256=None,
+            method=None,
+            reason=None,
+            detail=None,
+        )
+    return MediaOutputOut(
+        output=name,
+        status=row.status,
+        content_fingerprint=row.content_fingerprint,
+        uri=row.uri,
+        public_url=row.public_url,
+        media_type=row.media_type,
+        size_bytes=row.size_bytes,
+        source_sha256=row.source_sha256,
+        method=row.method,
+        reason=row.reason,
+        detail=row.detail,
     )
 
 

@@ -70,6 +70,9 @@ EXPECTED_SCOPES: dict[tuple[str, str], str] = {
     ("PUT", f"{_I}/org"): CREATE,
     ("POST", f"{_I}/identifiers"): CREATE,
     ("DELETE", f"{_I}/identifiers/{{identifier_id}}"): CREATE,
+    # media preservation (archiver#662): asking is create, reading back is read
+    ("POST", f"{_I}/media-preservations"): CREATE,
+    ("GET", f"{_I}/media-preservations/{{preservation_id}}"): READ,
     # identifier types: reading the catalog is read, growing it is admin (archiver#661)
     ("GET", "/api/v1/identifier-types"): READ,
     ("POST", "/api/v1/identifier-types"): ADMIN,

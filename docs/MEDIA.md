@@ -1,0 +1,92 @@
+# archiver — Media preservation (archiver#662)
+
+A client asks Archiver to preserve an Information Item's media (a hearing's video, its audio);
+Archiver sends Replicator one `content.media` command and records what comes back on
+`content.artifacts`. The spec is #410's Q7 decision (§4 stems, §6 closing); the wire models are
+co-core's (`ContentMediaCommandEmit`, `MediaStoredEvent`, `MediaFailedEvent`, from 0.54.10).
+Code: `src/core/services/media_preservation.py`. Routes and SDK wrappers: [API.md](API.md).
+
+**Ships dark.** Requests are recorded `queued` and nothing is sent until `ARCHIVER_MEDIA_ISSUANCE`
+is on ([ENVIRONMENT_BUS.md](ENVIRONMENT_BUS.md)); the queue drains when it is.
+
+## The request
+
+`POST /info-items/{id}/media-preservations` (`create`):
+
+| Field | Meaning |
+|---|---|
+| `outputs` | Any of `full`, `audio_track`, `audio_rendition`, `analysis-audio/1`, each once. The first three are **kept**: filed at the item's media assignment. `analysis-audio/1` is a working copy for Processor in Replicator's blob store, never filed. |
+| `kind` | `video` or `audio`; required with `full`, whose stem it names. |
+| `info_source_id` | The source to fetch. Omitted: the active binding's. Named: any source the item has ever bound. |
+| `refresh` | Fetch again even when a stored preservation already answers. |
+
+**202** with a new preservation; **200** with an existing one that already answers: same item and
+source, every requested output among its own, the same `kind` when `full` is asked, and either
+still open (returned even on `refresh`: it is fetching anyway) or `stored` with each requested
+output `stored` or `not_applicable` (never on `refresh`). Nothing is written on a 200. A paused
+or archived item preserves like any other.
+
+Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written:
+
+| Code | Path | When |
+|---|---|---|
+| `invalid_outputs` | `/outputs` | an output repeated (an unknown one is the body's 422) |
+| `kind_required` | `/kind` | `full` without `kind` |
+| `no_source` | `/info_source_id` | no source named and no active binding |
+| `source_not_bound` | `/info_source_id` | the named source was never bound to the item |
+| `no_media_assignment` | `/outputs` | a kept output, and no active media assignment |
+| `ambiguous_media_assignment` | `/outputs` | more than one active media assignment |
+| `unrenderable` | `/outputs` | a kept output's stem does not render (a missing `rep_fields` value) |
+| `invalid_destination` | (body) | co-core's Emit refuses the command |
+
+`GET …/media-preservations/{preservation_id}` (`read`) reads it back: `state` (`queued`,
+`requested`, `stored`, `failed`, `abandoned`), one `outputs` entry per requested output (`status`
+null until a fact reports it), the `destination` as sent, the latest `command_id` and `attempt`,
+and the stored fact's `tools` and `fetched`. 404 for another item's.
+
+## The media assignment
+
+A RepSpec whose document carries `"purpose": "media"` (absent means `revision`):
+`provider` `gcs`, no `{source_revision.*}` (there is no revision), no discriminator rule. Its
+`path_template` may use `{media.kind}` and `{media.label}`, both supplied per output and so
+refused in `required_fields`; a revision document refuses `{media.*}`. One stem renders per kept
+output (§4); Replicator appends `-<sha256>.<ext>`:
+
+| Output | `media.kind` | `media.label` |
+|---|---|---|
+| `full` | the request's `kind` | the request's `kind` |
+| `audio_track` | `video` | `audio` |
+| `audio_rendition` | `audio` | `audio` |
+
+A media assignment is **never a replication target**: revisions skip it, and
+`issue_for_assignment` refuses it (`media_assignment`). The template contract: [SCHEMA.md](SCHEMA.md)
+`RepSpec`.
+
+## The command and its facts
+
+- **The throttle.** At most `ARCHIVER_MEDIA_MAX_IN_FLIGHT` (default 2) commands open at once,
+  oldest queued first. Dispatch runs on each request, each fact and each reaper sweep, serialized
+  by an advisory lock. `content.media` is uncapped, like `content.replicate`. A queued row
+  co-core's Emit refuses at send (a later tightening) closes `failed` (`invalid_destination`)
+  alone, and the queue moves on.
+- **`media_stored`** always closes its command (§6). The first success decides: the preservation
+  takes that fact's outputs, `tools`, `fetched` and `stored_command_id`; a later success only
+  closes its own command.
+- **`media_failed`** closes its command only when `terminal`; a non-terminal one is recorded.
+  The preservation fails only on its latest command's terminal failure, and never once stored.
+  A fact older than one already applied is ignored; an unknown `command_id` is ack-and-drop.
+- **The reaper** abandons a command open past `ARCHIVER_MEDIA_REAP_HORIZON` (default 24 h, floor
+  12 h 30 m), on the replication reaper's timer. 24 h is past Replicator's restart (~8 h, after
+  replicator#371) and transient (~12 h) cases and broker's 21 h 10 m pending-entry age, so
+  broker's warning fires before Archiver abandons; the floor stays above the transient case. A preservation's first command is re-issued once (outputs are
+  content-addressed, so a late duplicate is harmless); after that, or with issuance off, the
+  preservation is `abandoned` (`no_fact_before_horizon`). No early re-issue when a later command
+  answers first: Replicator's 4 h 10 m reclaim makes it unsafe.
+
+Tables `media_preservations`, `media_commands`, `media_outputs` (migration `a696349b2223`):
+[SCHEMA_BUS.md](SCHEMA_BUS.md).
+
+## Not yet
+
+Drive sources (`source_credentials_alias` is always null), and a dashboard view of media
+assignments and preservations.

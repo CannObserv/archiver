@@ -162,6 +162,9 @@ for _var in [name for name in os.environ if name.startswith(NOTIFIER_ENV_PREFIXE
 # test records also write a persist command and an outbox row, and counts that
 # pass in CI would fail on this VM. Tests that need it set it (archiver#276).
 os.environ.pop("ARCHIVER_PERSIST_ISSUANCE", None)
+# And media issuance (archiver#662): set, every media request a test makes would
+# also send a content.media command. Tests that need it set it.
+os.environ.pop("ARCHIVER_MEDIA_ISSUANCE", None)
 # Same for the content.fetch-policy producer (archiver#366): set in a shell, every
 # domain write a test makes would also queue an outbox row. Tests that need it
 # set it.

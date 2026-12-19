@@ -41,6 +41,26 @@ from src.core.replication.errors import ReplicationRenderError
 # InfoItem's rep_fields bag. Reserved: it may not appear in required_fields.
 OCCASION_NAMESPACE = "source_revision"
 
+# The per-output namespace of a media document (archiver#662, #410 §4): fixed by
+# the output and the item's kind, never by the bag. Reserved like the occasion's.
+MEDIA_NAMESPACE = "media"
+MEDIA_KEYS = frozenset({"kind", "label"})
+
+RESERVED_NAMESPACES = (OCCASION_NAMESPACE, MEDIA_NAMESPACE)
+
+# What a RepSpec document is for. Absent means revision: every document stored
+# before archiver#662, and every one written without the key since.
+PURPOSE_REVISION = "revision"
+PURPOSE_MEDIA = "media"
+
+
+def document_purpose(document: object) -> str:
+    """The document's ``purpose``, ``revision`` when it names none."""
+    if isinstance(document, dict) and document.get("purpose") == PURPOSE_MEDIA:
+        return PURPOSE_MEDIA
+    return PURPOSE_REVISION
+
+
 # The closed vocabulary is co-core's ``SourceRevisionVars.RENDER_KEYS``
 # (archiver#529, cannobserv#703), the one home of the ``source_revision.*`` keys,
 # and ``src.core.replication.destination`` renders exactly that set through
@@ -109,8 +129,14 @@ def parse_placeholders(template: str) -> list[tuple[str, str]]:
     return _PLACEHOLDER.findall(template)
 
 
-def validate_path_template(template: str, *, required_fields: list[str]) -> list[ValidationError]:
+def validate_path_template(
+    template: str, *, required_fields: list[str], purpose: str = PURPOSE_REVISION
+) -> list[ValidationError]:
     """Check one RepSpec document's template against ``required_fields``.
+
+    ``purpose`` is the document's (:func:`document_purpose`): a media template
+    is held to the media rules in the module docstring instead of the
+    discriminator rule.
 
     Returns the (possibly empty) error list rather than raising, matching the
     envelope and provider validators it is called alongside.
@@ -119,13 +145,13 @@ def validate_path_template(template: str, *, required_fields: list[str]) -> list
 
     for entry in required_fields:
         namespace, _, _key = entry.partition(".")
-        if namespace == OCCASION_NAMESPACE:
+        if namespace in RESERVED_NAMESPACES:
             errors.append(
                 {
                     "path": "/required_fields",
                     "message": (
-                        f"{entry!r} names the reserved {OCCASION_NAMESPACE!r} namespace, which is "
-                        "supplied per replication occasion and cannot be held in rep_fields"
+                        f"{entry!r} names the reserved {namespace!r} namespace, which is "
+                        "supplied by the renderer and cannot be held in rep_fields"
                     ),
                 }
             )
@@ -136,8 +162,22 @@ def validate_path_template(template: str, *, required_fields: list[str]) -> list
         errors.append({"path": "/path_template", "message": str(e)})
         return errors
 
+    if purpose == PURPOSE_MEDIA:
+        return errors + _media_placeholder_errors(placeholders, set(required_fields))
+
     declared = set(required_fields)
     for namespace, key in placeholders:
+        if namespace == MEDIA_NAMESPACE:
+            errors.append(
+                {
+                    "path": "/path_template",
+                    "message": (
+                        f"{namespace}.{key} belongs to a media document "
+                        '("purpose": "media"); a revision template cannot use it'
+                    ),
+                }
+            )
+            continue
         if namespace == OCCASION_NAMESPACE:
             if key not in SourceRevisionVars.RENDER_KEYS:
                 errors.append(
@@ -177,4 +217,45 @@ def validate_path_template(template: str, *, required_fields: list[str]) -> list
             }
         )
 
+    return errors
+
+
+def _media_placeholder_errors(
+    placeholders: list[tuple[str, str]], declared: set[str]
+) -> list[ValidationError]:
+    """A media template's placeholders: ``media.*`` and declared bag keys only."""
+    errors: list[ValidationError] = []
+    for namespace, key in placeholders:
+        if namespace == OCCASION_NAMESPACE:
+            errors.append(
+                {
+                    "path": "/path_template",
+                    "message": (
+                        f"{namespace}.{key} can't render before the media is fetched; a media "
+                        "document names no source_revision value (Replicator appends "
+                        "-<sha256>.<ext>)"
+                    ),
+                }
+            )
+        elif namespace == MEDIA_NAMESPACE:
+            if key not in MEDIA_KEYS:
+                errors.append(
+                    {
+                        "path": "/path_template",
+                        "message": (
+                            f"{namespace}.{key} is not a value the renderer supplies; the "
+                            f"{MEDIA_NAMESPACE} namespace holds {sorted(MEDIA_KEYS)}"
+                        ),
+                    }
+                )
+        elif f"{namespace}.{key}" not in declared:
+            errors.append(
+                {
+                    "path": "/path_template",
+                    "message": (
+                        f"{namespace}.{key} is used by path_template but absent from "
+                        "required_fields, so nothing guarantees the bag holds it"
+                    ),
+                }
+            )
     return errors

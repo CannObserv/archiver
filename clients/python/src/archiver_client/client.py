@@ -14,7 +14,7 @@ Async-only. No sync facade.
 from __future__ import annotations
 
 import datetime
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import Any
 
@@ -131,6 +131,12 @@ from archiver_client.generated.api.info_sources import (
 from archiver_client.generated.api.info_sources import (
     patch_info_source_specs_api_v1_info_sources_info_source_id_source_specs_patch as _patch_info_source_specs,
 )
+from archiver_client.generated.api.media_preservations import (
+    get_media_preservation_api_v1_info_items_info_item_id_media_preservations_preservation_id_get as _get_media_preservation,
+)
+from archiver_client.generated.api.media_preservations import (
+    request_media_preservation_api_v1_info_items_info_item_id_media_preservations_post as _request_media_preservation,
+)
 from archiver_client.generated.api.notification_subscriptions import (
     create_notification_subscription_api_v1_notification_subscriptions_post as _create_subscription,
 )
@@ -221,6 +227,14 @@ from archiver_client.generated.models.info_source_render_patch_render import (
 from archiver_client.generated.models.list_notification_subscriptions_api_v1_notification_subscriptions_get_scope_type_0 import (
     ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0 as _SubscriptionScope,
 )
+from archiver_client.generated.models.media_preservation_create import MediaPreservationCreate
+from archiver_client.generated.models.media_preservation_create_kind_type_0 import (
+    MediaPreservationCreateKindType0,
+)
+from archiver_client.generated.models.media_preservation_create_outputs_item import (
+    MediaPreservationCreateOutputsItem,
+)
+from archiver_client.generated.models.media_preservation_out import MediaPreservationOut
 from archiver_client.generated.models.notification_subscription_create import (
     NotificationSubscriptionCreate,
 )
@@ -484,6 +498,51 @@ class ArchiverClient:
             client=self._gen_client, info_item_id=info_item_id, identifier_id=identifier_id
         )
         _unwrap_no_content(response)
+
+    async def request_media_preservation(
+        self,
+        info_item_id: str,
+        *,
+        outputs: Sequence[str],
+        kind: str | None = None,
+        info_source_id: str | None = None,
+        refresh: bool = False,
+    ) -> MediaPreservationOut:
+        """Ask Archiver to preserve an InfoItem's media (archiver#662, 5.26.0).
+
+        ``outputs`` names any of ``full``, ``audio_track``, ``audio_rendition``,
+        ``analysis-audio/1``; ``kind`` (``video``/``audio``) is required with
+        ``full``. Returns the new preservation, or an existing one that already
+        answers (an open one, or a stored one unless ``refresh``). Poll
+        :meth:`get_media_preservation` for the outcome. Raises ``ValueError`` for
+        an unknown output or kind before sending, ``ValidationError`` for a
+        refusal (``errors[0].code``: ``kind_required``, ``no_source``,
+        ``no_media_assignment``, ...), ``NotFound`` for no item.
+        """
+        body = MediaPreservationCreate(
+            outputs=[MediaPreservationCreateOutputsItem(o) for o in outputs],
+            kind=UNSET if kind is None else MediaPreservationCreateKindType0(kind),
+            info_source_id=UNSET if info_source_id is None else info_source_id,
+            refresh=refresh,
+        )
+        response = await _request_media_preservation.asyncio_detailed(
+            client=self._gen_client, info_item_id=info_item_id, body=body
+        )
+        return _unwrap(response)
+
+    async def get_media_preservation(
+        self, info_item_id: str, preservation_id: str
+    ) -> MediaPreservationOut:
+        """Read one of an InfoItem's media preservations (archiver#662, 5.26.0).
+
+        ``state`` is ``queued``, ``requested``, ``stored``, ``failed`` or
+        ``abandoned``; ``outputs`` holds one entry per requested output, its
+        ``status`` null until Replicator reports it. ``NotFound`` when absent.
+        """
+        response = await _get_media_preservation.asyncio_detailed(
+            client=self._gen_client, info_item_id=info_item_id, preservation_id=preservation_id
+        )
+        return _unwrap(response)
 
     async def list_identifier_types(
         self, *, limit: int | None = None, offset: int | None = None

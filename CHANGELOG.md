@@ -20,6 +20,15 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.59.0 (2026-12-19)
+
+[both] **Media preservation: `POST`/`GET /info-items/{id}/media-preservations`, `content.media` to Replicator, and the RepSpec `purpose` key** (archiver#662 slice B, #410 Q7). Ships dark: nothing is sent until `ARCHIVER_MEDIA_ISSUANCE` is on. Migration `a696349b2223` (expand-only: three new tables). **SDK 5.26.0** (`sdk-v5.26.0`). Contract: [docs/MEDIA.md](docs/MEDIA.md).
+
+- **API:** `POST /api/v1/info-items/{id}/media-preservations` (`create`) takes `outputs` (any of `full`, `audio_track`, `audio_rendition`, `analysis-audio/1`, each once), `kind` (`video`/`audio`, required with `full`), `info_source_id`, `refresh`. **202** for a new preservation, **200** for an existing one that already answers; **404** no item; **422** `kind: "domain"` with the refusal's code (`invalid_outputs`, `kind_required`, `no_source`, `source_not_bound`, `no_media_assignment`, `ambiguous_media_assignment`, `unrenderable`, `invalid_destination`). `GET …/media-preservations/{preservation_id}` (`read`) reads it back, one entry per requested output.
+- **RepSpec:** an optional envelope key `"purpose": "media"` (absent = `revision`, unchanged). A media document is `gcs`, may use `{media.kind}` / `{media.label}`, refuses `{source_revision.*}`, and is never a replication target; `issue_for_assignment` refuses one (`media_assignment`). A revision document refuses `{media.*}`.
+- **Bus:** one `content.media` command per preservation (uncapped, like `content.replicate`), at most `ARCHIVER_MEDIA_MAX_IN_FLIGHT` (default 2) open at once. `media_stored` / `media_failed` on `content.artifacts` close it (#410 §6); the reaper abandons one open past `ARCHIVER_MEDIA_REAP_HORIZON` (default 24 h, floor 12 h 30 m) and re-issues it once.
+- **SDK 5.26.0:** `ArchiverClient.request_media_preservation(info_item_id, *, outputs, kind=, info_source_id=, refresh=)` and `get_media_preservation(info_item_id, preservation_id)`; `MediaPreservationOut` and `MediaOutputOut` exported. Additive.
+
 ## v4.58.0 (2026-12-15)
 
 [both] **Off-VM machine caller: `ArchiverClient(headers=, httpx_args=)`, and the dashboard refuses an exe.dev VM token** (archiver#665, CannObserv/cli#1567). No migration, no route change. **SDK 5.25.0** (`sdk-v5.25.0`). Contract: [docs/API_KEYS.md](docs/API_KEYS.md) § Off-VM callers.

@@ -44,11 +44,13 @@ from src.core.services.replication_issuance import (
     TRIGGER_REVISION,
     AssignmentNotActiveError,
     AssignmentUnreachableError,
+    MediaAssignmentError,
     NoActiveSourceError,
     NoRevisionError,
     issue_for_assignment,
     issue_for_revision,
     latest_revision_for_item,
+    manual_issuance_refusal,
     occasion_for,
     preview_occasion,
 )
@@ -1045,3 +1047,42 @@ async def test_the_operator_outlives_their_rows_as_null(session, info_source, op
     await session.refresh(command)
 
     assert (command.trigger, command.requested_by) == (TRIGGER_MANUAL, None)
+
+
+# --- a media assignment is preserved, never replicated (archiver#662) ---
+
+MEDIA_DOCUMENT = _document(
+    purpose="media",
+    credentials_alias="gcs-publication",
+    path_template="media/{info_item.slug}/{media.kind}-{media.label}",
+)
+
+
+async def test_a_revision_never_replicates_through_a_media_assignment(session, info_source):
+    """No command and no skip row: replication doesn't consider a media assignment."""
+    media = await _assigned_item(session, info_source, slug="media-item", document=MEDIA_DOCUMENT)
+    sibling = InfoItemRepSpec(
+        info_item_id=media.info_item_id,
+        rep_spec_id=(await _assigned_item(session, info_source, slug="other")).rep_spec_id,
+        activated_at=datetime.now(UTC),
+    )
+    session.add(sibling)
+    await session.flush()
+    revision = await _revision(session, info_source)
+
+    await issue_for_revision(session, revision)
+
+    assigned = {c.info_item_rep_spec_id for c in await _commands(session)}
+    assert media.id not in assigned
+    assert sibling.id in assigned
+
+
+async def test_replicate_now_refuses_a_media_assignment(session, info_source):
+    media = await _assigned_item(session, info_source, slug="media-now", document=MEDIA_DOCUMENT)
+    await _revision(session, info_source)
+
+    with pytest.raises(MediaAssignmentError) as exc:
+        await issue_for_assignment(session, media, requested_by=None)
+
+    assert manual_issuance_refusal(exc.value)[0] == "media_assignment"
+    assert await _commands(session) == []

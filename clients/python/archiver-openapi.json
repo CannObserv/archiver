@@ -2098,6 +2098,407 @@
         "title": "InfoSourceRenderPatch",
         "type": "object"
       },
+      "MediaOutputOut": {
+        "description": "One requested output; every field but ``output`` is null until a fact reports it.",
+        "properties": {
+          "content_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the stored bytes.",
+            "title": "Content Fingerprint"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it was made, e.g. `copied`, `encoded`.",
+            "title": "Method"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sha256 of the fetched file it came from.",
+            "title": "Source Sha256"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stored",
+                  "failed",
+                  "not_applicable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As Replicator reported it, or null while no fact has.",
+            "title": "Status"
+          },
+          "uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the bytes are stored.",
+            "title": "Uri"
+          }
+        },
+        "required": [
+          "output",
+          "status",
+          "content_fingerprint",
+          "uri",
+          "public_url",
+          "media_type",
+          "size_bytes",
+          "source_sha256",
+          "method",
+          "reason",
+          "detail"
+        ],
+        "title": "MediaOutputOut",
+        "type": "object"
+      },
+      "MediaPreservationCreate": {
+        "additionalProperties": false,
+        "description": "Request body for ``POST /info-items/{id}/media-preservations``.",
+        "properties": {
+          "info_source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which of the item's sources to fetch. Omitted: the active binding's. Named: any source the item has ever bound.",
+            "title": "Info Source Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video",
+                  "audio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item's media kind: required with `full`, whose stem it names.",
+            "title": "Kind"
+          },
+          "outputs": {
+            "description": "What to produce, each at most once. `full`, `audio_track` and `audio_rendition` are kept at the item's media assignment; `analysis-audio/1` is a working copy Processor reads, never filed.",
+            "items": {
+              "enum": [
+                "full",
+                "audio_track",
+                "audio_rendition",
+                "analysis-audio/1"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Outputs",
+            "type": "array"
+          },
+          "refresh": {
+            "default": false,
+            "description": "Fetch again even when a stored preservation already answers. An open one is still returned: it is fetching anyway.",
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outputs"
+        ],
+        "title": "MediaPreservationCreate",
+        "type": "object"
+      },
+      "MediaPreservationOut": {
+        "description": "A media preservation: the request, its latest command, and what came back.",
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest command's attempt number.",
+            "title": "Attempt"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest command's id; null until sent.",
+            "title": "Command Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The destination as sent: provider, alias, one stem per kept output.",
+            "title": "Destination"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "fetched": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The files fetched, as the fact reported.",
+            "title": "Fetched"
+          },
+          "info_item_id": {
+            "title": "Info Item Id",
+            "type": "string"
+          },
+          "info_source_id": {
+            "title": "Info Source Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "outputs": {
+            "description": "One entry per requested output, in order.",
+            "items": {
+              "$ref": "#/components/schemas/MediaOutputOut"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "preservation_id": {
+            "title": "Preservation Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed or was abandoned.",
+            "title": "Reason"
+          },
+          "refresh": {
+            "title": "Refresh",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "`queued` waits for a free slot (or for issuance to be on); `requested` is sent; the rest are closed.",
+            "enum": [
+              "queued",
+              "requested",
+              "stored",
+              "failed",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tool versions the stored fact reported.",
+            "title": "Tools"
+          },
+          "url": {
+            "description": "The source URL fetched, as it was at the request.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preservation_id",
+          "info_item_id",
+          "info_source_id",
+          "url",
+          "kind",
+          "refresh",
+          "state",
+          "reason",
+          "detail",
+          "outputs",
+          "destination",
+          "command_id",
+          "attempt",
+          "tools",
+          "fetched",
+          "created_at",
+          "issued_at",
+          "closed_at"
+        ],
+        "title": "MediaPreservationOut",
+        "type": "object"
+      },
       "NotificationSubscriptionCreate": {
         "additionalProperties": false,
         "description": "Request body for POST /notification-subscriptions.\n\n``scope`` takes exactly its ref: ``domain`` a hostname with a Domain row,\n``item`` an ``info_item_id``, ``global`` neither. Both are fixed after\ncreate; re-scope by deleting and creating.",
@@ -3863,7 +4264,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.58.0"
+    "version": "4.59.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5892,6 +6293,253 @@
           "info-items"
         ],
         "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/media-preservations": {
+      "post": {
+        "description": "Ask Archiver to preserve an InfoItem's media (archiver#662).\n\n- **202**: a new preservation, ``queued`` or, with a free slot, ``requested``.\n- **200**: an existing preservation already answers: one still open, or one\n  stored with every requested output ``stored`` or ``not_applicable``\n  (never on ``refresh``). Nothing is written.\n- **404**: no such InfoItem.\n- **422** with the refusal's code: ``invalid_outputs``, ``kind_required``,\n  ``no_source``, ``source_not_bound``, ``no_media_assignment``,\n  ``ambiguous_media_assignment``, ``unrenderable``, ``invalid_destination``.\n\nPoll ``GET \u2026/media-preservations/{preservation_id}`` for the outcome.",
+        "operationId": "request_media_preservation_api_v1_info_items__info_item_id__media_preservations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaPreservationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaPreservationOut"
+                }
+              }
+            },
+            "description": "Already answered"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaPreservationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Request Media Preservation",
+        "tags": [
+          "media-preservations"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/media-preservations/{preservation_id}": {
+      "get": {
+        "description": "Read one of an InfoItem's media preservations (archiver#662).\n\n**404** when there is no such preservation, or it is another item's.",
+        "operationId": "get_media_preservation_api_v1_info_items__info_item_id__media_preservations__preservation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "preservation_id",
+            "required": true,
+            "schema": {
+              "title": "Preservation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaPreservationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Media Preservation",
+        "tags": [
+          "media-preservations"
+        ],
+        "x-api-key-scope": "read"
       }
     },
     "/api/v1/info-items/{info_item_id}/org": {

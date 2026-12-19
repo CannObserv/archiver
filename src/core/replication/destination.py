@@ -19,6 +19,11 @@ destination — which comes back as ``destination_conflict``, a token that repor
 a conflict rather than the collapse that caused it. So the charset is narrow and
 a value outside it is an error naming the field.
 
+**A media document renders per output** (archiver#662, #410 §4): the
+``media.*`` vocabulary (:class:`MediaVars`) fills its namespace as the occasion
+fills ``source_revision.*``. A preview has no output, so it renders
+:data:`EXAMPLE_MEDIA`, which is ``full`` of a video item.
+
 **The occasion namespace wins over the bag.** ``source_revision.*`` is supplied
 per replication and a same-named bag namespace cannot shadow it — the reservation
 in ``template.validate_path_template`` keeps such a bag from being *declarable*,
@@ -38,6 +43,7 @@ from co_core.pure.storage import SourceRevisionVars
 from src.core.rep_fields import OrgValues, effective_rep_fields, empty_slug_reason
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.template import (
+    MEDIA_NAMESPACE,
     OCCASION_NAMESPACE,
     MalformedTemplateError,
     parse_placeholders,
@@ -229,6 +235,36 @@ class RenderOccasion:
         return self.captured_at
 
 
+MEDIA_KINDS = frozenset({"video", "audio"})
+
+
+@dataclass(frozen=True, slots=True)
+class MediaVars:
+    """One preserved output's ``media.*`` values (#410 §4's table).
+
+    ``kind`` is the folder (``video-tvw``) and ``label`` the file name's word
+    (``…-audio-tvw``). Both are ``video`` or ``audio``: they are fixed by the
+    output and the item's kind, so a value off that pair is a caller's bug.
+    """
+
+    kind: str
+    label: str
+
+    def __post_init__(self) -> None:
+        for name in ("kind", "label"):
+            value = getattr(self, name)
+            if value not in MEDIA_KINDS:
+                raise ValueError(f"media.{name} must be one of {sorted(MEDIA_KINDS)}: {value!r}")
+
+    def values(self) -> dict[str, str]:
+        """The ``media.*`` vocabulary, keyed as the template names it."""
+        return {"kind": self.kind, "label": self.label}
+
+
+EXAMPLE_MEDIA = MediaVars(kind="video", label="video")
+"""What a preview renders a media template with: a video item's ``full``."""
+
+
 def example_occasion() -> RenderOccasion:
     """A labelled stand-in occasion for an item with no revision: zeros, now, HTML.
 
@@ -249,8 +285,13 @@ def render_destination(
     rep_fields: Mapping[str, object],
     occasion: RenderOccasion,
     org: OrgValues | None,
+    media: MediaVars = EXAMPLE_MEDIA,
 ) -> str:
     """Resolve ``template`` into the provider-relative path the command carries.
+
+    ``media`` fills ``media.*``, which only a media document names (the gate
+    keeps it out of a revision template); a media stem is rendered once per
+    output with that output's values.
 
     The bag is read through ``effective_rep_fields`` first (archiver#206,
     #303), so ``org``'s name and acronym fill whatever the stored bag leaves
@@ -271,10 +312,17 @@ def render_destination(
         UnsafeDestinationError: the rendered path would be refused downstream.
     """
     occasion_values = occasion.values()
+    media_values = media.values()
     bag = effective_rep_fields(dict(rep_fields), org)
     rendered = template
     for namespace, key in parse_placeholders(template):
-        if namespace == OCCASION_NAMESPACE:
+        if namespace == MEDIA_NAMESPACE:
+            value = media_values.get(key)
+            if value is None:
+                raise MalformedTemplateError(
+                    f"{MEDIA_NAMESPACE}.{key} is not a value the renderer supplies"
+                )
+        elif namespace == OCCASION_NAMESPACE:
             value = occasion_values.get(key)
             if value is None:
                 raise MalformedTemplateError(

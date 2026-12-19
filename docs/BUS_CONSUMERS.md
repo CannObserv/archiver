@@ -122,6 +122,8 @@ question.
 The MUST-, T- and R- numbers below are clauses of Replicator's issuer contract,
 which [BUS.md](BUS.md) § **`content.replicate`** introduces.
 
+`media_stored` / `media_failed` (archiver#662): [MEDIA.md](MEDIA.md).
+
 `replication_complete` → `public_url` onto the assignment row and the command
 closed. `replication_failed` → `reason` / `terminal` / `attempts` / `detail`
 recorded; the command closes **only** when `terminal` is true.

@@ -24,6 +24,13 @@ times (slice C; C2 asks for it). The same half runs slice B's catch-up
 (``persist_issuance.persist_missing_captures``): a stored capture still owed a
 ``content.persist`` gets one, after the persist half above has abandoned any
 silent one.
+
+**Media commands ride it too** (archiver#662), past their own 24 h horizon
+(``ARCHIVER_MEDIA_REAP_HORIZON``, ``media_preservation.DEFAULT_REAP_HORIZON``),
+past Replicator's restart (~8 h) and transient (~12 h) cases and broker's
+21 h 10 m pending-entry age, so broker's warning fires first. Each
+silent command is abandoned and re-issued once with what it sent. The pass then
+sends queued preservations into any slot it freed.
 """
 
 from __future__ import annotations
@@ -35,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.changes.backoff import ERROR_BACKOFF_BASE_SECONDS, error_backoff_seconds
 from src.core.logging import get_logger
-from src.core.services import capture, persist_issuance
+from src.core.services import capture, media_preservation, persist_issuance
 from src.core.services.replication_writeback import DEFAULT_REAP_HORIZON, reap_open_commands
 
 logger = get_logger(__name__)
@@ -69,6 +76,22 @@ def resolve_horizon(raw: str | None, default: timedelta = DEFAULT_REAP_HORIZON) 
     return timedelta(seconds=seconds)
 
 
+# Replicator's transient case runs to about 12 h before a closing fact (restart
+# about 8 h after replicator#371; #662 issuecomment-7863275630): a horizon under
+# it would abandon, and re-issue, a command still being worked.
+_MIN_MEDIA_HORIZON_SECONDS = 12.5 * 3600
+
+
+def resolve_media_horizon(
+    raw: str | None, default: timedelta = media_preservation.DEFAULT_REAP_HORIZON
+) -> timedelta:
+    """Parse ``ARCHIVER_MEDIA_REAP_HORIZON`` (seconds) defensively, floored at 12 h 30 m."""
+    seconds = _positive_float(
+        raw, default.total_seconds(), _MIN_MEDIA_HORIZON_SECONDS, "media reap horizon"
+    )
+    return timedelta(seconds=seconds)
+
+
 def _positive_float(raw: str | None, default: float, minimum: float, label: str) -> float:
     if raw is None or not raw.strip():
         return default
@@ -93,8 +116,9 @@ async def sweep_once(
     horizon: timedelta,
     persist_horizon: timedelta = persist_issuance.DEFAULT_REAP_HORIZON,
     capture_horizon: timedelta = capture.DEFAULT_REAP_HORIZON,
+    media_horizon: timedelta = media_preservation.DEFAULT_REAP_HORIZON,
 ) -> int:
-    """One pass over the three command families. Returns how many *replication*
+    """One pass over the four command families. Returns how many *replication*
     commands were abandoned; the persist and capture halves log their own counts.
 
     One session and transaction each: a defect in a newer half must not roll
@@ -114,7 +138,25 @@ async def sweep_once(
         await _sweep_captures(session_factory, horizon=capture_horizon)
     except Exception:
         logger.exception("Capture reaper sweep failed; replication reaping unaffected")
+    try:
+        await _sweep_media(session_factory, horizon=media_horizon)
+    except Exception:
+        logger.exception("Media reaper sweep failed; replication reaping unaffected")
     return reaped
+
+
+async def _sweep_media(
+    session_factory: async_sessionmaker[AsyncSession], *, horizon: timedelta
+) -> None:
+    """Abandon and re-issue silent media commands, then fill any freed slot."""
+    async with session_factory() as session:
+        reaped = await media_preservation.reap_open_media(session, horizon=horizon)
+        await session.commit()
+    if reaped.abandoned:
+        logger.warning(
+            "Abandoned silent media commands past the horizon",
+            extra={"abandoned": reaped.abandoned, "reissued": reaped.reissued},
+        )
 
 
 async def _sweep_captures(
@@ -166,6 +208,7 @@ async def run(
     stop_event: asyncio.Event,
     interval: float = DEFAULT_INTERVAL_SECONDS,
     horizon: timedelta = DEFAULT_REAP_HORIZON,
+    media_horizon: timedelta = media_preservation.DEFAULT_REAP_HORIZON,
     error_backoff_base: float = ERROR_BACKOFF_BASE_SECONDS,
 ) -> None:
     """Sweep every ``interval`` seconds until ``stop_event`` is set.
@@ -181,7 +224,7 @@ async def run(
     consecutive_failures = 0
     while not stop_event.is_set():
         try:
-            reaped = await sweep_once(session_factory, horizon=horizon)
+            reaped = await sweep_once(session_factory, horizon=horizon, media_horizon=media_horizon)
             if reaped:
                 logger.warning(
                     "Abandoned replication commands past the horizon",

@@ -1,10 +1,11 @@
 # archiver - change-bus contracts
 
 Everything Archiver puts on the Redis bus: the outbox producer and
-the seven streams it publishes - `info.changes`, `info.registry`,
+the eight streams it publishes - `info.changes`, `info.registry`,
 `content.replicate`, `content.persist`, since flip F1 (#438)
 `content.fetch-policy`, since flip F4 (#482) `info.watch-check` (#370), and
-`content.capture` (#380, since its flip). What it
+`content.capture` (#380, since its flip), and `content.media` (#662, dark until
+`ARCHIVER_MEDIA_ISSUANCE`). What it
 takes off - `content.revisions`, `content.artifacts`, `info.watch-status`,
 `info.watch-events` - and the naming contract its group
 consumers follow are [BUS_CONSUMERS.md](BUS_CONSUMERS.md); the shared client
@@ -112,7 +113,7 @@ outside it: the drainer (archiver#238) disposes with `XDEL` by id, never
 (CannObserv/broker#59, live 2026-09-24). A DLQ never joins `trim_topics` - a
 MAXLEN cap ignores triage: past it, the oldest dead letters go whether or not
 anyone read them.
-Why `info.registry`, `content.replicate`, `content.persist`, `info.watch-check` and `content.capture` are absent: their sections below.
+Why `info.registry`, `content.replicate`, `content.persist`, `info.watch-check`, `content.capture` and `content.media` are absent: their sections below.
 
 **Published-row retention (archiver#189)** - `src/core/changes/outbox_prune.py`
 deletes rows whose `published_at` is older than `ARCHIVER_OUTBOX_RETENTION_DAYS`
@@ -423,6 +424,9 @@ revision's transaction, never on a redelivery; the row names the revision); and 
 reshapes - field removal, type change, semantic redefinition. Additive
 fields are not a bump; consumers must tolerate them. Apply the same
 convention to any future event type added to `info.changes`.
+
+**`content.media` (archiver#662)** - a command channel, uncapped like `content.replicate`:
+[MEDIA.md](MEDIA.md).
 
 Consumer rule: parsers must accept extra fields. With a Pydantic model,
 use `ConfigDict(extra="ignore")` (or `model_construct`) on the

@@ -61,7 +61,8 @@ src/core/                      Domain logic
                                info_item_source, rep_spec, info_item_rep_spec,
                                changes_outbox, replication_command,
                                persist_command, watch_check_command,
-                               capture_command, pm_organization)
+                               capture_command, pm_organization,
+                               media_preservation)
   source_spec_schema/          SourceSpec JSON Schema v1 + validator
   rep_spec_schema/             RepSpec envelope + per-provider sub-schemas
                                (providers/{gcs,gdrive,ia}/v1.json)
@@ -73,7 +74,9 @@ src/core/                      Domain logic
                                renderer, so a document that validates is one that
                                renders; it also owns the occasion namespace
                                (source_revision.*, reserved out of
-                               required_fields) and the R2 discriminator rule.
+                               required_fields) and the R2 discriminator rule,
+                               and a media document's media.* namespace and
+                               purpose (archiver#662, docs/MEDIA.md).
                                destination.py renders, refuses (segment charset,
                                T3 path guards, naive datetimes), pre-flights a
                                fan-out set for colliding paths, and probes
@@ -123,6 +126,9 @@ src/core/                      Domain logic
                                info_item_tags.py, info_item_name.py: the tag
                                and rename rules, their writes (#362, #474).
                                info_item_identifiers.py: identifiers (#661).
+                               media_preservation.py: media requests, the
+                               content.media throttle, its facts and its
+                               reaper half (#662, docs/MEDIA.md).
                                cadence_resolution.py (resolve_interval) is the
                                announced interval: the profile's stored result
                                (#365), item, domain default (#364).

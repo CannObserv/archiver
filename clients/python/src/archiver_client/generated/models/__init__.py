@@ -71,6 +71,16 @@ from .info_source_render_patch_render import InfoSourceRenderPatchRender
 from .list_notification_subscriptions_api_v1_notification_subscriptions_get_scope_type_0 import (
     ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0,
 )
+from .media_output_out import MediaOutputOut
+from .media_output_out_status_type_0 import MediaOutputOutStatusType0
+from .media_preservation_create import MediaPreservationCreate
+from .media_preservation_create_kind_type_0 import MediaPreservationCreateKindType0
+from .media_preservation_create_outputs_item import MediaPreservationCreateOutputsItem
+from .media_preservation_out import MediaPreservationOut
+from .media_preservation_out_destination_type_0 import MediaPreservationOutDestinationType0
+from .media_preservation_out_fetched_type_0_item import MediaPreservationOutFetchedType0Item
+from .media_preservation_out_state import MediaPreservationOutState
+from .media_preservation_out_tools_type_0 import MediaPreservationOutToolsType0
 from .notification_subscription_create import NotificationSubscriptionCreate
 from .notification_subscription_create_events_item import NotificationSubscriptionCreateEventsItem
 from .notification_subscription_create_scope import NotificationSubscriptionCreateScope
@@ -211,6 +221,16 @@ __all__ = (
     "InfoSourceRenderPatch",
     "InfoSourceRenderPatchRender",
     "ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0",
+    "MediaOutputOut",
+    "MediaOutputOutStatusType0",
+    "MediaPreservationCreate",
+    "MediaPreservationCreateKindType0",
+    "MediaPreservationCreateOutputsItem",
+    "MediaPreservationOut",
+    "MediaPreservationOutDestinationType0",
+    "MediaPreservationOutFetchedType0Item",
+    "MediaPreservationOutState",
+    "MediaPreservationOutToolsType0",
     "NotificationSubscriptionCreate",
     "NotificationSubscriptionCreateEventsItem",
     "NotificationSubscriptionCreateScope",
