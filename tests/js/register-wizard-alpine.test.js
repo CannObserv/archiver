@@ -11,6 +11,7 @@
  * empirical fact that $refs IS populated by the time init() runs.
  */
 import { describe, it, expect } from "vitest";
+import { alpineReady } from "./support/alpine.js";
 
 describe("registerWizard init sync through real Alpine", function () {
     it("server-rendered values synced in init() survive x-model binding", async function () {
@@ -43,7 +44,7 @@ describe("registerWizard init sync through real Alpine", function () {
             });
         });
         await import("../../src/dashboard/static/vendor/alpine.min.js");
-        await new Promise(function (resolve) { setTimeout(resolve, 100); });
+        await alpineReady();
 
         expect(refsSeenAtInit).toBe(true);
         expect(document.querySelector("input").value).toBe("https://server.example/x");

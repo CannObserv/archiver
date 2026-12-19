@@ -9,6 +9,7 @@
  * `input`, so anything that changes the form without typing has to say so.
  */
 import { describe, it, expect, beforeEach } from "vitest";
+import { bootAlpine as boot } from "./support/alpine.js";
 
 const FORM = `
   <div x-data="repFieldsForm">
@@ -39,14 +40,6 @@ const FORM = `
       <button type="button" x-ref="addButton" @click="addField()">Add field</button>
     </form>
   </div>`;
-
-async function boot(html) {
-    document.body.innerHTML = html;
-    await import("../../src/dashboard/static/main.js");
-    await import("../../src/dashboard/static/vendor/alpine.min.js");
-    await new Promise(function (resolve) { setTimeout(resolve, 100); });
-    return window.Alpine.$data(document.querySelector("[x-data]"));
-}
 
 function count(name) {
     return document.querySelectorAll(`[x-ref=otherRows] [name=${name}]`).length;

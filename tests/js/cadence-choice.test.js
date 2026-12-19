@@ -11,15 +11,7 @@
  * restores the field with the select.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-
-async function boot(html) {
-    document.body.innerHTML = html;
-    await import("../../src/dashboard/static/main.js");
-    await import("../../src/dashboard/static/vendor/alpine.min.js");
-    await new Promise(function (resolve) { setTimeout(resolve, 100); });
-    const root = document.querySelector("[x-data]");
-    return root ? window.Alpine.$data(root) : null;
-}
+import { bootAlpine as boot } from "./support/alpine.js";
 
 function choose(select, value) {
     select.value = value;
