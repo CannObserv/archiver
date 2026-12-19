@@ -145,9 +145,10 @@ SetCredential=capture-reader:\n
 # archiver-alignment-reader, objectViewer on that bucket - never the
 # processor-text reader's key, and never the buckets raw blobs live in
 # (content.blobs). The capture reader's shape: a credential WITH the empty
-# fallback. DARK until provisioned (docs/PROCESSING.md § Provisioning): the flip
-# uncomments both lines once the account, the grant and the key exist and a read
-# as this identity is proven; until then outputs are described, not inlined.
+# fallback. DARK until proven (docs/PROCESSING.md § Provisioning): the account,
+# the grant and the key exist (2026-12-19); the flip uncomments both lines once
+# this release's check_alignment_reader reads as this identity. Until then
+# outputs are described, not inlined.
 #LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json
 #SetCredential=alignment-reader:\n
 

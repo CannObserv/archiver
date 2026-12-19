@@ -5,10 +5,10 @@ Archiver reads a stored JSON output from ``co-gcs-processor`` as its own princip
 processor-text reader. The key is a systemd credential with the empty
 ``SetCredential=`` fallback, the capture reader's shape.
 
-**Dark until provisioned**: both lines ship commented, so a host without the key
-logs no WARNING at start. The flip uncomments both once the service account, the
-grant and the key exist and a read as the unit's identity is proven
-(docs/PROCESSING.md § Provisioning).
+**Dark until proven**: both lines ship commented. The account, the grant and the
+key exist (2026-12-19); the flip uncomments both once this release's
+``check_alignment_reader`` reads as the unit's identity (docs/PROCESSING.md §
+Provisioning).
 """
 
 import re

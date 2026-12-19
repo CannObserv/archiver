@@ -78,6 +78,14 @@ class AlignmentReader:
 
     def read(self, uri: str | None, digest: str) -> Any:
         """One output: address-checked, size-checked, read, hash-checked, parsed. Blocking."""
+        data = self.read_bytes(uri, digest)
+        try:
+            return json.loads(data)
+        except ValueError as e:
+            raise OutputUnavailable("output is not JSON") from e
+
+    def read_bytes(self, uri: str | None, digest: str) -> bytes:
+        """One output's bytes: address-checked, size-checked, read, hash-checked. Blocking."""
         address = output_address(digest)
         if address is None or uri != address:
             raise OutputUnavailable("not the output's address")
@@ -109,10 +117,7 @@ class AlignmentReader:
         if sha256(data) != bare_sha256(digest):
             logger.warning("processing output failed its hash check", extra={"uri": uri})
             raise OutputUnavailable("output failed its hash check")
-        try:
-            return json.loads(data)
-        except ValueError as e:
-            raise OutputUnavailable("output is not JSON") from e
+        return data
 
     def close(self) -> None:
         self.client.close()

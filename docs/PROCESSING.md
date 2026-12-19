@@ -93,16 +93,29 @@ Tables `processing_requests`, `processing_commands` (migration `6879724eef70`):
 The inline read is its own identity: the service account `archiver-alignment-reader` with
 `roles/storage.objectViewer` on `gs://co-gcs-processor`, never the processor-text reader's key.
 One key per reader, so either can be revoked alone. Its credential ships **commented out** in
-`deploy/archiver.service`, so a host without the key logs nothing at start; until the flip every
-JSON output reads `reader_not_configured`.
+`deploy/archiver.service`; until the flip every JSON output reads `reader_not_configured`.
 
-1. Create the account and grant it `objectViewer` on `co-gcs-processor` (bucket-level, nothing
-   else).
-2. Put its key at `/etc/archiver/alignment-reader.json`, `root:root 0600`.
-3. Prove a read as that identity of one stored output before the flip.
-4. Uncomment both lines in `deploy/archiver.service` (`LoadCredential=alignment-reader:…` and its
-   empty `SetCredential=` fallback), update `tests/deploy/test_archiver_unit_alignment_reader.py`,
-   and deploy. The journal says `processing output reader configured (bucket co-gcs-processor)`.
+1. **Done 2026-12-19:** the account, `objectViewer` on `co-gcs-processor` (bucket-level, nothing
+   else), and its key at `/etc/archiver/alignment-reader.json` (CannObserv/cli#1558
+   issuecomment-7864282607). Place a key with
+   `sudo install -o root -g root -m 0600 <key> /etc/archiver/alignment-reader.json`, never
+   `umask 077; sudo tee`: the umask doesn't carry through sudo here, and that left the key
+   `644` for 10 s.
+2. **After slice C deploys**, prove the read with this release's own reader, as the unit's user
+   and with the credential the unit will load. Any stored output's digest proves the identity,
+   the key and the grant (a Watcher text prints `not-json`); the bytes are never printed:
+
+   ```bash
+   sudo systemd-run --pipe --wait --quiet -p User=archiver -p WorkingDirectory=/srv/archiver/live \
+     -p LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json \
+     /srv/archiver/live/.venv/bin/python -m src.core.tools.check_alignment_reader 'sha256:<hex>'
+   ```
+
+   Exit 0 prints `ok <bytes> json|not-json`; 1 `unavailable: <reason>`; 2 no reader.
+3. **The flip:** uncomment both lines in `deploy/archiver.service` (`LoadCredential=alignment-reader:…`
+   and its empty `SetCredential=` fallback), update
+   `tests/deploy/test_archiver_unit_alignment_reader.py`, and deploy. The journal says
+   `processing output reader configured (bucket co-gcs-processor)`.
 
 Rollback re-comments both lines and redeploys.
 
