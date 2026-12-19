@@ -131,7 +131,7 @@ def _block(html: str, row_id) -> str:
 
 
 @pytest.mark.asyncio
-async def test_an_item_with_nothing_requested_says_so_and_names_the_routes(client, session):
+async def test_an_item_with_nothing_requested_says_so_with_no_table(client, session):
     item, _ = await _item(session, "Media none")
 
     html = await _section(client, item)
