@@ -7,6 +7,10 @@ is the chosen trivial pure util: it sits squarely on archiver's fingerprint
 path (``SourceRevision`` identity is ``sha256:<hex>``), so this doubles as the
 Phase-1 anchor — when fingerprint logic moves into co-core, this parity is the
 contract it must keep.
+
+It also pins the co-core floor archiver#662 builds on: the media and processing
+surface cannobserv#861 released in 0.54.10. A relock below it fails here, at
+import, before any slice that issues ``content.media`` or ``content.process``.
 """
 
 import hashlib
