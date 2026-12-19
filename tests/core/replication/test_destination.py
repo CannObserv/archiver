@@ -477,12 +477,15 @@ def test_segments_render_in_utc_whatever_zone_the_row_carries():
         ("application/octet-stream", "bin"),
         ("application/x-nobody-registered-this", "bin"),
         (None, "bin"),
-        # Off the shared table (archiver#210). Each of these resolved through
-        # ``mimetypes`` before the delegation - ``mp3``, ``mp4``, ``webp`` - and
-        # ``image/webp`` resolved only on a host whose mime files list it. The
-        # key is permanent and citable, so it may depend on neither.
-        ("audio/mpeg", "bin"),
-        ("video/mp4", "bin"),
+        # On the shared table since co-core 0.54.10 (cannobserv#861, for media
+        # preservation): before it they answered ``bin``, and before the
+        # delegation (archiver#210) they resolved through ``mimetypes``. No
+        # production revision carries either, so no stored key moved (#662).
+        ("audio/mpeg", "mp3"),
+        ("video/mp4", "mp4"),
+        # Still off the shared table. ``image/webp`` once resolved only on a
+        # host whose mime files list it; the key is permanent and citable, so it
+        # may depend on neither.
         ("image/webp", "bin"),
         ("text/markdown", "bin"),
     ],
