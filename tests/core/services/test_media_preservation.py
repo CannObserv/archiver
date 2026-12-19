@@ -548,6 +548,19 @@ async def test_a_success_outranks_an_earlier_failure(session):
     assert (command.state, preservation.state, preservation.reason) == ("stored", "stored", None)
 
 
+async def test_a_success_after_a_failure_restamps_closed_at(session):
+    item, _ = await _item(session)
+    preservation, _ = await _request(session, item)
+    [command] = await _commands(session, preservation)
+    await mp.apply_media_failed(session, _failed(command.command_id, terminal=True), environ=ON)
+    failed_at = datetime(2026, 1, 1, tzinfo=UTC)
+    preservation.closed_at = failed_at
+
+    await mp.apply_media_stored(session, _stored(command.command_id), environ=ON)
+
+    assert preservation.closed_at > failed_at
+
+
 async def test_a_failure_never_overrides_a_success(session):
     item, _ = await _item(session)
     preservation, _ = await _request(session, item)
