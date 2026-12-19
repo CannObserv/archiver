@@ -531,6 +531,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     horizon=replication_reaper.resolve_horizon(
                         os.environ.get("ARCHIVER_REPLICATION_REAP_HORIZON")
                     ),
+                    media_horizon=replication_reaper.resolve_media_horizon(
+                        os.environ.get("ARCHIVER_MEDIA_REAP_HORIZON")
+                    ),
                 )
             )
             reaper_task.add_done_callback(
