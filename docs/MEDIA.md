@@ -66,7 +66,9 @@ A media assignment is **never a replication target**: revisions skip it, and
 
 - **The throttle.** At most `ARCHIVER_MEDIA_MAX_IN_FLIGHT` (default 2) commands open at once,
   oldest queued first. Dispatch runs on each request, each fact and each reaper sweep, serialized
-  by an advisory lock. `content.media` is uncapped, like `content.replicate`.
+  by an advisory lock. `content.media` is uncapped, like `content.replicate`. A queued row
+  co-core's Emit refuses at send (a later tightening) closes `failed` (`invalid_destination`)
+  alone, and the queue moves on.
 - **`media_stored`** always closes its command (§6). The first success decides: the preservation
   takes that fact's outputs, `tools`, `fetched` and `stored_command_id`; a later success only
   closes its own command.
