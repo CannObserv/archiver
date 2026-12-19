@@ -74,8 +74,9 @@ A media assignment is **never a replication target**: revisions skip it, and
   The preservation fails only on its latest command's terminal failure, and never once stored.
   A fact older than one already applied is ignored; an unknown `command_id` is ack-and-drop.
 - **The reaper** abandons a command open past `ARCHIVER_MEDIA_REAP_HORIZON` (default 24 h, floor
-  12 h 30 m, against Replicator's worst case of 12 h 10 m), on the replication reaper's timer and
-  its own horizon. A preservation's first command is re-issued once (outputs are
+  12 h 30 m), on the replication reaper's timer. 24 h is past Replicator's restart (~8 h, after
+  replicator#371) and transient (~12 h) cases and broker's 21 h 10 m pending-entry age, so
+  broker's warning fires before Archiver abandons; the floor stays above the transient case. A preservation's first command is re-issued once (outputs are
   content-addressed, so a late duplicate is harmless); after that, or with issuance off, the
   preservation is `abandoned` (`no_fact_before_horizon`). No early re-issue when a later command
   answers first: Replicator's 4 h 10 m reclaim makes it unsafe.

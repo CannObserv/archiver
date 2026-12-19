@@ -27,7 +27,8 @@ silent one.
 
 **Media commands ride it too** (archiver#662), past their own 24 h horizon
 (``ARCHIVER_MEDIA_REAP_HORIZON``, ``media_preservation.DEFAULT_REAP_HORIZON``),
-which is well past Replicator's 12 h 10 m worst case before a closing fact. Each
+past Replicator's restart (~8 h) and transient (~12 h) cases and broker's
+21 h 10 m pending-entry age, so broker's warning fires first. Each
 silent command is abandoned and re-issued once with what it sent. The pass then
 sends queued preservations into any slot it freed.
 """
@@ -75,8 +76,9 @@ def resolve_horizon(raw: str | None, default: timedelta = DEFAULT_REAP_HORIZON) 
     return timedelta(seconds=seconds)
 
 
-# Replicator's worst case before a closing fact is 12 h 10 m (replicator#362):
-# a horizon under it would abandon, and re-issue, a command still being worked.
+# Replicator's transient case runs to about 12 h before a closing fact (restart
+# about 8 h after replicator#371; #662 issuecomment-7863275630): a horizon under
+# it would abandon, and re-issue, a command still being worked.
 _MIN_MEDIA_HORIZON_SECONDS = 12.5 * 3600
 
 

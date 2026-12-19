@@ -15,8 +15,9 @@ live and Replicator has created ``replicator.media``.
 
 **At most N commands in flight** (``ARCHIVER_MEDIA_MAX_IN_FLIGHT``, default 2),
 counted on ``content.media`` alone (the design's per-stream amendment,
-2026-12-19). Replicator has one media worker, and its worst case of 12 h 10 m
-before a closing fact assumes two commands open. ``dispatch`` sends the oldest
+2026-12-19). Replicator has one media worker; its closing-fact figures (a
+restart about 8 h after replicator#371, a transient failure about 12 h, and
+broker's pending-entry age of 21 h 10 m) assume two commands open. ``dispatch`` sends the oldest
 queued preservations into free slots. It runs after a request, after every
 fact that closes a command, and on every reaper tick. A transaction-scoped
 advisory lock serializes it, so two writers can't both see a free slot.
@@ -39,7 +40,8 @@ synchronously, before anything is queued.
   acks and drops.
 
 **The reaper** (``reap_open_media``) abandons a command still open past
-``DEFAULT_REAP_HORIZON`` (24 h, against Replicator's 12 h 10 m worst case). When
+``DEFAULT_REAP_HORIZON`` (24 h: past Replicator's restart (~8 h) and transient
+(~12 h) cases and broker's 21 h 10 m pending-entry age, so broker warns first). When
 the switch is on, it re-issues the command once under a fresh ``command_id``
 (``MAX_MEDIA_REISSUES``), as capture's reaper does. Re-issue is safe here,
 unlike replication's, because every output is content-addressed
