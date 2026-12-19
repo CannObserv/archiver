@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from ulid import ULID
 
@@ -88,3 +88,20 @@ async def test_an_unknown_command_state_is_refused(session):
     )
     with pytest.raises(IntegrityError):
         await session.flush()
+
+
+async def test_the_cache_index_leads_with_what_every_cache_branch_filters_on(session):
+    """``_cached`` filters on processor and input_digests in all three branches.
+
+    ``spec_fingerprint`` is only the open and failed branches' match; a stored
+    hit matches ``fact_spec_fingerprint``. The migration builds the test schema,
+    so this reads the index the migration made.
+    """
+    definition = await session.scalar(
+        text(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'information' "
+            "AND indexname = 'ix_processing_requests_key'"
+        )
+    )
+    assert definition is not None
+    assert definition.endswith("(processor, input_digests)")
