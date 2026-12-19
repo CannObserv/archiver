@@ -14,6 +14,7 @@ import, before any slice that issues ``content.media`` or ``content.process``.
 """
 
 import hashlib
+import typing
 
 from co_core.pure.adapters.bus import streams
 from co_core.pure.align.spec import AlignSpec, FeaturesSpec
@@ -53,6 +54,6 @@ def test_co_core_carries_the_media_and_processing_contract() -> None:
     for name in ("ContentMediaCommandEmit", "MediaStoredEvent", "MediaFailedEvent"):
         assert hasattr(changes, name), name
     processors = changes.ContentProcessCommandEmit.model_fields["processor"].annotation
-    assert {"audio_features", "align"} <= set(processors.__args__)
+    assert {"audio_features", "align"} <= set(typing.get_args(processors))
     assert "algorithm_version" in FeaturesSpec().to_spec()
     assert "algorithm_version" in AlignSpec().to_spec()
