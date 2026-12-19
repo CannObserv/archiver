@@ -111,8 +111,9 @@ class ProcessingRequest(Base):
             "created_at",
             postgresql_where=text("state = 'queued'"),
         ),
-        # The cache lookup.
-        Index("ix_processing_requests_key", "processor", "spec_fingerprint"),
+        # The cache lookup: every branch of ``_cached`` filters on these two; the
+        # fingerprint it then matches differs by branch (a stored hit's is the fact's).
+        Index("ix_processing_requests_key", "processor", "input_digests"),
         # An ``align`` input is resolved by an envelope's digest.
         Index("ix_processing_requests_output_digest", "output_digest"),
         {"schema": "information"},

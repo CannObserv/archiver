@@ -85,7 +85,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_processing_requests_key",
         "processing_requests",
-        ["processor", "spec_fingerprint"],
+        ["processor", "input_digests"],
         unique=False,
         schema=S,
     )
