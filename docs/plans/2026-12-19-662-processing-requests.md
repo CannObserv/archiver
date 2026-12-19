@@ -23,7 +23,8 @@ co-core 0.54.10's `ContentProcessCommandEmit`, `ProcessingCompleteEvent`, `Proce
   still open matches on the fingerprint computed at the request. Cacheable outcomes: stored
   (empty included) and a terminal `extraction_error` (an `align` miss is "no alignment"). Any
   other failure, and an abandon, lets a new request re-issue.
-- **Facts:** the first terminal fact decides. A fact for a command Archiver didn't issue
+- **Facts:** media's rule: the first success decides and outranks a failure or an abandon; a
+  terminal failure fails the request only from its latest command. A fact for a command Archiver didn't issue
   (Watcher's `extract`) is acked and dropped quietly. A fact Archiver can't apply (an output type
   that doesn't match the processor) fails the request, reason `unexpected_output`, and is acked.
   Undecodable frames are acked with a WARNING: no DLQ (broker#185 (a)).

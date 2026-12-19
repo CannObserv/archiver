@@ -352,6 +352,14 @@ EXEMPT_COLUMNS: dict[str, str] = {
     "media_preservations.tools": (
         "the media_stored fact's tool versions as received from Replicator (archiver#662)"
     ),
+    "processing_requests.inputs": (
+        "the content.process command's {uri, digest} inputs as sent, derived by Archiver "
+        "and validated by ContentProcessCommandEmit at issue; a wire record (archiver#662)"
+    ),
+    "processing_requests.spec": (
+        "the processor's spec as sent (FeaturesSpec / AlignSpec to_spec()), validated by "
+        "its co-core model at request; a wire record (archiver#662)"
+    ),
     "notification_dispatches.fact": (
         "an info.watch-events fact as received from Watcher, not an authored document "
         "(archiver#369; #363 CR 7)"
