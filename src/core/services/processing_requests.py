@@ -111,6 +111,10 @@ MAX_REISSUES = 1
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
+# Unusable ``MAX_IN_FLIGHT_ENV`` values already warned about: the knob is read on
+# every dispatch, so a typo is reported once per value, not per fact.
+_REPORTED_LIMITS: set[str] = set()
+
 # Where Processor stores what it derives: an ``align`` input's envelope lives here.
 PROCESSOR_BUCKET = "co-gcs-processor"
 
@@ -207,6 +211,7 @@ def max_in_flight(environ: Mapping[str, str] = os.environ) -> int:
     """``ARCHIVER_PROCESSING_MAX_IN_FLIGHT``, parsed defensively: a typo keeps the default.
 
     Below 1 is a typo too: zero would stop issuance, which is the switch's job.
+    Each unusable value is warned about once per process.
     """
     raw = (environ.get(MAX_IN_FLIGHT_ENV) or "").strip()
     if not raw:
@@ -216,10 +221,12 @@ def max_in_flight(environ: Mapping[str, str] = os.environ) -> int:
     except ValueError:
         value = 0
     if value < 1:
-        logger.warning(
-            "Ignoring an unusable processing in-flight limit; using the default",
-            extra={"value": raw, "default": DEFAULT_MAX_IN_FLIGHT},
-        )
+        if raw not in _REPORTED_LIMITS:
+            _REPORTED_LIMITS.add(raw)
+            logger.warning(
+                "Ignoring an unusable processing in-flight limit; using the default",
+                extra={"value": raw, "default": DEFAULT_MAX_IN_FLIGHT},
+            )
         return DEFAULT_MAX_IN_FLIGHT
     return value
 
