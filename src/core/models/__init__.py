@@ -13,6 +13,7 @@ from src.core.models.info_item import InfoItem
 from src.core.models.info_item_rep_spec import InfoItemRepSpec
 from src.core.models.info_item_source import InfoItemSource
 from src.core.models.info_source import InfoSource
+from src.core.models.media_preservation import MediaCommand, MediaOutput, MediaPreservation
 from src.core.models.notification_dispatch import NotificationDispatch
 from src.core.models.notification_subscription import NotificationSubscription
 from src.core.models.persist_command import PersistCommand
@@ -41,6 +42,9 @@ __all__ = [
     "InfoItemRepSpec",
     "InfoItemSource",
     "InfoSource",
+    "MediaCommand",
+    "MediaOutput",
+    "MediaPreservation",
     "NotificationDispatch",
     "NotificationSubscription",
     "PersistCommand",
