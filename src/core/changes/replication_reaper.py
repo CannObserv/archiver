@@ -86,16 +86,16 @@ def resolve_horizon(raw: str | None, default: timedelta = DEFAULT_REAP_HORIZON) 
     return timedelta(seconds=seconds)
 
 
-# Replicator's transient case runs to about 12 h before a closing fact (restart
-# about 8 h after replicator#371; #662 issuecomment-7863275630): a horizon under
-# it would abandon, and re-issue, a command still being worked.
-_MIN_MEDIA_HORIZON_SECONDS = 12.5 * 3600
+# Replicator's bound (#662 issuecomment-7863909611, replicator#370): more than three
+# 4 h deadlines plus the 4 h 10 m reclaim idle, 16 h 10 m. A horizon under it could
+# abandon, and re-issue, a command still being worked.
+_MIN_MEDIA_HORIZON_SECONDS = 3 * 4 * 3600 + (4 * 3600 + 10 * 60)
 
 
 def resolve_media_horizon(
     raw: str | None, default: timedelta = media_preservation.DEFAULT_REAP_HORIZON
 ) -> timedelta:
-    """Parse ``ARCHIVER_MEDIA_REAP_HORIZON`` (seconds) defensively, floored at 12 h 30 m."""
+    """Parse ``ARCHIVER_MEDIA_REAP_HORIZON`` (seconds) defensively, floored at 16 h 10 m."""
     seconds = _positive_float(
         raw, default.total_seconds(), _MIN_MEDIA_HORIZON_SECONDS, "media reap horizon"
     )
