@@ -58,6 +58,7 @@ from src.core.replication.destination import (
 )
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.permanent_store import permanent_blob_uri
+from src.core.replication.template import PURPOSE_MEDIA, document_purpose
 
 logger = get_logger(__name__)
 
@@ -118,6 +119,20 @@ class NoActiveSourceError(ManualIssuanceError):
         super().__init__(assignment_id, f"assignment {assignment_id} has no active source binding")
 
 
+class MediaAssignmentError(ManualIssuanceError):
+    """The assignment's RepSpec is a media one: it is preserved, never replicated.
+
+    Its template renders one stem per preserved output and names no
+    ``source_revision.*`` value (archiver#662, #410 §4), so there is no revision
+    occasion to render. Preservation goes through ``media_preservation``.
+    """
+
+    def __init__(self, assignment_id) -> None:
+        super().__init__(
+            assignment_id, f"assignment {assignment_id} is a media assignment, not a replication"
+        )
+
+
 class NoRevisionError(ManualIssuanceError):
     """The bound source has never been captured, so there are no bytes to copy."""
 
@@ -152,6 +167,10 @@ class AssignmentUnreachableError(ManualIssuanceError):
 # raising KeyError, so an unregistered subclass still surfaces as the 422 it is.
 MANUAL_ISSUANCE_REFUSALS: dict[type[ManualIssuanceError], tuple[str, str]] = {
     AssignmentNotActiveError: ("not_active", "This assignment is not active"),
+    MediaAssignmentError: (
+        "media_assignment",
+        "This is a media assignment: it files preserved media, and replicates no revision",
+    ),
     NoActiveSourceError: (
         "no_active_source",
         "This Information Item has no active source binding to replicate from",
@@ -248,11 +267,15 @@ async def issue_for_assignment(
 
     Raises:
         AssignmentNotActiveError: the assignment has been deactivated.
+        MediaAssignmentError: the assignment's RepSpec is a media one.
         NoActiveSourceError: the InfoItem has no active InfoSource binding.
         NoRevisionError: the bound source has never been captured.
     """
     if assignment.deactivated_at is not None:
         raise AssignmentNotActiveError(assignment.id)
+    spec = await session.get(RepSpec, assignment.rep_spec_id)
+    if spec is not None and document_purpose(spec.document) == PURPOSE_MEDIA:
+        raise MediaAssignmentError(assignment.id)
 
     binding = await _active_binding(session, assignment.info_item_id)
     if binding is None:
@@ -630,6 +653,10 @@ async def _active_targets(session: AsyncSession, revision: SourceRevision) -> li
     Reachability is *active bindings only*: a previous primary is kept as
     succession history, and replicating through it would attribute new content
     to an item that no longer draws from this source.
+
+    A media assignment is never a target (archiver#662): it files preserved
+    media, so it neither replicates nor sits in the collision domain. Its stems
+    end in ``-<sha256>.<ext>``, which no revision destination can equal.
     """
     result = await session.execute(
         select(InfoItemRepSpec, RepSpec, InfoItem, PmOrganization)
@@ -652,4 +679,5 @@ async def _active_targets(session: AsyncSession, revision: SourceRevision) -> li
             org=org_values(org),
         )
         for assignment, spec, item, org in result.all()
+        if document_purpose(spec.document) != PURPOSE_MEDIA
     ]
