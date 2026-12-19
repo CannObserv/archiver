@@ -18,6 +18,7 @@ from src.core.models.notification_dispatch import NotificationDispatch
 from src.core.models.notification_subscription import NotificationSubscription
 from src.core.models.persist_command import PersistCommand
 from src.core.models.pm_organization import PmOrganization
+from src.core.models.processing_request import ProcessingCommand, ProcessingRequest
 from src.core.models.rep_spec import RepSpec
 from src.core.models.replication_command import ReplicationCommand
 from src.core.models.revoked_info_item import RevokedInfoItem
@@ -49,6 +50,8 @@ __all__ = [
     "NotificationSubscription",
     "PersistCommand",
     "PmOrganization",
+    "ProcessingCommand",
+    "ProcessingRequest",
     "RepSpec",
     "ReplicationCommand",
     "RevokedInfoItem",
