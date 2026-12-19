@@ -18,6 +18,7 @@ from src.core.models import (
     RepSpec,
     SourceRevision,
 )
+from src.dashboard.routes import rep_specs as rep_specs_routes
 from tests.dashboard.conftest import poll_sync_violations, read_flash
 
 _HEADERS = {"X-ExeDev-UserID": "ext-repspecs", "X-ExeDev-Email": "repspecs@example.com"}
@@ -1239,6 +1240,27 @@ async def test_a_media_specs_detail_marks_it_and_offers_no_replicate_now(client,
     assert "Media preservation, never replicated" in section
     assert "/replicate" not in section and "Replicate now" not in section
     assert f"/assignments/{assignment.id}" in section  # Deactivate stays
+
+
+@pytest.mark.asyncio
+async def test_the_detail_headers_purpose_is_the_routes_own_not_the_assignments_builders(
+    client, session, monkeypatch
+):
+    """The header names its own subject (archiver#687 CR 1): dropping the
+    assignments builder's ``media`` key must not unmark a media spec."""
+    spec, _ = await _media_spec_assigned(session, "Media Header Own")
+    builder = rep_specs_routes._assignments_context
+
+    async def without_media(*args, **kwargs):
+        ctx = await builder(*args, **kwargs)
+        ctx.pop("media")
+        return ctx
+
+    monkeypatch.setattr(rep_specs_routes, "_assignments_context", without_media)
+
+    r = await client.get(f"/dashboard/rep-specs/{spec.rep_spec_id}", headers=_HEADERS)
+
+    assert 'data-purpose="media"' in r.text.split('id="rep-spec-document-card"')[0]
 
 
 @pytest.mark.asyncio

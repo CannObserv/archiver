@@ -41,7 +41,8 @@ the refusal toast.
 - **RepSpec list**: a `media` badge (`data-purpose="media"`) beside the provider, from the route's
   `media_ids`.
 - **RepSpec detail**: a **Purpose** row in the header (`media` with "files preserved media; never
-  replicated", else `revision`).
+  replicated", else `revision`), from the route's own `spec_is_media`, never the assignments
+  builder's key.
   - Active Assignments reads `media` from `_assignments_context`, part of the partial's contract
     (#219).
   - A media spec's rows read "Media preservation, never replicated", with no badge and no

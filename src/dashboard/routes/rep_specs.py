@@ -298,6 +298,9 @@ async def detail_rep_spec(
             "stored_findings": finding_views(
                 rep_spec_findings(spec, frozen=not document_ctx["is_draft"])
             ),
+            # The header's Purpose row, its own key for the same reason
+            # (archiver#687): the assignments builder's ``media`` is the rows'.
+            "spec_is_media": is_media(spec),
         },
     )
 
