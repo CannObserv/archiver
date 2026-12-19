@@ -394,6 +394,53 @@ async def test_dispatch_with_issuance_off_sends_nothing(session):
     assert await mp.dispatch(session, environ=OFF) == []
 
 
+async def _poisoned(session, *, created_at: datetime) -> MediaPreservation:
+    """A queued row whose stored destination co-core's Emit now refuses (an alias off the rule)."""
+    item, source = await _item(session)
+    preservation = MediaPreservation(
+        info_item_id=item.info_item_id,
+        info_source_id=source.info_source_id,
+        url=source.url,
+        outputs=["audio_track"],
+        destination={
+            "provider": "gcs",
+            "credentials_alias": "primary",
+            "stems": {"audio_track": "media/x/video-tvw/x-audio-tvw"},
+        },
+        created_at=created_at,
+        state="queued",
+    )
+    session.add(preservation)
+    await session.flush()
+    return preservation
+
+
+async def test_a_queued_row_the_emit_refuses_fails_alone_and_the_queue_moves_on(session):
+    poisoned = await _poisoned(session, created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    item, _ = await _item(session)
+    good, _ = await _request(session, item, environ=OFF)
+
+    issued = await mp.dispatch(session, environ=ON)
+
+    assert [c.preservation_id for c in issued] == [good.preservation_id]
+    assert (poisoned.state, poisoned.reason) == ("failed", "invalid_destination")
+    assert poisoned.closed_at is not None
+    assert await _commands(session, poisoned) == []
+    assert len(await _media_outbox(session)) == 1
+
+
+async def test_a_fact_still_applies_with_a_refused_row_queued(session):
+    item, _ = await _item(session)
+    preservation, _ = await _request(session, item)
+    [command] = await _commands(session, preservation)
+    poisoned = await _poisoned(session, created_at=datetime(2026, 1, 1, tzinfo=UTC))
+
+    await mp.apply_media_stored(session, _stored(command.command_id), environ=ON)
+
+    assert preservation.state == "stored"
+    assert poisoned.state == "failed"
+
+
 # --- the facts ---
 
 
