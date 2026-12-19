@@ -139,6 +139,7 @@ async def test_on_checks_in_for_every_expected_loop(
         "watch_status_tail_age_s",
         "revisions_consumer_age_s",
         "artifacts_consumer_age_s",
+        "derived_consumer_age_s",
         "watch_events_consumer_age_s",
         "backing_off",
     }
