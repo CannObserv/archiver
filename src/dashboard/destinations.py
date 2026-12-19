@@ -7,9 +7,11 @@ picker's own judgement (``build_picker``: the gate, then ``render_destination``
 against ``preview_occasion``), so the table and the Add flow show one path for
 one bag and spec.
 
-``output`` names what the row copies. Every row copies the revision's raw bytes
-today. The field exists so that a per-item output of another kind
-(#408/#410/#411) can be a row of its own without another redesign.
+``output`` names what the row copies: the revision's raw bytes, or, for a media
+assignment (``document_purpose`` is ``media``, archiver#662), preserved media.
+A media row is never a replication target, so it carries no path: its template
+fills ``media.*`` per output, and the picker's render would fill it with the
+example video and pass one output's stem off as the revision's (archiver#687).
 
 Pure: the route loads the rows, the specs, the occasions, the bag and the org.
 """
@@ -24,10 +26,12 @@ from ulid import ULID
 from src.core.models import InfoItemRepSpec, ReplicationCommand, RepSpec
 from src.core.rep_fields import OrgValues
 from src.core.replication.destination import RenderOccasion
+from src.core.replication.template import PURPOSE_MEDIA, document_purpose
 from src.dashboard.rep_fields_block import FieldRow, build_fields
 from src.dashboard.rep_spec_picker import build_picker
 
 OUTPUT_RAW = "raw"
+OUTPUT_MEDIA = "media"
 NO_REVISION = "No revision yet: the path renders on the first."
 
 
@@ -88,17 +92,20 @@ def _destination(
 ) -> Destination:
     earlier = tuple(commands[1:])
     path = template = problem = alias = None
+    output = OUTPUT_RAW
     if spec is not None:
         document = spec.document or {}
         alias = document.get("credentials_alias") if isinstance(document, dict) else None
         template, path, problem = judge_path(bag, spec, occasion=occasion, org=org)
-        if occasion.is_example:
+        if is_media(spec):
+            output, path, problem = OUTPUT_MEDIA, None, None
+        elif occasion.is_example:
             path, problem = None, NO_REVISION
     return Destination(
         assignment=assignment,
         spec=spec,
         alias=alias if isinstance(alias, str) else None,
-        output=OUTPUT_RAW,
+        output=output,
         path=path,
         template=template,
         problem=problem,
@@ -106,6 +113,11 @@ def _destination(
         history=earlier[:cap],
         more=len(earlier) > cap,
     )
+
+
+def is_media(spec: RepSpec) -> bool:
+    """Whether ``spec`` files preserved media: ``document_purpose``, the one predicate."""
+    return document_purpose(spec.document) == PURPOSE_MEDIA
 
 
 def judge_path(
@@ -134,7 +146,9 @@ class FieldGroup:
     is what ``merge_scoped`` replaces on save. ``path``/``problem`` say where
     the stored bag sends it, as ``judge_path`` reads it. ``example`` is true when
     that path renders against the stand-in occasion (no revision yet), so the
-    block can say so rather than pass the zeros off as the real path.
+    block can say so rather than pass the zeros off as the real path. ``media``
+    is true for a media spec (archiver#687): its path is one output's stem,
+    rendered for a video's ``full``, and the block says so.
     """
 
     assignment_id: ULID
@@ -144,6 +158,7 @@ class FieldGroup:
     path: str | None
     problem: str | None
     example: bool = False
+    media: bool = False
 
 
 def build_field_groups(
@@ -179,6 +194,7 @@ def build_field_groups(
                 path=path,
                 problem=problem,
                 example=occasion.is_example,
+                media=is_media(spec),
             )
         )
     return tuple(groups)

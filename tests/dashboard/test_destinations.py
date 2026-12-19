@@ -7,7 +7,12 @@ from ulid import ULID
 
 from src.core.models import InfoItemRepSpec, RepSpec
 from src.core.replication.destination import example_occasion
-from src.dashboard.destinations import build_field_groups
+from src.dashboard.destinations import (
+    OUTPUT_MEDIA,
+    OUTPUT_RAW,
+    build_destinations,
+    build_field_groups,
+)
 
 
 def _spec(
@@ -111,3 +116,80 @@ def test_a_group_says_when_its_path_is_for_an_example_revision():
 
     assert example.example is True
     assert latest.example is False
+
+
+# --- a media assignment (archiver#687) ---
+
+_MEDIA_TEMPLATE = "media/{event.date_slug}/{media.kind}-tvw/{event.date_slug}-{media.label}-tvw"
+
+
+def _media_spec(name: str = "Media") -> RepSpec:
+    return RepSpec(
+        rep_spec_id=ULID(),
+        provider="gcs",
+        name=name,
+        schema_version=1,
+        document={
+            "provider": "gcs",
+            "credentials_alias": "gcs-publication",
+            "purpose": "media",
+            "path_template": _MEDIA_TEMPLATE,
+            "required_fields": ["event.date_slug"],
+        },
+    )
+
+
+def _real_occasion():
+    return replace(example_occasion(), source_revision_id=str(ULID()))
+
+
+def test_a_media_assignment_is_a_media_row_showing_its_template_not_a_path():
+    """``render_destination`` fills ``media.*`` with the example video, so a
+    rendered path would pass one output's stem off as the revision's (#687)."""
+    assignment, spec = _assigned(_media_spec())
+
+    (row,) = build_destinations(
+        [assignment],
+        {spec.rep_spec_id: spec},
+        {},
+        bag={"event": {"date_slug": "2026_12_01"}},
+        occasion=_real_occasion(),
+        org=None,
+        cap=3,
+    )
+
+    assert row.output == OUTPUT_MEDIA
+    assert row.path is None and row.problem is None
+    assert row.template == _MEDIA_TEMPLATE
+
+
+def test_a_revision_assignment_beside_it_stays_a_raw_row_with_its_path():
+    revision = _assigned(_spec("Rev", [], template="r/{source_revision.id}.html"))
+    media = _assigned(_media_spec())
+    occasion = _real_occasion()
+
+    rows = build_destinations(
+        [revision[0], media[0]],
+        {revision[1].rep_spec_id: revision[1], media[1].rep_spec_id: media[1]},
+        {},
+        bag={"event": {"date_slug": "2026_12_01"}},
+        occasion=occasion,
+        org=None,
+        cap=3,
+    )
+
+    assert [r.output for r in rows] == [OUTPUT_RAW, OUTPUT_MEDIA]
+    assert rows[0].path == f"r/{occasion.source_revision_id}.html"
+
+
+def test_a_media_group_is_marked_so_its_path_reads_as_one_outputs_stem():
+    group = build_field_groups(
+        {"event": {"date_slug": "2026_12_01"}},
+        [_assigned(_media_spec())],
+        occasion=_real_occasion(),
+        org=None,
+        item_name="X",
+    )[0]
+
+    assert group.media is True
+    assert group.path == "media/2026_12_01/video-tvw/2026_12_01-video-tvw"

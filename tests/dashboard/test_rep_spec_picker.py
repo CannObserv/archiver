@@ -187,3 +187,19 @@ def test_a_bag_off_the_v1_shape_cannot_render_rather_than_needing_its_bad_key():
     assert entry.readiness == "unrenderable"
     assert entry.needs == ()
     assert entry.reason.startswith("Rep Fields are off the v1 shape: flat: ")
+
+
+def test_a_media_spec_is_marked_and_a_revision_spec_is_not():
+    """A media spec files preserved media and is never replicated (#687): the
+    Add flow must not offer to replicate it."""
+    media = _spec(
+        "event.date_slug",
+        path_template="media/{event.date_slug}/{media.kind}-{media.label}",
+        purpose="media",
+    )
+
+    entry = _only({"event": {"date_slug": "d"}}, media)
+
+    assert entry.readiness == "ready"
+    assert entry.media is True
+    assert _only({"org": {"title": "T"}}, _spec("org.title_slug")).media is False

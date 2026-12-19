@@ -244,6 +244,8 @@ applicable doc is a CR blocker.
   Organization row: its notices, the `orgCombobox` keyboard model, or the link
   flow's refusals. `docs/TAGS_ROW.md` likewise for the Tags row, and
   `docs/IDENTIFIERS_ROW.md` for the Identifiers row and the list search's identifier match.
+- `docs/MEDIA_PAGES.md` - required when the change alters how a media assignment
+  renders (either screen, the picker) or the InfoItem hub's Media section (archiver#687).
 - `docs/HEALTH_ROW.md` and `docs/REGISTER.md` - required when the change alters
   the health row (a badge added or removed, its states, or the lag-probe bound),
   or the register wizard's summary bar, Step 1 Case B choice or Step 3 controls. PAGES.md keeps only

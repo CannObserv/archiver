@@ -404,3 +404,19 @@ async def test_the_readout_for_a_group_not_on_this_item_is_empty(client, session
             select(InfoItem.rep_fields).where(InfoItem.info_item_id == item.info_item_id)
         )
     ) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_media_groups_path_reads_as_one_outputs_stem(client, session):
+    """A media template fills ``media.*`` per output (archiver#687): the one
+    render the group shows is a video's ``full``, and must say so."""
+    spec = _spec(
+        "Media", ["event.date_slug"], template="media/{event.date_slug}/{media.kind}-{media.label}"
+    )
+    spec.document = {**spec.document, "purpose": "media"}
+    item, (assignment,) = await _item(session, "PF media", {"event": {"date_slug": "d"}}, spec)
+
+    group = _group(await _block(client, item), assignment)
+
+    assert "Stem, for a video's <code>full</code> output: <code>media/d/video-video</code>" in group
+    assert "for an example revision" not in group

@@ -40,8 +40,13 @@
      hx-swap="outerHTML"
      hx-sync="this:abort"
      hx-disinherit="hx-sync"{% endif %}>
-  {% if destinations %}
-  <p class="text-sm" style="margin:0 0 var(--space-2);">Each new revision is copied to the destinations below. <strong>Replicate now</strong> sends the latest revision.</p>
+  {#- A media destination (archiver#687) files preserved media and is never a
+     replication target, so the sentence counts only the revision rows. -#}
+  {% set media_rows = destinations | selectattr("output", "equalto", "media") | list %}
+  {% if destinations | length > media_rows | length %}
+  <p class="text-sm" style="margin:0 0 var(--space-2);">Each new revision is copied to the destinations below. <strong>Replicate now</strong> sends the latest revision.{% if media_rows %} A media destination files preserved media and is never replicated.{% endif %}</p>
+  {% elif media_rows %}
+  <p class="text-sm" style="margin:0 0 var(--space-2);">Not replicated: a media destination files preserved media and is never replicated. Add a destination to publish this item's revisions.</p>
   {% else %}
   <p class="text-sm text-muted" style="margin:0 0 var(--space-2);">Not replicated. Add a destination to publish this item's revisions.</p>
   {% endif %}

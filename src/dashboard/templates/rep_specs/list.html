@@ -46,6 +46,7 @@
           </td>
           <td class="data-table__cell">
             <span class="badge badge--sm">{{ spec.provider }}</span>
+            {% if spec.rep_spec_id in media_ids %}<span class="badge badge--sm" data-purpose="media" title="Files preserved media; never replicated">media</span>{% endif %}
           </td>
           <td class="data-table__cell data-table__cell--muted">
             {{ spec.created_at.strftime('%Y-%m-%d') }}

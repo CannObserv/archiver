@@ -22,6 +22,12 @@
         <span class="detail-grid__label">Provider</span>
         <span class="detail-grid__value"><span class="badge badge--info">{{ spec.provider }}</span></span>
       </div>
+      {#- `media` is the assignments builder's (archiver#687): a media document
+         files preserved media and its assignments are never replicated. -#}
+      <div class="detail-grid__item">
+        <span class="detail-grid__label">Purpose</span>
+        <span class="detail-grid__value">{% if media %}<span class="badge badge--info" data-purpose="media">media</span> <span class="text-sm text-muted">files preserved media; never replicated</span>{% else %}<span class="text-muted">revision</span>{% endif %}</span>
+      </div>
       <div class="detail-grid__item">
         <span class="detail-grid__label">Created</span>
         <span class="detail-grid__value text-muted">{{ spec.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>

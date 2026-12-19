@@ -7,4 +7,6 @@
    would drop the space between "Path" and the path as two flex items. With no
    revision the path renders against the example occasion, and says so, as
    Destinations says "No revision yet". -#}
-{% if group.path %}<span>Path{% if group.example %}, for an example revision:{% endif %} <code>{{ group.path }}</code></span>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}
+{#- A media group's path is one output's stem (archiver#687): `media.*` is
+   filled per output, and the render is a video's `full`. -#}
+{% if group.path and group.media %}<span>Stem, for a video's <code>full</code> output: <code>{{ group.path }}</code></span>{% elif group.path %}<span>Path{% if group.example %}, for an example revision:{% endif %} <code>{{ group.path }}</code></span>{% else %}<span class="text-muted">{{ group.problem }}</span>{% endif %}

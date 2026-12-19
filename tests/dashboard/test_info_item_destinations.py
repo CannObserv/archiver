@@ -429,3 +429,82 @@ async def test_a_polling_section_with_history_still_yields_to_every_action(clien
     assert 'hx-trigger="every ' in html
     assert poll_sync_violations(html, "ii-rep-spec-assignments") == []
     assert "Show more" in html
+
+
+# ---------------------------------------------------------------------------
+# 7. A media assignment (archiver#687)
+# ---------------------------------------------------------------------------
+
+_MEDIA_TEMPLATE = "media/{event.date_slug}/{media.kind}-tvw/{event.date_slug}-{media.label}-tvw"
+
+
+async def _with_media(session, item) -> InfoItemRepSpec:
+    """A media assignment on ``item``, its ``event.date_slug`` set."""
+    item.rep_fields = {"event": {"date_slug": "2026_12_01"}}
+    spec = RepSpec(
+        provider="gcs",
+        name=f"{item.name} Media",
+        schema_version=1,
+        document={
+            "provider": "gcs",
+            "credentials_alias": "gcs-publication",
+            "purpose": "media",
+            "path_template": _MEDIA_TEMPLATE,
+            "required_fields": ["event.date_slug"],
+        },
+    )
+    session.add(spec)
+    await session.flush()
+    assignment = InfoItemRepSpec(
+        info_item_id=item.info_item_id, rep_spec_id=spec.rep_spec_id, activated_at=T0
+    )
+    session.add(assignment)
+    await session.flush()
+    return assignment
+
+
+@pytest.mark.asyncio
+async def test_a_media_row_shows_its_template_and_says_it_is_never_replicated(client, session):
+    item, _, _ = await _item(session, "Media row", specs=0)
+    media = await _with_media(session, item)
+
+    row = _row(await _section(client, item), media)
+
+    assert 'data-output="media"' in row
+    assert f'<code class="text-muted">{_MEDIA_TEMPLATE}</code>' in row
+    assert "video-tvw" not in row
+    assert "Media preservation, never replicated" in row
+    assert "raw bytes" not in row and "Never replicated" not in row
+
+
+@pytest.mark.asyncio
+async def test_a_media_row_offers_no_replicate_now_and_no_read_warning(client, session):
+    """The route refuses it (``MediaAssignmentError``); the row must not offer
+    a click that can only end in an error toast. The persist read warning is
+    about a revision, which a media row never reads."""
+    item, (revision,), _ = await _item(session, "Media actions", content_cache_uri=None)
+    media = await _with_media(session, item)
+
+    html = await _section(client, item)
+    row = _row(html, media)
+
+    assert "/replicate" not in row and "Replicate now" not in row
+    assert "data-replicate-warning" not in row
+    assert f"/rep-spec-assignments/{media.id}" in row  # Deactivate stays
+    assert "/replicate" in _row(html, revision)
+
+
+@pytest.mark.asyncio
+async def test_the_lead_sentence_says_a_media_destination_is_never_replicated(client, session):
+    item, _, _ = await _item(session, "Media lead", specs=1)
+    await _with_media(session, item)
+    alone, _, _ = await _item(session, "Media lead alone", specs=0)
+    await _with_media(session, alone)
+
+    beside = await _section(client, item)
+    only = await _section(client, alone)
+
+    assert "Each new revision is copied to the destinations below." in beside
+    assert "A media destination files preserved media and is never replicated." in beside
+    assert "Not replicated: a media destination files preserved media" in only
+    assert "Each new revision is copied" not in only

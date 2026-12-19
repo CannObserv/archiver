@@ -2,8 +2,12 @@
    flow's `#rf-add-path` and re-sent out of band by its readout. The path
    renders against `preview_occasion`, the revision Replicate now would send,
    or a labelled example; an unready spec shows its template. Reads `entry`
-   and `preview_occasion`. -#}
-{% if entry.path %}
+   and `preview_occasion`. A media spec's path is one output's stem
+   (archiver#687): `media.*` is filled per output, the render a video's `full`. -#}
+{% if entry.path and entry.media %}
+Stem, for a video's <code>full</code> output: <code>{{ entry.path }}</code>
+<span class="text-muted"> · Replicator appends <code>-&lt;sha256&gt;.&lt;ext&gt;</code>.</span>
+{% elif entry.path %}
 Path <code>{{ entry.path }}</code>
 <span class="text-muted">
 {%- if preview_occasion.is_example %} · Example occasion: no revision captured yet, so the path uses a placeholder revision id of zeros.

@@ -5,9 +5,11 @@
    column an automated writer, so the useful thing to show beside it is which
    occasion wrote it (archiver#171).
 
-   Requires `spec`, `assignments`, `items_by_id`, `latest_commands`, `poll` and
+   Requires `spec`, `media`, `assignments`, `items_by_id`, `latest_commands`, `poll` and
    `poll_interval_seconds` — all of them, from every render site (CR 13/14), by
-   spreading `_assignments_context`. Never read one through `is defined` or
+   spreading `_assignments_context`. `media` is a media spec's (archiver#687):
+   it files preserved media and is never a replication target, so its rows
+   carry no badge and no Replicate now, which issuance would only refuse. Never read one through `is defined` or
    `default`: that turns a missing key into a section that renders and silently
    misbehaves. tests/dashboard/test_partial_contracts.py enforces both and says
    why (#219). #}
@@ -54,7 +56,11 @@
             {{ assignment.activated_at.strftime('%Y-%m-%d %H:%M UTC') }}
           </td>
           <td class="data-table__cell">
+            {% if media %}
+            <span class="text-muted text-sm">Media preservation, never replicated</span>
+            {% else %}
             {{ replication_state(latest_commands.get(assignment.id)) }}
+            {% endif %}
           </td>
           <td class="data-table__cell">
             {% if assignment.public_url %}
@@ -71,6 +77,7 @@
                requests from an element (archiver#171). Both `hx-sync` on the
                section with `drop`, so an in-flight poll is aborted rather than
                left to discard their response (archiver#220). #}
+            {% if not media %}
             <button class="btn btn--sm btn--secondary"
                     hx-post="/dashboard/rep-specs/{{ spec.rep_spec_id }}/assignments/{{ assignment.id }}/replicate"
                     hx-target="#rep-spec-assignments"
@@ -81,6 +88,7 @@
                     aria-label="Replicate assignment {{ assignment.id }} now">
               Replicate now
             </button>
+            {% endif %}
             <button class="btn btn--sm btn--danger"
                     hx-delete="/dashboard/rep-specs/{{ spec.rep_spec_id }}/assignments/{{ assignment.id }}"
                     hx-target="#rep-spec-assignments"

@@ -89,5 +89,5 @@ Tables `media_preservations`, `media_commands`, `media_outputs` (migration `a696
 
 ## Not yet
 
-Drive sources (`source_credentials_alias` is always null), and a dashboard view of media
-assignments and preservations.
+Drive sources (`source_credentials_alias` is always null). The dashboard marks a media assignment
+and offers it no Replicate now ([MEDIA_PAGES.md](MEDIA_PAGES.md)).

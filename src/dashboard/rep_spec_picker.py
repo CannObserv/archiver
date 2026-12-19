@@ -25,6 +25,7 @@ from src.core.rep_spec_schema.validator import ValidationError, validate_rep_spe
 from src.core.replication.destination import RenderOccasion, render_destination
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.providers import UNWRITABLE_PROVIDERS
+from src.core.replication.template import PURPOSE_MEDIA, document_purpose
 from src.core.tools.rep_fields_gate import check_bag_against_spec
 from src.dashboard.rep_fields_block import raw_keys
 
@@ -38,6 +39,9 @@ class PickerEntry:
     is the document's first validation error, archiver#334) or ``unwritable``
     (``reason`` says which writer Replicator lacks, archiver#202). ``path`` is
     the rendered destination when ready; ``template`` is shown when it is not.
+    ``media`` marks a media spec (archiver#687): it files preserved media and is
+    never replicated, so the flow offers no *Replicate now*, and its path is one
+    output's stem, rendered for a video's ``full``.
     """
 
     rep_spec_id: str
@@ -48,6 +52,7 @@ class PickerEntry:
     reason: str | None
     path: str | None
     template: str | None
+    media: bool = False
 
     @property
     def ready(self) -> bool:
@@ -80,6 +85,7 @@ def _entry(
             provider=spec.provider,
             readiness=readiness,
             template=template,
+            media=document_purpose(document) == PURPOSE_MEDIA,
             **{"needs": (), "reason": None, "path": None, **kw},
         )
 

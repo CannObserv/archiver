@@ -758,3 +758,50 @@ async def test_the_refusal_names_the_raw_field_that_slugs_to_nothing(client, ses
     assert "cannot render" in refusal
     assert 'org.title "!!!" slugs to nothing (org.title_slug)' in refusal
     assert await _assignments(session, item) == []
+
+
+# ---------------------------------------------------------------------------
+# A media spec (archiver#687)
+# ---------------------------------------------------------------------------
+
+
+def _media_spec(name: str) -> RepSpec:
+    spec = _spec(
+        name, "event.date_slug", template="media/{event.date_slug}/{media.kind}-{media.label}"
+    )
+    spec.document = {**spec.document, "purpose": "media"}
+    return spec
+
+
+@pytest.mark.asyncio
+async def test_a_media_spec_is_marked_in_the_choice(client, session):
+    item, _ = await _item(session, "AD media choice")
+    media = _media_spec("Hearing media")
+    await _add(session, media)
+
+    html = await _get(client, item, add=1)
+
+    option = re.search(rf'<option value="{media.rep_spec_id}"[^>]*>([^<]+)<', html).group(1)
+    assert option.endswith("- media: never replicated")
+
+
+@pytest.mark.asyncio
+async def test_picking_a_media_spec_offers_no_replicate_now(client, session):
+    """Issuance refuses a media assignment, so a checked box would assign it and
+    then report a refusal; with no revision, "replicates on the next revision"
+    would be false too."""
+    with_revision, _ = await _item(session, "AD media offer", {"event": {"date_slug": "d"}})
+    without, _ = await _item(
+        session, "AD media none", {"event": {"date_slug": "d"}}, revision=False
+    )
+    media = _media_spec("Hearing media")
+    await _add(session, media)
+
+    for item in (with_revision, without):
+        html = await _get(client, item, add=1, spec=media.rep_spec_id)
+
+        assert 'name="replicate_now"' not in html
+        assert "replicates on the next revision" not in html
+        assert "A media destination files preserved media and is never replicated." in html
+        assert "Stem, for a video's <code>full</code> output" in html
+        assert "<code>media/d/video-video</code>" in html
