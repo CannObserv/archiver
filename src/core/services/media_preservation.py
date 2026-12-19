@@ -383,7 +383,7 @@ async def _covering(
                 MediaPreservation.info_item_id == item.info_item_id,
                 MediaPreservation.info_source_id == source.info_source_id,
             )
-            .order_by(MediaPreservation.created_at.desc())
+            .order_by(MediaPreservation.created_at.desc(), MediaPreservation.preservation_id.desc())
         )
     ).scalars()
     wanted = set(outputs)
@@ -891,7 +891,11 @@ def _latest_query(preservation: MediaPreservation) -> Select:
     return (
         select(MediaCommand)
         .where(MediaCommand.preservation_id == preservation.preservation_id)
-        .order_by(MediaCommand.attempt.desc(), MediaCommand.issued_at.desc())
+        .order_by(
+            MediaCommand.attempt.desc(),
+            MediaCommand.issued_at.desc(),
+            MediaCommand.command_id.desc(),
+        )
         .limit(1)
     )
 
