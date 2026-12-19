@@ -246,6 +246,10 @@ document; the dashboard's Registry badge reports the count
     issuer contract's R2). `date_label` is not a discriminator: two revisions captured the same day
     would render one destination, which returns as `destination_conflict` — a conflict token
     for what is really a path-design error.
+  - A **media** document (`"purpose": "media"`, archiver#662) keeps the first rule only: it is
+    `gcs`, refuses `{source_revision.*}`, needs no discriminator, and takes `{media.kind}` /
+    `{media.label}`, refused in `required_fields` and in a revision document. It is never a
+    replication target: [MEDIA.md](MEDIA.md).
 
   Rendering refuses rather than rewrites: a bag value outside `[A-Za-z0-9._-]` is an error
   naming the field, because the rendered path becomes a citable `public_url` and two values

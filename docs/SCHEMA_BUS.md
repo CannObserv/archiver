@@ -1,7 +1,7 @@
 # archiver — Schema: bus-state tables
 
 Per-table contracts and invariants for the tables that record what archiver put on, or read
-from, the change bus: the revocation records, the replicate, persist, watch-check and capture command ledgers, the
+from, the change bus: the revocation records, the replicate, persist, watch-check, capture and media command ledgers, the
 outbox, the watch-status cache with its tail cursor, and the notification dispatches. Split from [SCHEMA.md](SCHEMA.md), which
 keeps the registry tables; identifiers are verbatim there and here.
 
@@ -125,6 +125,14 @@ keeps the registry tables; identifiers are verbatim there and here.
   that split was kept with them. **At most one
   `requested` row per source** is the issuer's rule (`capture.request_capture`, under the
   source row lock), not an index. Outcome semantics: [BUS_CONSUMERS.md](BUS_CONSUMERS.md).
+- **`MediaPreservation`**, **`MediaCommand`**, **`MediaOutput`** (`media_preservations`,
+  `media_commands`, `media_outputs`, migration `a696349b2223`) — one media request, its
+  `content.media` commands (a first and at most one re-issue, `reissue_of`), and one row per
+  output a fact reported (archiver#662). A preservation's `state` is `queued` until dispatch sends
+  it under the throttle, then `requested`, then `stored` / `failed` / `abandoned`; its
+  `destination` is the command's as sent, so a re-issue repeats it byte for byte even if the
+  assignment moved. `media_outputs` is keyed (`preservation_id`, `output`) and written from the
+  deciding fact only. Contract: [MEDIA.md](MEDIA.md).
 - **`BusTailCursor`** (`bus_tail_cursors`) — resume point per tailed stream (archiver#151). A
   groupless tail reader has no server-side delivery cursor; this row makes a restart a delta
   from the last-applied stream id instead of a full `0-0` replay. Advanced in the same
