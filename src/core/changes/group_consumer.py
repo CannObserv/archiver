@@ -153,6 +153,14 @@ class GroupConsumer:
     name: str
     topic: str
     group: str
+    # Where the group starts when this service creates it: ``0`` (replay) for
+    # every stream Archiver has read since day one, ``$`` for one whose earlier
+    # traffic was never Archiver's (``content.derived``, archiver#662).
+    start_id: str = "0"
+    # Whether an undecodable frame goes to the topic's DLQ. ``False`` acks it
+    # with a WARNING instead, for a stream whose DLQ another service owns
+    # (``content.derived.dlq`` is Watcher's, broker#185 (a)).
+    dead_letters: bool = True
 
 
 @dataclass(slots=True)
@@ -174,7 +182,13 @@ class ReclaimCursor:
 
 
 def build_group_consumer(
-    client: Redis, *, topic: str, group: str, consumer_name: str | None = None
+    client: Redis,
+    *,
+    topic: str,
+    group: str,
+    consumer_name: str | None = None,
+    start_id: str = "0",
+    dead_letters: bool = True,
 ) -> GroupConsumer:
     """Build a group reader for ``topic``."""
     name = consumer_name or resolve_consumer_name(group)
@@ -183,11 +197,13 @@ def build_group_consumer(
         name=name,
         topic=topic,
         group=group,
+        start_id=start_id,
+        dead_letters=dead_letters,
     )
 
 
 async def ensure_group(consumer: GroupConsumer) -> None:
-    """Create the group at ``0``, not ``$``.
+    """Create the group at ``consumer.start_id``: ``0`` unless the consumer says ``$``.
 
     ``$`` delivers only what is published after group creation, so anything
     already on the stream when this service first starts is dropped — exactly the
@@ -195,8 +211,12 @@ async def ensure_group(consumer: GroupConsumer) -> None:
     exists to close. Replay from the beginning is safe because every handler here
     is idempotent under redelivery, so ``0`` costs a few wasted lookups and buys
     the ordering guarantee.
+
+    ``$`` is for a stream none of whose earlier traffic is Archiver's: the
+    ``content.derived`` group answers only commands Archiver issues after it
+    exists, and it is created at startup before issuance can be on (#662).
     """
-    await consumer.bus.ensure_group(start_id="0")
+    await consumer.bus.ensure_group(start_id=consumer.start_id)
 
 
 async def _process(
@@ -262,8 +282,23 @@ async def _claim_page(consumer: GroupConsumer, *, min_idle_ms: int, start_id: st
 
 
 async def _dead_letter_poison(consumer: GroupConsumer, page: ClaimPage) -> int:
-    """Route every undecodable frame in ``page`` to the topic's DLQ. Returns how many."""
+    """Route every undecodable frame in ``page`` to the topic's DLQ. Returns how many.
+
+    A consumer with ``dead_letters=False`` acks each instead, with a WARNING
+    naming its id: the only record it leaves (archiver#662, broker#185 (a)).
+    """
     for frame in page.poison:
+        if not consumer.dead_letters:
+            logger.warning(
+                "Acking undecodable frame; this consumer keeps no DLQ",
+                extra={
+                    "message_id": frame.message_id,
+                    "topic": consumer.topic,
+                    "error": error_text(frame.anomaly),
+                },
+            )
+            await consumer.bus.ack(frame.message_id)
+            continue
         logger.error(
             "Dead-lettering undecodable frame",
             extra={

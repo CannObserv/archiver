@@ -152,6 +152,12 @@ from archiver_client.generated.api.notification_subscriptions import (
 from archiver_client.generated.api.notification_subscriptions import (
     update_notification_subscription_api_v1_notification_subscriptions_subscription_id_patch as _update_subscription,
 )
+from archiver_client.generated.api.processing_requests import (
+    get_processing_request_api_v1_processing_requests_request_id_get as _get_processing_request,
+)
+from archiver_client.generated.api.processing_requests import (
+    request_processing_api_v1_processing_requests_post as _request_processing,
+)
 from archiver_client.generated.api.rep_specs import (
     create_rep_spec_route_api_v1_rep_specs_post as _create_rep_spec,
 )
@@ -255,6 +261,14 @@ from archiver_client.generated.models.page_notification_subscription_out import 
     PageNotificationSubscriptionOut,
 )
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
+from archiver_client.generated.models.processing_request_create import ProcessingRequestCreate
+from archiver_client.generated.models.processing_request_create_processor import (
+    ProcessingRequestCreateProcessor,
+)
+from archiver_client.generated.models.processing_request_create_spec_type_0 import (
+    ProcessingRequestCreateSpecType0,
+)
+from archiver_client.generated.models.processing_request_out import ProcessingRequestOut
 from archiver_client.generated.models.rep_spec_assignment_create import RepSpecAssignmentCreate
 from archiver_client.generated.models.rep_spec_create import RepSpecCreate
 from archiver_client.generated.models.rep_spec_create_document import RepSpecCreateDocument
@@ -541,6 +555,45 @@ class ArchiverClient:
         """
         response = await _get_media_preservation.asyncio_detailed(
             client=self._gen_client, info_item_id=info_item_id, preservation_id=preservation_id
+        )
+        return _unwrap(response)
+
+    async def request_processing(
+        self,
+        processor: str,
+        *,
+        inputs: Sequence[str],
+        spec: Mapping[str, Any] | None = None,
+    ) -> ProcessingRequestOut:
+        """Ask Archiver to run a media processor over recorded inputs (archiver#662, 5.27.0).
+
+        ``processor`` is ``audio_features`` (one input: the digest of a stored
+        ``analysis-audio/1`` copy) or ``align`` (two, reference then target: each the
+        ``output.digest`` of a stored ``audio_features`` request). ``spec`` is the
+        processor's co-core spec, integers only; omitted fields take their defaults.
+        Returns the new request, or one that already answers (the cache). Poll
+        :meth:`get_processing_request` for the outcome. Raises ``ValueError`` for an
+        unknown processor before sending, ``ValidationError`` for a refusal
+        (``errors[0].code``: ``unknown_input``, ``invalid_inputs``, ``invalid_spec``).
+        """
+        body = ProcessingRequestCreate(
+            processor=ProcessingRequestCreateProcessor(processor),
+            inputs=list(inputs),
+            spec=UNSET if spec is None else ProcessingRequestCreateSpecType0.from_dict(dict(spec)),
+        )
+        response = await _request_processing.asyncio_detailed(client=self._gen_client, body=body)
+        return _unwrap(response)
+
+    async def get_processing_request(self, request_id: str) -> ProcessingRequestOut:
+        """Read a processing request (archiver#662, 5.27.0).
+
+        ``state`` is ``queued``, ``requested``, ``stored``, ``failed`` or
+        ``abandoned``; ``output`` is set once stored. A stored JSON output (an
+        alignment) of at most 1 MiB comes back parsed in ``output_inline``; otherwise
+        ``output_inline_reason`` says why not. ``NotFound`` when absent.
+        """
+        response = await _get_processing_request.asyncio_detailed(
+            client=self._gen_client, request_id=request_id
         )
         return _unwrap(response)
 

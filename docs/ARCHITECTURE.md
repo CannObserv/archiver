@@ -62,7 +62,7 @@ src/core/                      Domain logic
                                changes_outbox, replication_command,
                                persist_command, watch_check_command,
                                capture_command, pm_organization,
-                               media_preservation)
+                               media_preservation, processing_request)
   source_spec_schema/          SourceSpec JSON Schema v1 + validator
   rep_spec_schema/             RepSpec envelope + per-provider sub-schemas
                                (providers/{gcs,gdrive,ia}/v1.json)
@@ -129,6 +129,10 @@ src/core/                      Domain logic
                                media_preservation.py: media requests, the
                                content.media throttle, its facts and its
                                reaper half (#662, docs/MEDIA.md).
+                               processing_requests.py: processing requests,
+                               their cache, the content.process throttle,
+                               facts, re-issue and reaper half (#662 C,
+                               docs/PROCESSING.md).
                                cadence_resolution.py (resolve_interval) is the
                                announced interval: the profile's stored result
                                (#365), item, domain default (#364).
@@ -167,6 +171,8 @@ src/core/                      Domain logic
                                the 30 s delay bound co-core's registry Emit
                                leaves to us and the canonical stored map (#615).
   capture_reader.py            Capture images, co-gcs-captures only (#380 D4).
+  alignment_reader.py          A processing output inline, its own address in
+                               co-gcs-processor only (#662 C).
   rep_fields.py                The derived half of an InfoItem's rep_fields bag:
                                <key>_slug companions via co-core's
                                normalize_string, the one slugger the cluster
@@ -223,6 +229,9 @@ src/core/                      Domain logic
                                import_watcher_item_tags.py for their tags,
                                fill-if-empty (#362).
                                temporal_boundary.py: the boundary timer (#365).
+                               check_alignment_reader.py proves the unit's
+                               processing-output read on one stored object,
+                               never printing it (#662): docs/PROCESSING.md.
   logging.py                   Structured logging config (configure_logging at
                                entry points). Service-local — Watcher keeps its
                                own copy and there is NO parity requirement; see

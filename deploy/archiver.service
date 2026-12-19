@@ -139,6 +139,19 @@ SetCredential=processor-text-reader:\n
 LoadCredential=capture-reader:/etc/archiver/capture-reader.json
 SetCredential=capture-reader:\n
 
+# The processing output reader (archiver#662 slice C): GET
+# /api/v1/processing-requests/{id} returns a stored JSON output (an alignment)
+# inline, read from gs://co-gcs-processor as its own service account,
+# archiver-alignment-reader, objectViewer on that bucket - never the
+# processor-text reader's key, and never the buckets raw blobs live in
+# (content.blobs). The capture reader's shape: a credential WITH the empty
+# fallback. DARK until proven (docs/PROCESSING.md § Provisioning): the account,
+# the grant and the key exist (2026-12-19); the flip uncomments both lines once
+# this release's check_alignment_reader reads as this identity. Until then
+# outputs are described, not inlined.
+#LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json
+#SetCredential=alignment-reader:\n
+
 # Where notification and API links point (archiver#367): the origin people open,
 # never an internal address. A line in /etc/archiver/.env would override this one
 # (EnvironmentFile= wins), so that file must not carry it.

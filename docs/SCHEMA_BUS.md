@@ -133,6 +133,13 @@ keeps the registry tables; identifiers are verbatim there and here.
   `destination` is the command's as sent, so a re-issue repeats it byte for byte even if the
   assignment moved. `media_outputs` is keyed (`preservation_id`, `output`) and written from the
   deciding fact only. Contract: [MEDIA.md](MEDIA.md).
+- **`ProcessingRequest`**, **`ProcessingCommand`** (`processing_requests`, `processing_commands`,
+  migration `6879724eef70`) — one processing request and its `content.process` commands (a
+  first and at most one re-issue, `reissue_of`), archiver#662 slice C. The request is the cache
+  index: (`processor`, `input_digests` in order, `spec_fingerprint`); its `inputs` and `spec` are
+  the command's as sent, and the output fields are the deciding `processing_complete` fact's,
+  `fact_spec_fingerprint` the one a cache hit matches. `state` is `queued`, `requested`, then
+  `stored` / `failed` / `abandoned`. Contract: [PROCESSING.md](PROCESSING.md).
 - **`BusTailCursor`** (`bus_tail_cursors`) — resume point per tailed stream (archiver#151). A
   groupless tail reader has no server-side delivery cursor; this row makes a restart a delta
   from the last-applied stream id instead of a full `0-0` replay. Advanced in the same

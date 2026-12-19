@@ -31,6 +31,11 @@ past Replicator's restart (~8 h) and transient (~12 h) cases and broker's
 21 h 10 m pending-entry age, so broker's warning fires first. Each
 silent command is abandoned and re-issued once with what it sent. The pass then
 sends queued preservations into any slot it freed.
+
+**Processing commands ride it too** (archiver#662 slice C), past a fixed 24 h
+(``processing_requests.DEFAULT_REAP_HORIZON``). The reaper only abandons: a
+silent command is re-issued when a later one is answered, by the fact path. The
+pass then sends queued requests into any slot it freed.
 """
 
 from __future__ import annotations
@@ -42,7 +47,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.changes.backoff import ERROR_BACKOFF_BASE_SECONDS, error_backoff_seconds
 from src.core.logging import get_logger
-from src.core.services import capture, media_preservation, persist_issuance
+from src.core.services import (
+    capture,
+    media_preservation,
+    persist_issuance,
+    processing_requests,
+)
 from src.core.services.replication_writeback import DEFAULT_REAP_HORIZON, reap_open_commands
 
 logger = get_logger(__name__)
@@ -76,16 +86,16 @@ def resolve_horizon(raw: str | None, default: timedelta = DEFAULT_REAP_HORIZON) 
     return timedelta(seconds=seconds)
 
 
-# Replicator's transient case runs to about 12 h before a closing fact (restart
-# about 8 h after replicator#371; #662 issuecomment-7863275630): a horizon under
-# it would abandon, and re-issue, a command still being worked.
-_MIN_MEDIA_HORIZON_SECONDS = 12.5 * 3600
+# Replicator's bound (#662 issuecomment-7863909611, replicator#370): more than three
+# 4 h deadlines plus the 4 h 10 m reclaim idle, 16 h 10 m. A horizon under it could
+# abandon, and re-issue, a command still being worked.
+_MIN_MEDIA_HORIZON_SECONDS = 3 * 4 * 3600 + (4 * 3600 + 10 * 60)
 
 
 def resolve_media_horizon(
     raw: str | None, default: timedelta = media_preservation.DEFAULT_REAP_HORIZON
 ) -> timedelta:
-    """Parse ``ARCHIVER_MEDIA_REAP_HORIZON`` (seconds) defensively, floored at 12 h 30 m."""
+    """Parse ``ARCHIVER_MEDIA_REAP_HORIZON`` (seconds) defensively, floored at 16 h 10 m."""
     seconds = _positive_float(
         raw, default.total_seconds(), _MIN_MEDIA_HORIZON_SECONDS, "media reap horizon"
     )
@@ -142,7 +152,23 @@ async def sweep_once(
         await _sweep_media(session_factory, horizon=media_horizon)
     except Exception:
         logger.exception("Media reaper sweep failed; replication reaping unaffected")
+    try:
+        await _sweep_processing(session_factory)
+    except Exception:
+        logger.exception("Processing reaper sweep failed; replication reaping unaffected")
     return reaped
+
+
+async def _sweep_processing(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Abandon silent processing commands past their day, then fill any freed slot."""
+    async with session_factory() as session:
+        abandoned = await processing_requests.reap_open_processing(session)
+        await session.commit()
+    if abandoned:
+        logger.warning(
+            "Abandoned silent processing commands past the horizon",
+            extra={"abandoned": abandoned},
+        )
 
 
 async def _sweep_media(

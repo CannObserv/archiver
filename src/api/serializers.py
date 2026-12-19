@@ -13,6 +13,12 @@ from src.api.schemas.info_item import (
 )
 from src.api.schemas.info_source import FetchDiscontinuityOut, InfoSourceOut
 from src.api.schemas.media_preservation import MediaOutputOut, MediaPreservationOut
+from src.api.schemas.processing_request import (
+    InlineReason,
+    ProcessingOutputOut,
+    ProcessingRequestOut,
+    ProcessInputOut,
+)
 from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.source_revision import SourceRevisionOut
 from src.core.models import (
@@ -30,6 +36,7 @@ from src.core.models import (
 from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
 from src.core.services.media_preservation import PreservationView
+from src.core.services.processing_requests import RequestView
 
 
 def identifier_type_to_out(t: IdentifierType) -> IdentifierTypeOut:
@@ -256,4 +263,43 @@ def info_item_to_out(
         info_item_sources=[info_item_source_to_out(s) for s in (sources or [])],
         info_item_rep_specs=[info_item_rep_spec_to_out(r) for r in (rep_specs or [])],
         dashboard_url=dashboard_url,
+    )
+
+
+def processing_request_to_out(
+    v: RequestView, *, inline: object = None, inline_reason: InlineReason | None = None
+) -> ProcessingRequestOut:
+    """Serialise a processing request, with its output inline when the route read it."""
+    r = v.request
+    output = None
+    if r.state == "stored" and r.empty is not None:
+        output = ProcessingOutputOut(
+            empty=r.empty,
+            digest=r.output_digest,
+            uri=r.output_uri,
+            size_bytes=r.output_size_bytes or 0,
+            media_type=r.output_media_type or "",
+            processor_version=r.processor_version,
+            spec_fingerprint=r.fact_spec_fingerprint,
+            spec_schema_version=r.spec_schema_version,
+        )
+    return ProcessingRequestOut(
+        request_id=str(r.request_id),
+        processor=r.processor,
+        info_source_id=str(r.info_source_id),
+        inputs=[ProcessInputOut(uri=i["uri"], digest=i["digest"]) for i in r.inputs],
+        spec=r.spec,
+        spec_fingerprint=r.spec_fingerprint,
+        media_type=r.media_type,
+        state=r.state,
+        reason=r.reason,
+        detail=r.detail,
+        output=output,
+        output_inline=inline,
+        output_inline_reason=inline_reason,
+        command_id=v.latest.command_id if v.latest else None,
+        attempt=v.latest.attempt if v.latest else None,
+        created_at=r.created_at,
+        issued_at=r.issued_at,
+        closed_at=r.closed_at,
     )

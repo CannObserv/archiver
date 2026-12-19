@@ -165,6 +165,8 @@ os.environ.pop("ARCHIVER_PERSIST_ISSUANCE", None)
 # And media issuance (archiver#662): set, every media request a test makes would
 # also send a content.media command. Tests that need it set it.
 os.environ.pop("ARCHIVER_MEDIA_ISSUANCE", None)
+# And processing issuance (archiver#662 slice C), for content.process.
+os.environ.pop("ARCHIVER_PROCESSING_ISSUANCE", None)
 # Same for the content.fetch-policy producer (archiver#366): set in a shell, every
 # domain write a test makes would also queue an outbox row. Tests that need it
 # set it.

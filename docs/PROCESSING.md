@@ -1,0 +1,128 @@
+# archiver — Processing requests (archiver#662 slice C)
+
+A client asks Archiver to run one of Processor's media transforms over inputs Archiver recorded;
+Archiver sends Processor one `content.process` command and records the answer from
+`content.derived`. The wire models are co-core's (`ContentProcessCommandEmit`,
+`ProcessingCompleteEvent`, `ProcessingFailedEvent`, `FeaturesSpec`, `AlignSpec`, from 0.54.10).
+Code: `src/core/services/processing_requests.py`. Routes and SDK wrappers: [API.md](API.md).
+
+**Ships dark.** Requests are recorded `queued` and nothing is sent until
+`ARCHIVER_PROCESSING_ISSUANCE` is on ([ENVIRONMENT_BUS.md](ENVIRONMENT_BUS.md)); the queue drains
+when it is.
+
+## The request
+
+`POST /processing-requests` (`create`):
+
+| Field | Meaning |
+|---|---|
+| `processor` | `audio_features`: the speech envelope of one analysis copy. `align`: per-Segment offsets between two envelopes. `extract` is Watcher's and is not offered. |
+| `inputs` | Digests, bare hex or `sha256:<hex>`, in order. `audio_features`: one, the `content_fingerprint` of a stored `analysis-audio/1` output ([MEDIA.md](MEDIA.md)). `align`: two, reference then target, each the `output.digest` of a stored, non-empty `audio_features` request. |
+| `spec` | The processor's co-core spec (`FeaturesSpec`, `AlignSpec`), integers only. Validated by its model and sent whole (`to_spec()`), so its defaults are filled. |
+
+**Inputs are derived, never taken.** Archiver derives each store URI from the digest:
+`gs://co-gcs-replicator/blobs/<hex>.bin` for an analysis copy and
+`gs://co-gcs-processor/blobs/<hex>.bin` for an envelope. The command's `info_source_id`
+(reporting only) is the analysis copy's preservation source, or the target's. `media_type` is the
+contract's: `audio/ogg` for `audio_features`, null for `align`.
+
+**The cache.** A request is keyed on (`processor`, the input digests in order, the spec's
+fingerprint). **200** returns a request that already answers, and writes nothing:
+
+- one still open, matched on the fingerprint computed at its request;
+- one `stored` (an `empty` outcome included), matched on the **fact's** `spec_fingerprint`:
+  Processor's word, never a local one. A fact whose fingerprint is null (co-core's derivation
+  raised) or differs from Archiver's (a co-core skew) never answers from the cache: each repeat
+  runs again;
+- one `failed` `extraction_error`: an `align` miss means "no alignment", and it would miss again.
+
+Any other failure, and an abandon, lets a repeat issue again: **202** with a new request.
+`processor_version` is recorded, never keyed.
+
+Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An
+unknown `processor` or body field is the body's own 422.
+
+| Code | Path | When |
+|---|---|---|
+| `invalid_inputs` | `/inputs` | the wrong number for the processor, or one that is not a sha256 digest |
+| `unknown_input` | `/inputs` | no stored analysis copy, or no stored non-empty envelope, has that digest |
+| `invalid_spec` | `/spec` | the processor's spec model refuses it (a float, an unknown key, a hop past its window) |
+| `invalid_command` | (body) | co-core's Emit refuses the command |
+
+`GET /processing-requests/{request_id}` (`read`) reads it back: `state` (`queued`, `requested`,
+`stored`, `failed`, `abandoned`), the `inputs` and `spec` as sent, the latest `command_id` and
+`attempt`, and once stored the `output` (`empty`, `digest`, `uri`, `size_bytes`, `media_type`,
+`processor_version`, `spec_fingerprint`, `spec_schema_version`).
+
+**The output inline.** A stored JSON output (`+json`: an alignment) of at most 1 MiB comes back
+parsed in `output_inline`, read from its own content address and hash-checked against its digest.
+Otherwise `output_inline` is null and `output_inline_reason` says why: `not_json` (an envelope),
+`too_large`, `reader_not_configured`, `unavailable` (the read failed). The POST answers the same
+way, so a cache hit carries its alignment.
+
+## The command and its facts
+
+- **The throttle.** At most `ARCHIVER_PROCESSING_MAX_IN_FLIGHT` (default 2) commands open at once,
+  counted on `content.process` alone, oldest queued first. Dispatch runs on each request, each
+  fact and each reaper sweep, serialized by an advisory lock. `content.process` is uncapped,
+  like every command stream. A queued row co-core's Emit refuses at send closes `failed`
+  (`invalid_command`) alone, and the queue moves on.
+- **The group.** `archiver.derived` reads `content.derived` from `$`: the stream's history is
+  other issuers' answers. It is created at startup whatever the issuance flag says, under
+  `ARCHIVER_BUS_CONSUMER` like the other groups. **No DLQ** (broker#185 (a)): an undecodable
+  frame is acked with a WARNING, and the broker grants nothing on `content.derived.dlq`.
+- **Other issuers' facts.** Watcher's `extract` facts share the stream. A fact for a command
+  Archiver never issued is acked and dropped at DEBUG.
+- **`processing_complete`** always closes its command. The first success decides the request's
+  `output`, and it outranks a failure or an abandon. An output whose type isn't the processor's
+  (`application/vnd.cannobserv.audio-envelope` from `audio_features`, `…alignment+json` from
+  `align`) fails the request `unexpected_output`.
+- **`processing_failed`** closes its command only when `terminal`; `transient` is recorded. The
+  request fails only on its latest command's terminal failure, and never once stored. A fact
+  older than one already applied is ignored.
+- **Re-issue (Watcher's issuer rule).** Processor answers in order, so a command still silent
+  when one issued after it is answered was lost, once past `REISSUE_GRACE` (30 min, above
+  Processor's own bound of 2 × 3 × 240 s + 120 s), and only while issuance is on. It is abandoned
+  (`no_fact_after_a_later_answer`), which frees its in-flight slot, and re-issued once under a
+  fresh `command_id` when it was a first attempt its open request still waits on. A lost
+  re-issue abandons its request; a lost command whose request is already settled is just closed.
+- **The reaper** abandons a command open past 24 h (`no_fact_before_horizon`), and its request
+  with it, on the replication reaper's timer. It never re-issues.
+
+Tables `processing_requests`, `processing_commands` (migration `6879724eef70`):
+[SCHEMA_BUS.md](SCHEMA_BUS.md).
+
+## Provisioning
+
+The inline read is its own identity: the service account `archiver-alignment-reader` with
+`roles/storage.objectViewer` on `gs://co-gcs-processor`, never the processor-text reader's key.
+One key per reader, so either can be revoked alone. Its credential ships **commented out** in
+`deploy/archiver.service`; until the flip every JSON output reads `reader_not_configured`.
+
+1. **Done 2026-12-19:** the account, `objectViewer` on `co-gcs-processor` (bucket-level, nothing
+   else), and its key at `/etc/archiver/alignment-reader.json` (CannObserv/cli#1558
+   issuecomment-7864282607). Place a key with
+   `sudo install -o root -g root -m 0600 <key> /etc/archiver/alignment-reader.json`, never
+   `umask 077; sudo tee`: the umask doesn't carry through sudo here, and that left the key
+   `644` for 10 s.
+2. **After slice C deploys**, prove the read with this release's own reader, as the unit's user
+   and with the credential the unit will load. Any stored output's digest proves the identity,
+   the key and the grant (a Watcher text prints `not-json`); the bytes are never printed:
+
+   ```bash
+   sudo systemd-run --pipe --wait --quiet -p User=archiver -p WorkingDirectory=/srv/archiver/live \
+     -p LoadCredential=alignment-reader:/etc/archiver/alignment-reader.json \
+     /srv/archiver/live/.venv/bin/python -m src.core.tools.check_alignment_reader 'sha256:<hex>'
+   ```
+
+   Exit 0 prints `ok <bytes> json|not-json`; 1 `unavailable: <reason>`; 2 no reader.
+3. **The flip:** uncomment both lines in `deploy/archiver.service` (`LoadCredential=alignment-reader:…`
+   and its empty `SetCredential=` fallback), update
+   `tests/deploy/test_archiver_unit_alignment_reader.py`, and deploy. The journal says
+   `processing output reader configured (bucket co-gcs-processor)`.
+
+Rollback re-comments both lines and redeploys.
+
+## Not yet
+
+A dashboard view of processing requests, and any processor but these two.

@@ -25,11 +25,18 @@ from src.core.models import (
     MediaCommand,
     MediaPreservation,
     PersistCommand,
+    ProcessingCommand,
+    ProcessingRequest,
     ReplicationCommand,
     RepSpec,
     SourceRevision,
 )
-from src.core.services import capture, media_preservation, persist_issuance
+from src.core.services import (
+    capture,
+    media_preservation,
+    persist_issuance,
+    processing_requests,
+)
 from src.core.services.replication_issuance import STATE_REQUESTED
 from src.core.services.replication_writeback import STATE_ABANDONED
 
@@ -421,10 +428,13 @@ async def test_a_failing_catch_up_does_not_cost_the_capture_abandon(session_fact
 
 
 def test_media_horizon_parses_seconds_and_floors_above_replicators_worst_case():
-    """Below 12 h 30 m the reaper would re-issue a command Replicator is still working."""
+    """Below 3 x the 4 h deadline plus the 4 h 10 m reclaim (16 h 10 m) the reaper would
+    re-issue a command Replicator may still be working (#662 issuecomment-7863909611)."""
     assert replication_reaper.resolve_media_horizon(None) == timedelta(hours=24)
     assert replication_reaper.resolve_media_horizon("172800") == timedelta(hours=48)
-    assert replication_reaper.resolve_media_horizon("3600") == timedelta(hours=12, minutes=30)
+    assert replication_reaper.resolve_media_horizon("3600") == timedelta(hours=16, minutes=10)
+    assert replication_reaper.resolve_media_horizon("50000") == timedelta(hours=16, minutes=10)
+    assert replication_reaper.resolve_media_horizon("60000") == timedelta(seconds=60000)
 
 
 async def _open_media(session_factory, *, age: timedelta) -> str:
@@ -482,3 +492,58 @@ async def test_the_sweep_leaves_a_media_command_inside_its_own_horizon(session_f
 
     async with session_factory() as s:
         assert (await s.get(MediaCommand, command_id)).state == media_preservation.STATE_REQUESTED
+
+
+# --- processing commands (archiver#662 slice C) ---
+
+
+async def _open_processing(session_factory, *, age: timedelta) -> str:
+    async with session_factory() as s:
+        source = InfoSource(url="https://tvw.org/watch/processing-reaper", source_specs=[])
+        s.add(source)
+        await s.flush()
+        request = ProcessingRequest(
+            processor="audio_features",
+            info_source_id=source.info_source_id,
+            input_digests=["a" * 64],
+            inputs=[{"uri": f"gs://co-gcs-replicator/blobs/{'a' * 64}.bin", "digest": "a" * 64}],
+            spec={"algorithm_version": 1},
+            spec_fingerprint="spec1:sha256:" + "b" * 64,
+            media_type="audio/ogg",
+            state=processing_requests.STATE_REQUESTED,
+        )
+        s.add(request)
+        await s.flush()
+        command = ProcessingCommand(
+            command_id="pcmd-reaper-1",
+            request_id=request.request_id,
+            state=processing_requests.STATE_REQUESTED,
+            issued_at=datetime.now(UTC) - age,
+        )
+        s.add(command)
+        await s.commit()
+        return command.command_id
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_abandons_a_silent_processing_command_and_commits(session_factory):
+    command_id = await _open_processing(session_factory, age=timedelta(hours=25))
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        command = await s.get(ProcessingCommand, command_id)
+        request = await s.get(ProcessingRequest, command.request_id)
+    assert command.state == processing_requests.STATE_ABANDONED
+    assert request.state == processing_requests.STATE_ABANDONED
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_leaves_a_processing_command_inside_its_day(session_factory):
+    command_id = await _open_processing(session_factory, age=timedelta(hours=12))
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        command = await s.get(ProcessingCommand, command_id)
+    assert command.state == processing_requests.STATE_REQUESTED

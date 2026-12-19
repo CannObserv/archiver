@@ -495,3 +495,68 @@ async def test_the_consumer_wrappers_pass_progress_through(module):
     with patch.object(group_consumer, "run", _run):
         await module.run(session_factory=None, consumer=None, progress=stamps)
     assert seen["progress"] is stamps
+
+
+# --- Per-consumer start id and dead-lettering (archiver#662 slice C) -----------
+
+
+@dataclass
+class _GroupBus(_ScriptedBus):
+    group_starts: list[str] = field(default_factory=list)
+
+    async def ensure_group(self, *, start_id: str) -> None:
+        self.group_starts.append(start_id)
+
+
+def _consumer(bus: Any, **options: Any) -> group_consumer.GroupConsumer:
+    return group_consumer.GroupConsumer(
+        bus=bus,
+        name="archiver-derived-1",
+        topic="content.derived",
+        group="archiver.derived",
+        **options,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_group_starts_at_zero_by_default():
+    bus = _GroupBus()
+    await group_consumer.ensure_group(_consumer(bus))
+    assert bus.group_starts == ["0"]
+
+
+@pytest.mark.asyncio
+async def test_a_consumer_can_start_its_group_at_dollar():
+    bus = _GroupBus()
+    await group_consumer.ensure_group(_consumer(bus, start_id="$"))
+    assert bus.group_starts == ["$"]
+
+
+@pytest.mark.parametrize("walk", ["quarantine", "reclaim"])
+@pytest.mark.asyncio
+async def test_a_consumer_without_a_dlq_acks_an_undecodable_frame(walk: str):
+    """broker#185 (a): ``content.derived.dlq`` is Watcher's, so Archiver parks nothing there."""
+    bus = _ScriptedBus(pages=[_page("0-0", poison=(_poison("4-0"),))])
+    consumer = _consumer(bus, dead_letters=False)
+
+    with patch.object(group_consumer.logger, "warning") as warning:
+        if walk == "quarantine":
+            await group_consumer.quarantine_undecodable(consumer)
+        else:
+            await group_consumer.reclaim_stale(consumer=consumer, handle=_settle)
+
+    assert bus.dead_lettered == []
+    assert bus.acked == ["4-0"]
+    acked = [c for c in warning.call_args_list if "Acking undecodable" in c.args[0]]
+    assert acked and acked[0].kwargs["extra"]["message_id"] == "4-0"
+
+
+def test_build_group_consumer_carries_the_options(fake_redis):
+    consumer = group_consumer.build_group_consumer(
+        fake_redis,
+        topic="content.derived",
+        group="archiver.derived",
+        start_id="$",
+        dead_letters=False,
+    )
+    assert (consumer.start_id, consumer.dead_letters) == ("$", False)
