@@ -342,6 +342,16 @@ EXEMPT_COLUMNS: dict[str, str] = {
         "ContentCaptureCommandEmit at issuance; a wire record (archiver#380)"
     ),
     "changes_outbox.payload": "a wire record already published, not an authored document",
+    "media_preservations.destination": (
+        "the content.media command's destination as sent, validated by "
+        "ContentMediaCommandEmit at request; a wire record (archiver#662)"
+    ),
+    "media_preservations.fetched": (
+        "the media_stored fact's fetched list as received from Replicator (archiver#662)"
+    ),
+    "media_preservations.tools": (
+        "the media_stored fact's tool versions as received from Replicator (archiver#662)"
+    ),
     "notification_dispatches.fact": (
         "an info.watch-events fact as received from Watcher, not an authored document "
         "(archiver#369; #363 CR 7)"
