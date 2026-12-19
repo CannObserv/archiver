@@ -67,6 +67,8 @@ is off.
 - **Processing**: requests whose `info_source_id` is any source the item has ever bound,
   including previous primaries, through `processing_requests.source_views`.
   - `info_source_id` is reporting only, the request's one link to an item.
+  - An `align` request carries its target's source, so it shows on the target's item only, never
+    on the reference's.
   - Each row: the processor, the input digests (12 hex, full in `title`), the source, the reading
     and times.
   - Once `stored`: the output digest, media type, size, `processor_version`, or "Empty: no output".
