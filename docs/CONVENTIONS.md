@@ -236,7 +236,7 @@ applicable doc is a CR blocker.
   instead, and a change to it updates that doc - `flash.js` in `docs/HTMX.md`
   ("Flash messages") and `docs/STYLE.md`, `dark-mode.js` in `docs/STYLE.md`.
 - `docs/INFO_ITEM_DETAIL.md` - required when the change alters the InfoItem hub
-  screen itself: its five sections, a partial's swap target, or one of the
+  screen itself: its six sections, a partial's swap target, or one of the
   action-route contracts that moved there in archiver#176 (now
   `docs/INFO_ITEM_ACTIONS.md`). PAGES.md keeps the
   inventory line for those routes, so a behaviour change updates both.

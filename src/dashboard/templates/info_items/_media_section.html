@@ -1,0 +1,139 @@
+{#
+  The Media section on InfoItem detail (archiver#687): the item's media
+  preservations, and the processing requests on any source it has bound.
+  Read-only. Preservations and processing are requested through the API
+  (docs/MEDIA.md, docs/PROCESSING.md); there is no action here.
+
+  Requires `media_rows`, `media_total`, `processing_rows`, `processing_total`
+  and `media_cap`, all from `_item_media_context`, the section's one builder.
+  Each row's `reading` is `src/dashboard/media_view.py`'s, from the
+  services' own switch, open-command count, cap and reaper horizon (its
+  `throttle`).
+
+  Static by design: no poll, no GCS read. These states move over hours, and a
+  read on each render keeps the section out of the poll-sync rules (#212,
+  #220), as `_capture_summary.html` is. A stored processing output shows its
+  digest and type, never its bytes: reading them is a bucket read and a hash
+  check per render.
+
+  A cache answer is the same request: the API's 200 writes nothing, so a
+  repeat never adds a row (docs/PROCESSING.md § The request).
+#}
+{% macro when(label, at) -%}
+{%- if at %}{{ label }} {{ at.strftime('%Y-%m-%d %H:%M UTC') }}{% endif -%}
+{%- endmacro %}
+{% macro reading_line(row) -%}
+{%- set t = row.throttle -%}
+<p class="text-sm" style="margin:var(--space-1) 0 0;" data-reading="{{ row.reading }}">
+  {%- if row.reading == "issuance_off" %}<span class="badge badge--muted">queued</span> Issuance is off on this server: nothing is sent until it is on.
+  {%- elif row.reading == "waiting" %}<span class="badge badge--neutral">queued</span> Waiting for a free slot: {{ t.open_commands }} of {{ t.max_in_flight }} commands open.
+  {%- elif row.reading == "requested" %}<span class="badge badge--info">in flight</span>
+  {%- elif row.reading == "retrying" %}<span class="badge badge--warning">retrying</span> The last attempt failed and will be retried: <code>{{ row.command.reason }}</code>{% if row.command.detail %} <span class="text-muted">{{ row.command.detail }}</span>{% endif %}
+  {%- elif row.reading == "stalled" %}<span class="badge badge--warning">stalled</span> No answer for over {{ t.horizon_text }}: the reaper takes it on its next sweep.
+  {%- elif row.reading == "stored" %}<span class="badge badge--success">stored</span>
+  {%- elif row.reading == "failed" %}<span class="badge badge--danger">failed</span>
+  {%- else %}<span class="badge badge--muted">{{ row.reading }}</span>
+  {%- endif %}
+</p>
+{%- endmacro %}
+{% macro closing(subject, row) -%}
+{%- if subject.reason and row.reading in ("failed", "abandoned") %}
+<p class="text-sm" style="margin:var(--space-1) 0 0;"><code>{{ subject.reason }}</code>{% if subject.detail %} <span class="text-muted">{{ subject.detail }}</span>{% endif %}</p>
+{%- endif %}
+<div class="text-muted text-xs" style="margin-top:var(--space-1);word-break:break-all;">
+  {{ when("requested", subject.created_at) }}
+  {%- if subject.issued_at %} · {{ when("issued", subject.issued_at) }}{% endif %}
+  {%- if subject.closed_at %} · {{ when("closed", subject.closed_at) }}{% endif %}
+  {%- if row.command %} · command <code>{{ row.command.command_id }}</code>, attempt {{ row.command.attempt }}{% endif %}
+</div>
+{%- endmacro %}
+<section id="media" aria-label="Media" style="margin-bottom:var(--space-5);">
+  <h2 class="section-heading">Media</h2>
+
+  <h3 id="media-preservations-heading" style="margin-bottom:var(--space-2);font-size:1rem;">Preservations{% if media_total %} ({{ media_total }}){% endif %}</h3>
+  {% if media_rows %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Media preservations">
+    <table class="data-table" aria-label="Media preservations">
+      <thead>
+        <tr>
+          <th class="data-table__th">Preservation</th>
+          <th class="data-table__th">Outputs</th>
+          <th class="data-table__th">State</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in media_rows %}
+        {% set p = row.preservation %}
+        <tr id="media-row-{{ p.preservation_id }}">
+          <td class="data-table__cell text-sm">
+            <code>{{ p.preservation_id }}</code>
+            <div class="text-muted text-xs">source <a href="/dashboard/info-sources/{{ p.info_source_id }}"><code>{{ p.info_source_id }}</code></a>{% if p.kind %} · {{ p.kind }}{% endif %}{% if p.refresh %} · refresh{% endif %}</div>
+          </td>
+          <td class="data-table__cell text-sm">
+            {% for o in row.outputs %}
+            <div><code>{{ o.name }}</code>: {{ o.status or "not reported" }}{% if o.reason %} <code class="text-xs">{{ o.reason }}</code>{% endif %}{% if o.detail %} <span class="text-muted text-xs">{{ o.detail }}</span>{% endif %}</div>
+            {% endfor %}
+          </td>
+          <td class="data-table__cell">
+            {{ reading_line(row) }}
+            {{ closing(p, row) }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if media_total > media_rows | length %}<p class="text-sm text-muted">Showing the newest {{ media_rows | length }} of {{ media_total }}.</p>{% endif %}
+  {% else %}
+  <p class="text-muted" style="margin:0;">No media preserved.</p>
+  {% endif %}
+
+  <h3 id="media-processing-heading" style="margin:var(--space-4) 0 var(--space-2);font-size:1rem;">Processing{% if processing_total %} ({{ processing_total }}){% endif %}</h3>
+  {% if processing_rows %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Processing requests">
+    <table class="data-table" aria-label="Processing requests">
+      <thead>
+        <tr>
+          <th class="data-table__th">Request</th>
+          <th class="data-table__th">Output</th>
+          <th class="data-table__th">State</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in processing_rows %}
+        {% set r = row.request %}
+        <tr id="media-row-{{ r.request_id }}">
+          <td class="data-table__cell text-sm">
+            <code>{{ r.processor }}</code> <code class="text-muted text-xs">{{ r.request_id }}</code>
+            <div class="text-muted text-xs" style="word-break:break-all;">
+              {% for d in r.input_digests %}{% if not loop.first %} → {% endif %}<code title="sha256:{{ d }}">{{ d[:12] }}…</code>{% endfor %}
+              · source <a href="/dashboard/info-sources/{{ r.info_source_id }}"><code>{{ r.info_source_id }}</code></a>
+            </div>
+          </td>
+          <td class="data-table__cell text-sm" style="word-break:break-all;">
+            {% if r.state == "stored" %}
+            {% if r.empty %}
+            <span>Empty: no output</span>
+            {% else %}
+            <code>{{ r.output_digest }}</code>
+            <div class="text-muted text-xs">{{ r.output_media_type }}{% if r.output_size_bytes is not none %} · {{ "{:,}".format(r.output_size_bytes) }} bytes{% endif %}</div>
+            {% endif %}
+            {% if r.processor_version %}<div class="text-muted text-xs">processor {{ r.processor_version }}</div>{% endif %}
+            {% else %}
+            <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          <td class="data-table__cell">
+            {{ reading_line(row) }}
+            {{ closing(r, row) }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if processing_total > processing_rows | length %}<p class="text-sm text-muted">Showing the newest {{ processing_rows | length }} of {{ processing_total }}.</p>{% endif %}
+  {% else %}
+  <p class="text-muted" style="margin:0;">No processing requests.</p>
+  {% endif %}
+</section>

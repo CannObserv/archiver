@@ -132,14 +132,15 @@ each route.
 
 **POST `/dashboard/info-items/new`** - legacy direct-create, still live. Form fields: `name`, `description`, `owner`, `rep_fields` (JSON), `initial_url` (string), `initial_source_specs` (JSON array). 303 to detail on success; 422 re-rendering `info_items/new.html` on validation error, including a `rep_fields` bag that is not Rep Fields v1 (archiver#302). With `initial_url` it binds through `bind_info_source`, so it emits `info_item_primary_changed` with a null `old_info_source_id` (archiver#390). Interactive registration goes through `/dashboard/register`.
 
-**GET `/dashboard/info-items/{id}`** - the 5-section hub page
+**GET `/dashboard/info-items/{id}`** - the 6-section hub page
 (`info_items/detail.html`). Its anatomy, partials, swap targets and **Action-route
 contracts** (the shared Watcher-POST contract, the three routes retired with the
 SDK, the always-200 always-flash replication outcome rule) are
 [docs/INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md) and [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md), needed only when working on
 that screen. `?org_link=` (archiver#471) adds the register wizard's unlinked-org
 toast: [ORG_ROW.md](ORG_ROW.md). A media assignment's Destinations row, Path fields line and
-picker entry: [MEDIA_PAGES.md](MEDIA_PAGES.md). The entries below stay the inventory line for each route.
+picker entry, and the Media section (preservations, processing requests; no route of its own):
+[MEDIA_PAGES.md](MEDIA_PAGES.md). The entries below stay the inventory line for each route.
 
 **GET `/dashboard/info-items/{id}/watcher-section`** - the section 3 partial (its anatomy is in [INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md)), same local render. Loaded on page init via `hx-trigger="load"` and re-fetched on the `watcherUpdated` body event. Health renders through the `watch_health` macro, and Last observed adds the age of the last 200 when it is more than 5 min older (archiver#371; one cycle stamps the two ~1-2 s apart). The section's `<h2>` is a plain heading (its Watcher deeplink retired with archiver#142). `?pending=<resume|pause>` is the toggle poll's (archiver#604): a 204 while that direction is still pending and inside its window, else the section, plus a one-off `success` toast when Watcher applied it. `?awaiting=report` (Watcher's first report, archiver#613) and `?awaiting=adoption` (a re-announcement it trails, no pending toggle, #618): a 204 until it lands or the window closes, else the section, untoasted. Neither renders while Check now polls: the swap would cost its toast.
 

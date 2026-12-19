@@ -1,6 +1,7 @@
 """Dashboard — Information Items (list, detail, create, sub-resource mutations)."""
 
 import json
+import os
 import re
 from datetime import UTC, datetime, timedelta
 from html import escape as html_escape
@@ -15,6 +16,7 @@ from ulid import ULID
 
 from src.api.deps import get_db_session, get_power_map
 from src.api.errors import raise_envelope
+from src.core.changes.replication_reaper import resolve_media_horizon
 from src.core.logging import get_logger
 from src.core.models import (
     Domain,
@@ -38,7 +40,9 @@ from src.core.services import (
     info_item_identifiers,
     info_item_lifecycle,
     info_item_tags,
+    media_preservation,
     notification_subscriptions,
+    processing_requests,
 )
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
@@ -131,6 +135,7 @@ from src.dashboard.cadence import CADENCE_LABELS, CadenceRefused, resolve_cadenc
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.destinations import build_destinations, build_field_groups
 from src.dashboard.exceptions import DashboardNotFound
+from src.dashboard.media_view import Throttle, preservation_row, request_row
 from src.dashboard.notification_form import event_labels
 from src.dashboard.org_row import ORG_LINK_NOTICES, build_org_row, local_org_options
 from src.dashboard.org_row import RECENT_DAYS as ORG_RECENT_DAYS
@@ -455,6 +460,50 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
     }
 
 
+# Rows per Media block (archiver#687): a backfill puts hundreds of processing
+# requests on the services, and an item's few should never be a wall.
+MEDIA_CAP = 20
+
+
+async def _item_media_context(item_id: ULID, source_ids: list[ULID], session: AsyncSession) -> dict:
+    """Everything ``info_items/_media_section.html`` reads (archiver#687).
+
+    The section's one builder. Preservations are the item's own; processing
+    requests are those on any source the item has ever bound
+    (``info_source_id``, reporting only, is the one link). Each family's
+    ``Throttle`` is its service's numbers: its switch, its
+    ``open_command_count`` against its ``max_in_flight``, and the horizon its
+    reaper runs with: media's resolved from ``ARCHIVER_MEDIA_REAP_HORIZON`` as
+    the app's startup resolves it, processing's fixed (its sweep passes none).
+    """
+    now = datetime.now(UTC)
+    media_throttle = Throttle(
+        issuance_on=media_preservation.issuance_enabled(),
+        open_commands=await media_preservation.open_command_count(session),
+        max_in_flight=media_preservation.max_in_flight(),
+        horizon=resolve_media_horizon(os.environ.get(media_preservation.REAP_HORIZON_ENV)),
+    )
+    processing_throttle = Throttle(
+        issuance_on=processing_requests.issuance_enabled(),
+        open_commands=await processing_requests.open_command_count(session),
+        max_in_flight=processing_requests.max_in_flight(),
+        horizon=processing_requests.DEFAULT_REAP_HORIZON,
+    )
+    preservations, media_total = await media_preservation.item_views(
+        session, item_id, limit=MEDIA_CAP
+    )
+    requests, processing_total = await processing_requests.source_views(
+        session, source_ids, limit=MEDIA_CAP
+    )
+    return {
+        "media_rows": [preservation_row(v, media_throttle, now=now) for v in preservations],
+        "media_total": media_total,
+        "processing_rows": [request_row(v, processing_throttle, now=now) for v in requests],
+        "processing_total": processing_total,
+        "media_cap": MEDIA_CAP,
+    }
+
+
 async def _revision_persist_context(revisions: list[SourceRevision], session: AsyncSession) -> dict:
     """Everything Revision History's Persisted column reads (archiver#652).
 
@@ -576,6 +625,7 @@ async def detail_info_item(
         )
 
     rev_persist_ctx = await _revision_persist_context(revisions, session)
+    media_ctx = await _item_media_context(item.info_item_id, list(rev_sources_by_id), session)
 
     # The per-item Watcher deeplink retired with archiver#142. It was keyed on
     # `watcher_item_id` — Watcher's primary key, which announcements never hand
@@ -599,6 +649,7 @@ async def detail_info_item(
             "revisions": revisions,
             "rev_sources_by_id": rev_sources_by_id,
             **rev_persist_ctx,
+            **media_ctx,
             "stored_findings": finding_views(info_item_findings(item)),
             "notified_by": [
                 (sub, event_labels(events))

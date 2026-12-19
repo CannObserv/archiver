@@ -1,6 +1,6 @@
 # Dashboard - the Information Item detail screen
 
-**The anatomy of `/dashboard/info-items/{id}`: its five sections, its partial
+**The anatomy of `/dashboard/info-items/{id}`: its six sections, its partial
 templates, and their swap targets.** Split out of [PAGES.md](PAGES.md), which
 keeps the page and route inventory, including every route listed here; this
 document is what the screen *is*.
@@ -10,9 +10,9 @@ Alpine catalogue · [STYLE.md](STYLE.md) tokens and component classes.
 
 ---
 
-## The five sections
+## The six sections
 
-**GET `/dashboard/info-items/{id}`** - 5-section vertical-scroll hub page (`info_items/detail.html`):
+**GET `/dashboard/info-items/{id}`** - 6-section vertical-scroll hub page (`info_items/detail.html`):
 
 Above section 1, the **stored-document notice** (archiver#164, PAGES.md § Home) when the
 item's `watch_spec` or `rep_fields` fails its current schema - a linked item's bag is also
@@ -66,7 +66,7 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
      **Every save** goes through `set_rep_fields`, the gate behind `PUT /info-items/{id}/rep-fields` (archiver#302). It lands in the posting form's flash: `#rf-flash-<aid>` (posted as `flash_id`, checked against `rf-flash-<ULID>`, else `#rep-fields-flash`), with `hx-target-422`/`hx-target-409`, without which `htmx-errors.js` toasts a bare "request failed". **200** re-renders the block from the stored bag (`HX-Retarget: #ii-rep-fields` + `HX-Reswap: outerHTML`), focuses its heading, toasts, and fires `replicationChanged` (`fields`). **422** is invalid JSON, an unbuildable form, a non-v1 bag, or one breaking an active assignment (one line per RepSpec and key). **409** is a bag that moves an active assignment's path, each before → after, with **Save and move** re-sending the exact merged bag it warned about. Both leave the input on screen. The block re-fetches itself (`GET …/rep-fields`, no focus move) on `replicationChanged[detail.source!=='fields'] from:body`. **It stays outside the Destinations table**, though it reads as each destination's fields: that table polls, and a tick would discard a half-typed value.
    - *Destinations* - `info_items/_rep_spec_assignments.html` (`#ii-rep-spec-assignments`, heading `#ii-rep-spec-heading` "Destinations (N)"; #171's id and routes). It opens with **the lead sentence**: "Each new revision is copied to the destinations below. **Replicate now** sends the latest revision.", or, with no active assignment, "Not replicated. Add a destination to publish this item's revisions." and no table. One row per active assignment, oldest first (`_rep_spec_row.html`, view model `src/dashboard/destinations.py`, pure):
      - **Spec**: a link, with *since* the activation time.
-     - **Destination** (`data-output="raw"`): "raw bytes →", the provider badge and the `credentials_alias`, then the path rendered for the latest revision through `build_picker`. That is the Add flow's own judgement against `preview_occasion`, so one bag and spec give one path on the screen. With no revision, it shows the template and *No revision yet*. Otherwise the template and the gate's reason (*Needs …*, a render error). `data-output` names the kind of output, so a per-item output other than raw bytes (#408/#410/#411) is a value there, not another table. A **media** assignment is `data-output="media"`, shows its template, and offers no Replicate now: [MEDIA_PAGES.md](MEDIA_PAGES.md).
+     - **Destination** (`data-output="raw"`): "raw bytes →", the provider badge and the `credentials_alias`, then the path rendered for the latest revision through `build_picker`. That is the Add flow's own judgement against `preview_occasion`, so one bag and spec give one path on the screen. With no revision, it shows the template and *No revision yet*. Otherwise the template and the gate's reason (*Needs …*, a render error). `data-output` names the kind of output, so a per-item output other than raw bytes (#408/#410/#411) is a value there, not another table. Media rows (`media`): [MEDIA_PAGES.md](MEDIA_PAGES.md).
      - **Last run**: the `replication_state` macro.
      - The Destination and Last run cells (`.destination__where`, `.destination__last-run`) carry a `min-width`, so on a phone the table scrolls in its `.table-scroll` rather than wrapping a path every few characters.
      - **Public URL**: read-only, with Open.
@@ -107,6 +107,8 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
      3. With **Replicate the latest revision now** ticked, it replicates through `issue_for_assignment` (`trigger='manual'`), as the row action does. The box is **checked by default** when a revision exists: an operator who just added a destination wants it filled. With no revision the box is replaced by "No revision captured yet: it replicates on the next revision."
 
      A replicate refusal keeps the assignment, because the next revision still replicates. Success answers with the block collapsed and fires `replicationChanged` (`{"source": "picker"}`). It toasts once for both: "Assigned RepSpec 'X'. Replication requested → <dest>", or "… Not replicated: <reason>" as a warning. The after-the-fact *Replicate latest revision now?* prompt (#308) is gone. The block re-fetches itself on `replicationChanged[detail.source!=='picker']`.
+
+6. **Media** (`#media`, #687): [MEDIA_PAGES.md](MEDIA_PAGES.md).
 
 ---
 

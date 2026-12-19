@@ -407,6 +407,62 @@ async def view(session: AsyncSession, request: ProcessingRequest) -> RequestView
     return RequestView(request, latest)
 
 
+async def source_views(
+    session: AsyncSession, info_source_ids: Sequence[ULID], *, limit: int
+) -> tuple[list[RequestView], int]:
+    """The newest ``limit`` requests on any of ``info_source_ids``, and how many there are.
+
+    The dashboard's read (archiver#687). ``info_source_id`` is reporting only,
+    the one link from a request to an item's sources. Two queries for the page,
+    and the latest command is ``_latest_query``'s, by the same order.
+    """
+    ids = list(info_source_ids)
+    if not ids:
+        return [], 0
+    where = ProcessingRequest.info_source_id.in_(ids)
+    total = (
+        await session.execute(select(func.count()).select_from(ProcessingRequest).where(where))
+    ).scalar_one()
+    requests = list(
+        (
+            await session.execute(
+                select(ProcessingRequest)
+                .where(where)
+                .order_by(ProcessingRequest.created_at.desc(), ProcessingRequest.request_id.desc())
+                .limit(limit)
+            )
+        ).scalars()
+    )
+    if not requests:
+        return [], total
+    latest = {
+        c.request_id: c
+        for c in (
+            await session.execute(
+                select(ProcessingCommand)
+                .where(ProcessingCommand.request_id.in_([r.request_id for r in requests]))
+                .order_by(ProcessingCommand.request_id, *_LATEST_ORDER)
+                .distinct(ProcessingCommand.request_id)
+            )
+        ).scalars()
+    }
+    return [RequestView(r, latest.get(r.request_id)) for r in requests], total
+
+
+async def open_command_count(session: AsyncSession) -> int:
+    """Commands sent and not yet answered: what ``dispatch`` holds under ``max_in_flight``."""
+    return (
+        await session.execute(
+            select(func.count())
+            .select_from(ProcessingCommand)
+            .where(
+                ProcessingCommand.state == STATE_REQUESTED,
+                ProcessingCommand.closed_at.is_(None),
+            )
+        )
+    ).scalar_one()
+
+
 # --- dispatch ---
 
 
@@ -420,17 +476,7 @@ async def dispatch(
     if not issuance_enabled(environ):
         return []
     await _lock(session)
-    open_count = (
-        await session.execute(
-            select(func.count())
-            .select_from(ProcessingCommand)
-            .where(
-                ProcessingCommand.state == STATE_REQUESTED,
-                ProcessingCommand.closed_at.is_(None),
-            )
-        )
-    ).scalar_one()
-    slots = max_in_flight(environ) - open_count
+    slots = max_in_flight(environ) - await open_command_count(session)
     if slots <= 0:
         return []
     queued = (
@@ -865,15 +911,20 @@ async def _latest_command(session: AsyncSession, request: ProcessingRequest) -> 
     return (await session.execute(_latest_query(request))).scalar_one()
 
 
+# Which command is a request's latest: one order for ``_latest_query`` and
+# ``source_views``'s batched read.
+_LATEST_ORDER = (
+    ProcessingCommand.attempt.desc(),
+    ProcessingCommand.issued_at.desc(),
+    ProcessingCommand.command_id.desc(),
+)
+
+
 def _latest_query(request: ProcessingRequest) -> Select:
     return (
         select(ProcessingCommand)
         .where(ProcessingCommand.request_id == request.request_id)
-        .order_by(
-            ProcessingCommand.attempt.desc(),
-            ProcessingCommand.issued_at.desc(),
-            ProcessingCommand.command_id.desc(),
-        )
+        .order_by(*_LATEST_ORDER)
         .limit(1)
     )
 

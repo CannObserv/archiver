@@ -421,6 +421,59 @@ async def view(session: AsyncSession, preservation: MediaPreservation) -> Preser
     return PreservationView(preservation, {o.output: o for o in rows.scalars()}, latest)
 
 
+async def item_views(
+    session: AsyncSession, info_item_id: ULID, *, limit: int
+) -> tuple[list[PreservationView], int]:
+    """The item's newest ``limit`` preservations as ``view`` shows each, and how many it has.
+
+    The dashboard's read (archiver#687): three queries for the page, not two
+    per row. The latest command is ``_latest_query``'s, by the same order.
+    """
+    total = (
+        await session.execute(
+            select(func.count())
+            .select_from(MediaPreservation)
+            .where(MediaPreservation.info_item_id == info_item_id)
+        )
+    ).scalar_one()
+    preservations = list(
+        (
+            await session.execute(
+                select(MediaPreservation)
+                .where(MediaPreservation.info_item_id == info_item_id)
+                .order_by(
+                    MediaPreservation.created_at.desc(), MediaPreservation.preservation_id.desc()
+                )
+                .limit(limit)
+            )
+        ).scalars()
+    )
+    ids = [p.preservation_id for p in preservations]
+    if not ids:
+        return [], total
+    outputs: dict[ULID, dict[str, MediaOutput]] = {}
+    for row in (
+        await session.execute(select(MediaOutput).where(MediaOutput.preservation_id.in_(ids)))
+    ).scalars():
+        outputs.setdefault(row.preservation_id, {})[row.output] = row
+    latest = {
+        c.preservation_id: c
+        for c in (
+            await session.execute(
+                select(MediaCommand)
+                .where(MediaCommand.preservation_id.in_(ids))
+                .order_by(MediaCommand.preservation_id, *_LATEST_ORDER)
+                .distinct(MediaCommand.preservation_id)
+            )
+        ).scalars()
+    }
+    views = [
+        PreservationView(p, outputs.get(p.preservation_id, {}), latest.get(p.preservation_id))
+        for p in preservations
+    ]
+    return views, total
+
+
 async def find_preservation(
     session: AsyncSession, info_item_id: ULID, preservation_id: ULID
 ) -> MediaPreservation | None:
@@ -536,14 +589,7 @@ async def dispatch(
     if not issuance_enabled(environ):
         return []
     await _lock(session)
-    open_count = (
-        await session.execute(
-            select(func.count())
-            .select_from(MediaCommand)
-            .where(MediaCommand.state == STATE_REQUESTED, MediaCommand.closed_at.is_(None))
-        )
-    ).scalar_one()
-    slots = max_in_flight(environ) - open_count
+    slots = max_in_flight(environ) - await open_command_count(session)
     if slots <= 0:
         return []
     queued = (
@@ -565,6 +611,17 @@ async def dispatch(
         sent.append(command)
     await session.flush()
     return sent
+
+
+async def open_command_count(session: AsyncSession) -> int:
+    """Commands sent and not yet answered: what ``dispatch`` holds under ``max_in_flight``."""
+    return (
+        await session.execute(
+            select(func.count())
+            .select_from(MediaCommand)
+            .where(MediaCommand.state == STATE_REQUESTED, MediaCommand.closed_at.is_(None))
+        )
+    ).scalar_one()
 
 
 async def _contained_issue(
@@ -916,15 +973,20 @@ async def _latest_command(session: AsyncSession, preservation: MediaPreservation
     return (await session.execute(_latest_query(preservation))).scalar_one()
 
 
+# Which command is a preservation's latest: one order for ``_latest_query`` and
+# ``item_views``'s batched read.
+_LATEST_ORDER = (
+    MediaCommand.attempt.desc(),
+    MediaCommand.issued_at.desc(),
+    MediaCommand.command_id.desc(),
+)
+
+
 def _latest_query(preservation: MediaPreservation) -> Select:
     return (
         select(MediaCommand)
         .where(MediaCommand.preservation_id == preservation.preservation_id)
-        .order_by(
-            MediaCommand.attempt.desc(),
-            MediaCommand.issued_at.desc(),
-            MediaCommand.command_id.desc(),
-        )
+        .order_by(*_LATEST_ORDER)
         .limit(1)
     )
 

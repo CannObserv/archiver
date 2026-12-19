@@ -49,3 +49,50 @@ the refusal toast.
 
 Both Replicate now routes still refuse a media assignment if it is posted directly, for example
 from a stale tab. The answer is the same error toast.
+
+## InfoItem detail → Media
+
+The hub's sixth section, `<section id="media">`, after Replication: `info_items/_media_section.html`
+from `_item_media_context`, its one builder. Read-only: preservations and processing are
+requested through the API, and #687 deferred the optional media request action because issuance
+is off.
+
+- **Preservations**: the item's own, newest first, through `media_preservation.item_views`.
+  - Three queries for the page; a row's latest command follows `_latest_query`'s order.
+  - Each row: the id, the source, `kind`, `refresh`, and each requested output with the status a
+    fact reported (or "not reported"), plus its reason and detail.
+  - The reading, `requested`/`issued`/`closed`, the latest command and attempt, and the
+    preservation's reason and detail once failed or abandoned.
+- **Processing**: requests whose `info_source_id` is any source the item has ever bound,
+  including previous primaries, through `processing_requests.source_views`.
+  - `info_source_id` is reporting only, the request's one link to an item.
+  - Each row: the processor, the input digests (12 hex, full in `title`), the source, the reading
+    and times.
+  - Once `stored`: the output digest, media type, size, `processor_version`, or "Empty: no output".
+  - **The output is never read**: `output_inline` is a GCS read and a hash check per render. A
+    cache answer writes nothing, so a repeat is never a second row.
+- **The cap**: 20 rows per block (`MEDIA_CAP`). Past it: "Showing the newest 20 of N".
+
+**Readings** (`src/dashboard/media_view.py`, pure, modeled on `persist_view.py`). Each family's
+`Throttle` holds its service's own numbers. Nothing is restated:
+
+| Reading | When | Says |
+|---|---|---|
+| `issuance_off` | `queued`, `issuance_enabled()` false | nothing is sent until it is on (production today) |
+| `waiting` | `queued`, issuance on | "Waiting for a free slot: n of N commands open" (`open_command_count`, `max_in_flight`) |
+| `requested` | the latest command open | in flight |
+| `retrying` | open, carrying a non-terminal failure's `reason` | the reason and detail |
+| `stalled` | open with `issued_at <= now - horizon`, the reaper's own comparison | "No answer for over <horizon>" |
+| `stored` / `failed` / `abandoned` | as recorded | |
+
+**The horizons:**
+- **Media**: `resolve_media_horizon(ARCHIVER_MEDIA_REAP_HORIZON)`, the startup's resolver. Default
+  24 h, floor 16 h 10 min.
+- **Processing**: `processing_requests.DEFAULT_REAP_HORIZON` (24 h), since its sweep passes no
+  horizon.
+- Media re-issues a first command once while issuance is on, so `stalled` means "the reaper takes
+  it", not "it will be abandoned".
+- Processing's earlier re-issue (`REISSUE_GRACE` after a later answer) isn't shown.
+
+**Static by design.** There is no poll, as with `_capture_summary.html`. These states move over
+hours, and a read on each render stays out of the poll-sync rules (#212, #220).
