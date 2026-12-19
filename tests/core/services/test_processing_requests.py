@@ -5,6 +5,7 @@ stored analysis copy) and ``align`` (over two stored envelopes), and applies Pro
 ``processing_complete`` / ``processing_failed`` facts from ``content.derived``.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -168,6 +169,17 @@ def _failed(
 def test_max_in_flight_defaults_to_two(raw, expected):
     environ = {} if raw is None else {pr.MAX_IN_FLIGHT_ENV: raw}
     assert pr.max_in_flight(environ) == expected
+
+
+def test_an_unusable_limit_is_warned_once_per_value(caplog, monkeypatch):
+    """Read on every dispatch: a typo must not flood the journal."""
+    monkeypatch.setattr(pr, "_REPORTED_LIMITS", set(), raising=False)
+    with caplog.at_level(logging.WARNING, logger=pr.__name__):
+        for _ in range(3):
+            pr.max_in_flight({pr.MAX_IN_FLIGHT_ENV: "x"})
+        pr.max_in_flight({pr.MAX_IN_FLIGHT_ENV: "0"})
+    warned = [r for r in caplog.records if "in-flight limit" in r.getMessage()]
+    assert [r.value for r in warned] == ["x", "0"]
 
 
 @pytest.mark.parametrize(("raw", "on"), [(None, False), ("0", False), ("1", True), ("on", True)])
