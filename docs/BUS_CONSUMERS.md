@@ -1,8 +1,9 @@
 # archiver - change-bus consumers
 
 **The streams Archiver takes off the bus - `content.revisions`,
-`content.artifacts`, `info.watch-events`, `info.watch-status` - the naming contract its group
-consumers follow, and the triage of their three DLQs.** Split out of [BUS.md](BUS.md), which keeps the producing
+`content.artifacts`, `info.watch-events`, `info.watch-status`, `content.derived` - the naming
+contract its group consumers follow, and the triage of their three DLQs** (`archiver.derived` keeps
+none). Split out of [BUS.md](BUS.md), which keeps the producing
 half: the outbox and the published streams. The shared client every consumer
 loop here connects through is [BUS_CLIENT.md](BUS_CLIENT.md).
 
@@ -123,6 +124,10 @@ The MUST-, T- and R- numbers below are clauses of Replicator's issuer contract,
 which [BUS.md](BUS.md) § **`content.replicate`** introduces.
 
 `media_stored` / `media_failed` (archiver#662): [MEDIA.md](MEDIA.md).
+
+`processing_complete` / `processing_failed` on `content.derived` (archiver#662 slice C): group
+`archiver.derived`, from `$`, no DLQ, other issuers' facts dropped quietly:
+[PROCESSING.md](PROCESSING.md).
 
 `replication_complete` → `public_url` onto the assignment row and the command
 closed. `replication_failed` → `reason` / `terminal` / `attempts` / `detail`
