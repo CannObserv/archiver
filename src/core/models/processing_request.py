@@ -46,7 +46,8 @@ class ProcessingRequest(Base):
     the whole spec (its processor model's ``to_spec()``), the fingerprint
     computed for it, and the ``media_type`` the contract fixes per processor.
 
-    **What came back** is taken from the first terminal fact: the output's
+    **What came back** is taken from the first success (``processing_complete``),
+    which outranks any failure or abandon: the output's
     digest, URI, size and type, ``processor_version`` (recorded, never keyed) and
     the fact's own ``spec_fingerprint``, which is what a cache hit matches on.
     """
@@ -84,7 +85,7 @@ class ProcessingRequest(Base):
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # What came back (the first terminal fact).
+    # What came back (the first success, outranking any failure or abandon).
     empty: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     output_digest: Mapped[str | None] = mapped_column(Text, nullable=True)
     """``sha256:<hex>``, as Processor spells it."""
