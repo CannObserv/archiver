@@ -126,4 +126,6 @@ Rollback re-comments both lines and redeploys.
 
 ## Not yet
 
-A dashboard view of processing requests, and any processor but these two.
+Any processor but these two, a cross-item list, and the alignment JSON on the dashboard. InfoItem
+detail lists the requests on the item's sources ([MEDIA_PAGES.md](MEDIA_PAGES.md)), never reading
+an output.

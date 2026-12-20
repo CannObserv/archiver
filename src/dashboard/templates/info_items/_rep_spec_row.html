@@ -34,12 +34,15 @@
     {% endif %}
     <div class="text-muted text-xs" style="margin-top:var(--space-1);">since {{ d.assignment.activated_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
   </td>
-  {#- `data-output` names what the row copies: the revision's raw bytes, for
-     every RepSpec today. Another kind of per-item output is another value
-     here, not another table (archiver#654 § Leave room). -#}
+  {#- `data-output` names what the row copies: the revision's raw bytes, or
+     preserved media for a media assignment (archiver#687). Another kind of
+     per-item output is another value here, not another table (archiver#654
+     § Leave room). A media row shows its template, never a path: `media.*` is
+     filled per output, so any one render is one output's stem. -#}
+  {% set media = d.output == "media" %}
   <td class="data-table__cell destination__where text-sm" data-output="{{ d.output }}">
     <div class="text-muted text-xs">
-      raw bytes →
+      {% if media %}preserved media →{% else %}raw bytes →{% endif %}
       {% if d.spec %}<span class="badge badge--sm">{{ d.spec.provider }}</span>{% endif %}
       {% if d.alias %}<code>{{ d.alias }}</code>{% endif %}
     </div>
@@ -49,11 +52,16 @@
       {% else %}
       {% if d.template %}<code class="text-muted">{{ d.template }}</code>{% endif %}
       {% if d.problem %}<div class="text-muted text-xs">{{ d.problem }}</div>{% endif %}
+      {% if media %}<div class="text-muted text-xs">One file per kept output: <code>media.kind</code> and <code>media.label</code> are the output's, and Replicator appends <code>-&lt;sha256&gt;.&lt;ext&gt;</code>.</div>{% endif %}
       {% endif %}
     </div>
   </td>
   <td class="data-table__cell destination__last-run">
+    {% if media %}
+    <span class="text-muted text-sm">Media preservation, never replicated</span>
+    {% else %}
     {{ replication_state(d.last_run) }}
+    {% endif %}
     {% if d.history %}
     <div style="margin-top:var(--space-1);">
       <button type="button" id="rs-history-toggle-{{ aid }}"
@@ -80,7 +88,10 @@
        all — so a stray click is not free. `hx-disabled-elt` for the same reason:
        htmx does not deduplicate concurrent requests from an element, and two
        occasions against one revision render the same destination but cost a
-       second snapshot at a provider that cannot delete one (archiver#171 CR #29). #}
+       second snapshot at a provider that cannot delete one (archiver#171 CR #29).
+       Not on a media row: issuance refuses it, so the click could only end in
+       an error toast (archiver#687). #}
+    {% if not media %}
     <button class="btn btn--sm btn--secondary"
             hx-post="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ aid }}/replicate"
             hx-target="#ii-rep-spec-assignments"
@@ -91,6 +102,7 @@
             aria-label="Replicate assignment {{ aid }} now">
       Replicate now
     </button>
+    {% endif %}
     <button class="btn btn--sm btn--danger"
             hx-delete="/dashboard/info-items/{{ item_id }}/rep-spec-assignments/{{ aid }}"
             hx-target="#ii-rep-spec-assignments"
@@ -103,7 +115,7 @@
     {#- What remains of the Persistence block (#299): the copy Replicate now
         would read, said only when it is worth a look. One revision for every
         row, the active binding's latest. -#}
-    {% if replicate_warning %}
+    {% if replicate_warning and not media %}
     <p class="text-xs" data-replicate-warning="{{ replicate_warning.kind }}" style="margin:var(--space-1) 0 0;">
       {% if replicate_warning.kind == "skip" %}
       <span class="badge badge--warning">Would skip</span>

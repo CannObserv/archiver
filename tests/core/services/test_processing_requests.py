@@ -759,3 +759,74 @@ async def test_view_shows_the_latest_command(session):
     assert shown.latest.attempt == 2
     assert await pr.find_request(session, silent.request_id) is silent
     assert await pr.find_request(session, ULID()) is None
+
+
+# --- the dashboard's reads (archiver#687) ---
+
+
+def _row(source, *, created_at: datetime, state: str = "queued", processor="audio_features"):
+    return ProcessingRequest(
+        processor=processor,
+        info_source_id=source.info_source_id,
+        input_digests=[ANALYSIS],
+        inputs=[],
+        spec={},
+        spec_fingerprint="fp",
+        state=state,
+        created_at=created_at,
+    )
+
+
+def _process_command(request, *, attempt: int, issued_at: datetime, state="requested", **kw):
+    return ProcessingCommand(
+        command_id=str(ULID()),
+        request_id=request.request_id,
+        attempt=attempt,
+        issued_at=issued_at,
+        state=state,
+        **kw,
+    )
+
+
+@pytest.mark.asyncio
+async def test_open_command_count_is_the_count_dispatch_throttles_on(session):
+    source = await _analysis_copy(session)
+    open_one = _row(source, created_at=OCCURRED, state="requested")
+    closed = _row(source, created_at=OCCURRED, state="stored")
+    session.add_all([open_one, closed])
+    await session.flush()
+    session.add_all(
+        [
+            _process_command(open_one, attempt=1, issued_at=OCCURRED),
+            _process_command(
+                closed, attempt=1, issued_at=OCCURRED, state="stored", closed_at=OCCURRED
+            ),
+        ]
+    )
+    await session.flush()
+
+    assert await pr.open_command_count(session) == 1
+
+
+@pytest.mark.asyncio
+async def test_source_views_are_newest_first_with_the_latest_command_and_a_total(session):
+    source = await _analysis_copy(session)
+    elsewhere = await _analysis_copy(session, "c" * 64)
+    old = _row(source, created_at=OCCURRED, state="requested")
+    new = _row(source, created_at=OCCURRED + timedelta(hours=1), processor="align")
+    session.add_all([old, new, _row(elsewhere, created_at=OCCURRED)])
+    await session.flush()
+    lost = _process_command(old, attempt=1, issued_at=OCCURRED, state="abandoned")
+    reissue = _process_command(old, attempt=2, issued_at=OCCURRED + timedelta(hours=1))
+    session.add_all([lost, reissue])
+    await session.flush()
+
+    views, total = await pr.source_views(session, [source.info_source_id], limit=1)
+    both, _ = await pr.source_views(session, [source.info_source_id], limit=5)
+    none, nothing = await pr.source_views(session, [], limit=5)
+
+    assert total == 2
+    assert [v.request.request_id for v in views] == [new.request_id]
+    assert views[0].latest is None
+    assert both[1].latest.command_id == reissue.command_id
+    assert (none, nothing) == ([], 0)

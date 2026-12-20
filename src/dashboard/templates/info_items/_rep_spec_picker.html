@@ -56,7 +56,7 @@
           hx-sync="this:replace">
     <option value="">- Choose a spec -</option>
     {% for entry in entries %}
-    <option value="{{ entry.rep_spec_id }}"{% if picked and picked.entry.rep_spec_id == entry.rep_spec_id %} selected{% endif %}{% if entry.readiness in ("unwritable", "invalid") %} disabled{% endif %}>{{ entry.name }} ({{ entry.provider }}){% if entry.readiness == "unwritable" %} - unavailable: {{ entry.reason }}{% elif entry.readiness == "invalid" %} - invalid: {{ entry.reason }}{% endif %}</option>
+    <option value="{{ entry.rep_spec_id }}"{% if picked and picked.entry.rep_spec_id == entry.rep_spec_id %} selected{% endif %}{% if entry.readiness in ("unwritable", "invalid") %} disabled{% endif %}>{{ entry.name }} ({{ entry.provider }}){% if entry.readiness == "unwritable" %} - unavailable: {{ entry.reason }}{% elif entry.readiness == "invalid" %} - invalid: {{ entry.reason }}{% elif entry.media %} - media: never replicated{% endif %}</option>
     {% endfor %}
   </select>
   {% elif has_specs %}
@@ -132,7 +132,11 @@
 
     <p id="rf-add-path" class="text-sm" style="margin:var(--space-2) 0;word-break:break-all;">{% include "info_items/_rep_spec_preview.html" %}</p>
 
-    {% if not preview_occasion.is_example %}
+    {#- A media spec (archiver#687) is never replicated: issuance refuses it,
+        so a checked box would assign it and then report a refusal. -#}
+    {% if entry.media %}
+    <p class="text-sm text-muted" style="margin:0 0 var(--space-2);">A media destination files preserved media and is never replicated.</p>
+    {% elif not preview_occasion.is_example %}
     <label class="text-sm" style="display:flex;gap:var(--space-2);align-items:center;margin-bottom:var(--space-2);">
       <input type="checkbox" name="replicate_now" value="true" checked>
       Replicate the latest revision now

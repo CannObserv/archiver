@@ -30,6 +30,7 @@ from src.core.tools.update_rep_spec import (
     update_rep_spec,
 )
 from src.dashboard.deps import get_dashboard_user
+from src.dashboard.destinations import is_media
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
 from src.dashboard.replication_actions import (
@@ -104,11 +105,13 @@ async def _assignments_context(spec: RepSpec, session: AsyncSession) -> dict:
 
     It returns the partial's whole contract, ``spec`` included, so spreading it
     is all a render site does; ``tests/dashboard/test_partial_contracts.py``
-    holds every site to that (archiver#219).
+    holds every site to that (archiver#219). ``media``: the spec files preserved
+    media, so its rows offer no *Replicate now* (archiver#687).
     """
     assignment_rows, items_by_id, latest_commands = await _load_active_assignments(spec, session)
     return {
         "spec": spec,
+        "media": is_media(spec),
         "assignments": assignment_rows,
         "items_by_id": items_by_id,
         "latest_commands": latest_commands,
@@ -173,6 +176,8 @@ async def list_rep_specs(
         {
             "user": user,
             "specs": rows,
+            # A media document files preserved media, never replicated (archiver#687).
+            "media_ids": {r.rep_spec_id for r in rows if is_media(r)},
             "has_more": has_more,
             "limit": page.limit,
             "offset": page.offset,
@@ -293,6 +298,9 @@ async def detail_rep_spec(
             "stored_findings": finding_views(
                 rep_spec_findings(spec, frozen=not document_ctx["is_draft"])
             ),
+            # The header's Purpose row, its own key for the same reason
+            # (archiver#687): the assignments builder's ``media`` is the rows'.
+            "spec_is_media": is_media(spec),
         },
     )
 

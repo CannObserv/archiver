@@ -18,6 +18,7 @@ from src.core.models import (
     RepSpec,
     SourceRevision,
 )
+from src.dashboard.routes import rep_specs as rep_specs_routes
 from tests.dashboard.conftest import poll_sync_violations, read_flash
 
 _HEADERS = {"X-ExeDev-UserID": "ext-repspecs", "X-ExeDev-Email": "repspecs@example.com"}
@@ -1196,3 +1197,96 @@ async def test_the_twin_poll_always_yields_to_a_row_action(client, session):
 
     assert r.status_code == 200
     assert poll_sync_violations(r.text, "rep-spec-assignments") == []
+
+
+# ---------------------------------------------------------------------------
+# A media RepSpec (archiver#687)
+# ---------------------------------------------------------------------------
+
+_MEDIA_DOC = {
+    "provider": "gcs",
+    "credentials_alias": "gcs-publication",
+    "purpose": "media",
+    "path_template": "media/{event.date_slug}/{media.kind}-{media.label}",
+    "required_fields": ["event.date_slug"],
+}
+
+
+async def _media_spec_assigned(session, name: str):
+    spec = RepSpec(provider="gcs", name=name, schema_version=1, document=dict(_MEDIA_DOC))
+    item = InfoItem(name=f"{name} Item", rep_fields={"event": {"date_slug": "d"}})
+    session.add_all([spec, item])
+    await session.flush()
+    assignment = InfoItemRepSpec(
+        info_item_id=item.info_item_id,
+        rep_spec_id=spec.rep_spec_id,
+        activated_at=datetime(2026, 4, 1, tzinfo=UTC),
+    )
+    session.add(assignment)
+    await session.flush()
+    return spec, assignment
+
+
+@pytest.mark.asyncio
+async def test_a_media_specs_detail_marks_it_and_offers_no_replicate_now(client, session):
+    spec, assignment = await _media_spec_assigned(session, "Media Detail")
+
+    r = await client.get(f"/dashboard/rep-specs/{spec.rep_spec_id}", headers=_HEADERS)
+
+    assert r.status_code == 200
+    header = r.text.split('id="rep-spec-document-card"')[0]
+    assert 'data-purpose="media"' in header
+    section = r.text.split('id="rep-spec-assignments"')[1]
+    assert "Media preservation, never replicated" in section
+    assert "/replicate" not in section and "Replicate now" not in section
+    assert f"/assignments/{assignment.id}" in section  # Deactivate stays
+
+
+@pytest.mark.asyncio
+async def test_the_detail_headers_purpose_is_the_routes_own_not_the_assignments_builders(
+    client, session, monkeypatch
+):
+    """The header names its own subject (archiver#687 CR 1): dropping the
+    assignments builder's ``media`` key must not unmark a media spec."""
+    spec, _ = await _media_spec_assigned(session, "Media Header Own")
+    builder = rep_specs_routes._assignments_context
+
+    async def without_media(*args, **kwargs):
+        ctx = await builder(*args, **kwargs)
+        ctx.pop("media")
+        return ctx
+
+    monkeypatch.setattr(rep_specs_routes, "_assignments_context", without_media)
+
+    r = await client.get(f"/dashboard/rep-specs/{spec.rep_spec_id}", headers=_HEADERS)
+
+    assert 'data-purpose="media"' in r.text.split('id="rep-spec-document-card"')[0]
+
+
+@pytest.mark.asyncio
+async def test_a_revision_specs_detail_keeps_replicate_now_and_no_media_mark(client, session):
+    spec, _ = await _spec_with_replicable_assignment(
+        session, name="Revision Detail", url="https://example.com/revision-detail"
+    )
+
+    r = await client.get(f"/dashboard/rep-specs/{spec.rep_spec_id}", headers=_HEADERS)
+
+    assert 'data-purpose="media"' not in r.text
+    assert "Replicate now" in r.text.split('id="rep-spec-assignments"')[1]
+
+
+@pytest.mark.asyncio
+async def test_the_list_marks_a_media_spec(client, session):
+    media, _ = await _media_spec_assigned(session, "Listed Media")
+    revision = _make_rep_spec("Listed Revision")
+    session.add(revision)
+    await session.flush()
+
+    r = await client.get(_LIST_URL, headers=_HEADERS)
+
+    def row(spec):
+        start = r.text.index(f'href="/dashboard/rep-specs/{spec.rep_spec_id}"')
+        return r.text[start : r.text.index("</tr>", start)]
+
+    assert 'data-purpose="media"' in row(media)
+    assert 'data-purpose="media"' not in row(revision)

@@ -41,6 +41,8 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                by the Capture Policy and Fetch Mode cards, #615;
                                persist_view.py — Revision History's Persisted column, #652, and the
                                Destinations row warning, #654;
+                               media_view.py — InfoItem detail's Media section, its
+                               readings from each service's switch, cap and horizon, #687;
                                replication_actions.py — manual-replication outcome→flash for
                                both screens offering it, and why a refusal is a 200, #171;
                                bus_triage.py — the Bus triage screen's outcome→flash per

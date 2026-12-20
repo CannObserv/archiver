@@ -662,3 +662,76 @@ def test_the_default_horizon_exceeds_replicators_worst_case():
     """Replicator's worst case before a closing fact is 12 h 10 m (replicator#362)."""
     assert mp.DEFAULT_REAP_HORIZON == timedelta(hours=24)
     assert mp.DEFAULT_REAP_HORIZON > timedelta(hours=12, minutes=30)
+
+
+# --- the dashboard's reads (archiver#687) ---
+
+
+def _preservation(item, source, *, created_at: datetime, state: str = "queued", **kw):
+    return MediaPreservation(
+        info_item_id=item.info_item_id,
+        info_source_id=source.info_source_id,
+        url=source.url,
+        outputs=["analysis-audio/1"],
+        state=state,
+        created_at=created_at,
+        **kw,
+    )
+
+
+def _command(preservation, *, attempt: int, issued_at: datetime, state="requested", **kw):
+    return MediaCommand(
+        command_id=str(ULID()),
+        preservation_id=preservation.preservation_id,
+        attempt=attempt,
+        issued_at=issued_at,
+        state=state,
+        **kw,
+    )
+
+
+@pytest.mark.asyncio
+async def test_open_command_count_is_the_count_dispatch_throttles_on(session):
+    item, source = await _item(session)
+    first = _preservation(item, source, created_at=OCCURRED, state="requested")
+    second = _preservation(item, source, created_at=OCCURRED, state="stored")
+    session.add_all([first, second])
+    await session.flush()
+    session.add_all(
+        [
+            _command(first, attempt=1, issued_at=OCCURRED),
+            _command(second, attempt=1, issued_at=OCCURRED, state="stored", closed_at=OCCURRED),
+        ]
+    )
+    await session.flush()
+
+    assert await mp.open_command_count(session) == 1
+
+
+@pytest.mark.asyncio
+async def test_item_views_are_newest_first_with_outputs_latest_command_and_a_total(session):
+    item, source = await _item(session)
+    other, other_source = await _item(session)
+    old = _preservation(item, source, created_at=OCCURRED, state="requested")
+    new = _preservation(item, source, created_at=OCCURRED + timedelta(hours=1))
+    middle = _preservation(item, source, created_at=OCCURRED + timedelta(minutes=30))
+    session.add_all([old, new, middle, _preservation(other, other_source, created_at=OCCURRED)])
+    await session.flush()
+    first = _command(old, attempt=1, issued_at=OCCURRED, state="abandoned", closed_at=OCCURRED)
+    reissue = _command(old, attempt=2, issued_at=OCCURRED + timedelta(hours=24))
+    session.add_all([first, reissue])
+    session.add(MediaOutput(preservation_id=old.preservation_id, output="full", status="failed"))
+    await session.flush()
+
+    views, total = await mp.item_views(session, item.info_item_id, limit=2)
+    everything, _ = await mp.item_views(session, item.info_item_id, limit=5)
+
+    assert total == 3
+    assert [v.preservation.preservation_id for v in views] == [
+        new.preservation_id,
+        middle.preservation_id,
+    ]
+    assert views[0].latest is None and views[0].outputs == {}
+    (oldest,) = [v for v in everything if v.preservation.preservation_id == old.preservation_id]
+    assert oldest.latest.command_id == reissue.command_id
+    assert set(oldest.outputs) == {"full"}

@@ -14,6 +14,7 @@ The other parts of this reference, under the same living-doc rule:
   and the routes behind it.
   The RepSpec screens are [REP_SPEC_PAGES.md](REP_SPEC_PAGES.md), the source screens
   [SOURCE_PAGES.md](SOURCE_PAGES.md), the Domain screens [DOMAIN_PAGES.md](DOMAIN_PAGES.md),
+  media assignments and the hub's Media section [MEDIA_PAGES.md](MEDIA_PAGES.md),
   and Settings - API Keys is
   [API_KEYS.md](API_KEYS.md), with the scopes the keys hold.
 - [COMPONENTS.md](COMPONENTS.md) - the Alpine.js component catalogue.
