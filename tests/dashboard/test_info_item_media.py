@@ -322,7 +322,8 @@ async def test_processing_readings_use_their_own_switch_cap_and_horizon(
     client, session, monkeypatch
 ):
     monkeypatch.setenv(pr.ISSUANCE_ENV, "1")
-    monkeypatch.setenv(pr.MAX_IN_FLIGHT_ENV, "3")
+    # 1, not media's default 2: a cap of its own, and under the ceiling (archiver#695).
+    monkeypatch.setenv(pr.MAX_IN_FLIGHT_ENV, "1")
     item, source = await _item(session, "Proc readings")
     queued = _request(source, "queued")
     stuck = _request(source, "requested", ago=timedelta(hours=30))
@@ -333,7 +334,7 @@ async def test_processing_readings_use_their_own_switch_cap_and_horizon(
 
     html = await _section(client, item)
 
-    assert "Waiting for a free slot: 1 of 3 commands open." in _block(html, queued.request_id)
+    assert "Waiting for a free slot: 1 of 1 commands open." in _block(html, queued.request_id)
     assert "No answer for over 24 h" in _block(html, stuck.request_id)
 
 

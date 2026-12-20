@@ -164,11 +164,46 @@ def _failed(
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"), [(None, 2), ("", 2), ("3", 3), ("1", 1), ("0", 2), ("-1", 2), ("x", 2)]
+    ("raw", "expected"),
+    [(None, 2), ("", 2), ("2", 2), ("1", 1), ("0", 2), ("-1", 2), ("x", 2), ("3", 2), ("50", 2)],
 )
-def test_max_in_flight_defaults_to_two(raw, expected):
+def test_max_in_flight_defaults_to_two_and_never_exceeds_the_ceiling(raw, expected):
     environ = {} if raw is None else {pr.MAX_IN_FLIGHT_ENV: raw}
     assert pr.max_in_flight(environ) == expected
+
+
+# Processor's half of the fairness bound, from CannObserv/processor
+# docs/specs/2026-09-29-processor-service-design.md, Section 4 ("Why the bound is
+# N x max_attempts x T_max"). Its tests/test_settings.py holds these defaults.
+_PROCESSOR_MAX_ATTEMPTS = 3
+_PROCESSOR_T_MAX_S = 240  # align's child timeout, the longest transform's
+_WATCHER_OWN_EXTRACTION_S = 120  # extract's child timeout
+_WATCHER_SILENCE_LINE_S = 1800  # WATCHER_PROCESS_COMMAND_TIMEOUT_SECONDS, watcher#504
+
+
+def _watchers_worst_wait(n: int) -> int:
+    return n * _PROCESSOR_MAX_ATTEMPTS * _PROCESSOR_T_MAX_S + _WATCHER_OWN_EXTRACTION_S
+
+
+def test_the_ceiling_keeps_watchers_worst_wait_under_its_line():
+    """archiver#695. Processor's consumer is serial, so a Watcher ``extract`` can
+    wait behind every outstanding Archiver command: N x 3 x 240 + 120 s. At the
+    ceiling (2) that is 1,560 s, under Watcher's 1,800 s line; one more (2,280 s)
+    breaks it. Raising the ceiling is a Processor spec Section 4 amendment first:
+    this test fails before production would."""
+    assert _watchers_worst_wait(pr.MAX_IN_FLIGHT_CEILING) == 1560
+    assert _watchers_worst_wait(pr.MAX_IN_FLIGHT_CEILING) < _WATCHER_SILENCE_LINE_S
+    assert _watchers_worst_wait(pr.MAX_IN_FLIGHT_CEILING + 1) >= _WATCHER_SILENCE_LINE_S
+    assert pr.DEFAULT_MAX_IN_FLIGHT <= pr.MAX_IN_FLIGHT_CEILING
+
+
+def test_a_limit_over_the_ceiling_is_clamped_and_warned_once(caplog, monkeypatch):
+    monkeypatch.setattr(pr, "_REPORTED_LIMITS", set(), raising=False)
+    with caplog.at_level(logging.WARNING, logger=pr.__name__):
+        for _ in range(3):
+            assert pr.max_in_flight({pr.MAX_IN_FLIGHT_ENV: "3"}) == pr.MAX_IN_FLIGHT_CEILING
+    [warned] = [r for r in caplog.records if "ceiling" in r.getMessage()]
+    assert (warned.value, warned.ceiling) == ("3", pr.MAX_IN_FLIGHT_CEILING)
 
 
 def test_an_unusable_limit_is_warned_once_per_value(caplog, monkeypatch):
