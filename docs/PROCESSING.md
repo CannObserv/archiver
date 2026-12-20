@@ -34,10 +34,14 @@ fingerprint). **200** returns a request that already answers, and writes nothing
 - one `stored` (an `empty` outcome included), matched on the **fact's** `spec_fingerprint`:
   Processor's word, never a local one. A fact whose fingerprint is null (co-core's derivation
   raised) or differs from Archiver's (a co-core skew) never answers from the cache: each repeat
-  runs again;
-- one `failed` `extraction_error`: an `align` miss means "no alignment", and it would miss again.
+  runs again.
 
-Any other failure, and an abandon, lets a repeat issue again: **202** with a new request.
+**A failure never answers** (#694): any failure, and an abandon, lets a repeat issue again, with
+**202** and a new request. Processor's `extraction_error` is both a deterministic refusal (an
+`align` miss: "no alignment") and a give-up after three strikes (child timeouts, crashes, OOM
+kills), told apart only by free text. A cached give-up would be a permanent miss for a load
+blip. A real "no alignment" now reruns on each repeat, about 1 s per `align`. Refusals may be
+cached again once co-core gives the give-up its own reason (CannObserv/processor#224).
 `processor_version` is recorded, never keyed.
 
 Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An
