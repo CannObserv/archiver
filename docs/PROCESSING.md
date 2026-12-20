@@ -6,9 +6,10 @@ Archiver sends Processor one `content.process` command and records the answer fr
 `ProcessingCompleteEvent`, `ProcessingFailedEvent`, `FeaturesSpec`, `AlignSpec`, from 0.54.10).
 Code: `src/core/services/processing_requests.py`. Routes and SDK wrappers: [API.md](API.md).
 
-**Ships dark.** Requests are recorded `queued` and nothing is sent until
-`ARCHIVER_PROCESSING_ISSUANCE` is on ([ENVIRONMENT_BUS.md](ENVIRONMENT_BUS.md)); the queue drains
-when it is.
+**On in production since the CannObserv/cli#1562 Gate C go** (it shipped dark):
+`deploy/archiver.service` sets `ARCHIVER_PROCESSING_ISSUANCE` ([ENVIRONMENT_BUS.md](ENVIRONMENT_BUS.md)).
+Off, a request is recorded `queued` and nothing is sent; the queue drains when it is switched back
+on.
 
 ## The request
 
