@@ -392,21 +392,13 @@ async def test_an_empty_outcome_is_a_cached_result(session):
     assert again.request_id == first.request_id
 
 
-async def test_a_terminal_extraction_error_is_a_cached_result(session):
-    await _analysis_copy(session)
-    first, _ = await _features(session)
-    [command] = await _commands(session, first)
-    await pr.apply_processing_failed(
-        session, _failed(command.command_id, reason="extraction_error"), environ=ON
-    )
-
-    again, created = await _features(session)
-    assert not created
-    assert again.request_id == first.request_id
-
-
-@pytest.mark.parametrize("reason", ["input_unreadable", "dead_lettered", "invalid_input"])
-async def test_any_other_failure_lets_a_repeat_reissue(session, reason):
+@pytest.mark.parametrize(
+    # extraction_error included (archiver#694): Processor also sends it when it gave
+    # up after strikes (timeouts, OOM kills), which a repeat may not meet again.
+    "reason",
+    ["extraction_error", "input_unreadable", "dead_lettered", "invalid_input"],
+)
+async def test_no_failure_is_a_cached_result(session, reason):
     await _analysis_copy(session)
     first, _ = await _features(session)
     [command] = await _commands(session, first)

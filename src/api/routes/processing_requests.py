@@ -52,9 +52,9 @@ async def request_processing(
     """Ask Archiver to run a media processor over recorded inputs (archiver#662).
 
     - **202**: a new request, ``queued`` or, with a free slot, ``requested``.
-    - **200**: a request already answers: one still open, one stored under the same
-      spec fingerprint (an empty outcome included), or one that failed
-      ``extraction_error``. Nothing is written.
+    - **200**: a request already answers: one still open, or one stored under the
+      same spec fingerprint (an empty outcome included). Nothing is written. A
+      failed request never answers: a repeat issues again (archiver#694).
     - **422** with the refusal's code: ``invalid_inputs``, ``unknown_input``,
       ``invalid_spec``, ``invalid_command``.
 

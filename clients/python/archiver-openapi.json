@@ -4613,7 +4613,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.60.0"
+    "version": "4.60.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9906,7 +9906,7 @@
     },
     "/api/v1/processing-requests": {
       "post": {
-        "description": "Ask Archiver to run a media processor over recorded inputs (archiver#662).\n\n- **202**: a new request, ``queued`` or, with a free slot, ``requested``.\n- **200**: a request already answers: one still open, one stored under the same\n  spec fingerprint (an empty outcome included), or one that failed\n  ``extraction_error``. Nothing is written.\n- **422** with the refusal's code: ``invalid_inputs``, ``unknown_input``,\n  ``invalid_spec``, ``invalid_command``.\n\nPoll ``GET /processing-requests/{request_id}`` for the outcome.",
+        "description": "Ask Archiver to run a media processor over recorded inputs (archiver#662).\n\n- **202**: a new request, ``queued`` or, with a free slot, ``requested``.\n- **200**: a request already answers: one still open, or one stored under the\n  same spec fingerprint (an empty outcome included). Nothing is written. A\n  failed request never answers: a repeat issues again (archiver#694).\n- **422** with the refusal's code: ``invalid_inputs``, ``unknown_input``,\n  ``invalid_spec``, ``invalid_command``.\n\nPoll ``GET /processing-requests/{request_id}`` for the outcome.",
         "operationId": "request_processing_api_v1_processing_requests_post",
         "requestBody": {
           "content": {

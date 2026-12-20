@@ -20,6 +20,10 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.60.1 (2026-12-20)
+
+[service] **Processing requests: a failed request no longer answers a repeat** (archiver#694, from the #693 review). `POST /processing-requests` used to return **200** with a request that failed `extraction_error`. Processor also sends that reason when it gives up after three child timeouts, crashes or OOM kills, so a load blip was cached as a permanent "no output". Only open and stored requests answer now (**200**, nothing written); a repeat after any failure is **202** with a new request. A real `align` miss reruns, about 1 s each. **SDK unchanged** (5.27.0): the regenerated route description is the only SDK diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md) § The cache.
+
 ## v4.60.0 (2026-12-19)
 
 [both] **Processing requests: `POST`/`GET /processing-requests`, `content.process` to Processor, and its facts from `content.derived`** (archiver#662 slice C). Ships dark: nothing is sent until `ARCHIVER_PROCESSING_ISSUANCE` is on. Migration `6879724eef70` (expand-only: two new tables). **SDK 5.27.0** (`sdk-v5.27.0`). Contract: [docs/PROCESSING.md](docs/PROCESSING.md).

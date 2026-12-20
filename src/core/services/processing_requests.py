@@ -20,8 +20,8 @@ co-core model and sent whole (``to_spec()``), so its defaults are filled.
 ``spec_fingerprint``). A repeat is answered from a request that is open (on the
 fingerprint computed at the request), stored (on the fact's own
 ``spec_fingerprint``: Processor's word, never a local one; an ``empty`` outcome
-included), or failed ``extraction_error`` (an ``align`` miss means "no
-alignment"). Any other failure, and an abandon, lets a repeat issue again.
+included). A failure never answers (archiver#694): any failure, and an abandon,
+lets a repeat issue again.
 
 **Off unless switched on.** ``ARCHIVER_PROCESSING_ISSUANCE`` is set only in
 ``deploy/archiver.service``. While it is off a request is recorded ``queued``
@@ -139,9 +139,6 @@ STATE_STORED = "stored"
 STATE_FAILED = "failed"
 STATE_ABANDONED = "abandoned"
 OPEN_STATES = frozenset({STATE_QUEUED, STATE_REQUESTED})
-
-# A failure that is an answer: the same inputs and spec fail the same way again.
-CACHEABLE_FAILURES = frozenset({"extraction_error"})
 
 REASON_NO_FACT = "no_fact_before_horizon"
 REASON_SUPERSEDED = "no_fact_after_a_later_answer"
@@ -363,7 +360,12 @@ async def _envelope_source(session: AsyncSession, digest: str) -> ULID | None:
 async def _cached(
     session: AsyncSession, processor: str, digests: list[str], fingerprint: str
 ) -> ProcessingRequest | None:
-    """The request that already answers this key: stored, then open, then a cached failure."""
+    """The request that already answers this key: stored, then open.
+
+    No failure answers (archiver#694). Processor's ``extraction_error`` is both a
+    deterministic refusal and a give-up after strikes (timeouts, OOM kills), told
+    apart only by free text, so a repeat after any failure issues again.
+    """
     rows = (
         await session.execute(
             select(ProcessingRequest)
@@ -379,17 +381,12 @@ async def _cached(
                         ProcessingRequest.state == STATE_STORED,
                         ProcessingRequest.fact_spec_fingerprint == fingerprint,
                     ),
-                    and_(
-                        ProcessingRequest.state == STATE_FAILED,
-                        ProcessingRequest.reason.in_(CACHEABLE_FAILURES),
-                        ProcessingRequest.spec_fingerprint == fingerprint,
-                    ),
                 ),
             )
             .order_by(ProcessingRequest.created_at.desc(), ProcessingRequest.request_id.desc())
         )
     ).scalars()
-    rank = {STATE_STORED: 0, STATE_REQUESTED: 1, STATE_QUEUED: 1, STATE_FAILED: 2}
+    rank = {STATE_STORED: 0, STATE_REQUESTED: 1, STATE_QUEUED: 1}
     return min(rows, key=lambda r: rank[r.state], default=None)
 
 
