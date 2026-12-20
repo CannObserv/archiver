@@ -26,7 +26,8 @@ lets a repeat issue again.
 **Off unless switched on.** ``ARCHIVER_PROCESSING_ISSUANCE`` is set only in
 ``deploy/archiver.service``. While it is off a request is recorded ``queued``
 and nothing is sent. **At most N commands in flight**
-(``ARCHIVER_PROCESSING_MAX_IN_FLIGHT``, default 2, also unit-only), counted on
+(``ARCHIVER_PROCESSING_MAX_IN_FLIGHT``, default 2, also unit-only, clamped to a
+ceiling of 2: ``MAX_IN_FLIGHT_CEILING``, archiver#695), counted on
 ``content.process`` alone. ``dispatch`` sends the oldest queued requests into
 free slots, under a transaction-scoped advisory lock.
 
@@ -102,6 +103,14 @@ ISSUANCE_ENV = "ARCHIVER_PROCESSING_ISSUANCE"
 MAX_IN_FLIGHT_ENV = "ARCHIVER_PROCESSING_MAX_IN_FLIGHT"
 
 DEFAULT_MAX_IN_FLIGHT = 2
+# The fairness bound protecting Watcher's ``extract`` on Processor's serial
+# consumer (archiver#695; CannObserv/processor docs/specs/
+# 2026-09-29-processor-service-design.md, Section 4): a Watcher command can wait
+# behind every open Archiver command, N x 3 attempts x 240 s + 120 s. At 2 that is
+# 1,560 s, under Watcher's 1,800 s line; at 3 it is 2,280 s. N is the total across
+# processors (``open_command_count``). Raising this is a reviewed change citing a
+# Processor spec amendment, never a setting.
+MAX_IN_FLIGHT_CEILING = 2
 DEFAULT_REAP_HORIZON = timedelta(hours=24)
 # Processor's own bound on one command: three attempts of at most 240 s, twice
 # over, plus two minutes of slack (2 x 3 x 240 + 120 s = 26 min). A command open
@@ -208,7 +217,9 @@ def max_in_flight(environ: Mapping[str, str] = os.environ) -> int:
     """``ARCHIVER_PROCESSING_MAX_IN_FLIGHT``, parsed defensively: a typo keeps the default.
 
     Below 1 is a typo too: zero would stop issuance, which is the switch's job.
-    Each unusable value is warned about once per process.
+    Above ``MAX_IN_FLIGHT_CEILING`` is clamped to it (archiver#695): more would
+    break Watcher's bound on Processor's queue. Each unusable or clamped value is
+    warned about once per process.
     """
     raw = (environ.get(MAX_IN_FLIGHT_ENV) or "").strip()
     if not raw:
@@ -225,6 +236,14 @@ def max_in_flight(environ: Mapping[str, str] = os.environ) -> int:
                 extra={"value": raw, "default": DEFAULT_MAX_IN_FLIGHT},
             )
         return DEFAULT_MAX_IN_FLIGHT
+    if value > MAX_IN_FLIGHT_CEILING:
+        if raw not in _REPORTED_LIMITS:
+            _REPORTED_LIMITS.add(raw)
+            logger.warning(
+                "Clamping the processing in-flight limit to its ceiling",
+                extra={"value": raw, "ceiling": MAX_IN_FLIGHT_CEILING},
+            )
+        return MAX_IN_FLIGHT_CEILING
     return value
 
 

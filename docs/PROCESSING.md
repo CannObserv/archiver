@@ -72,6 +72,14 @@ way, so a cache hit carries its alignment.
   fact and each reaper sweep, serialized by an advisory lock. `content.process` is uncapped,
   like every command stream. A queued row co-core's Emit refuses at send closes `failed`
   (`invalid_command`) alone, and the queue moves on.
+- **The ceiling is 2** (#695, `MAX_IN_FLIGHT_CEILING`); a higher setting is clamped to it, with a
+  WARNING once per value. The cap is the fairness mechanism protecting Watcher's `extract` on
+  Processor's serial consumer: a Watcher command can wait behind every open Archiver command,
+  N × 3 attempts × 240 s + 120 s. At N=2 that is 1,560 s, under Watcher's 1,800 s line; at N=3 it
+  is 2,280 s (Processor spec Section 4, `docs/specs/2026-09-29-processor-service-design.md`). N is
+  the total across processors, so the bound holds as processors are added. Raising the ceiling
+  is a code change citing a Processor spec amendment, and
+  `test_the_ceiling_keeps_watchers_worst_wait_under_its_line` fails first.
 - **The group.** `archiver.derived` reads `content.derived` from `$`: the stream's history is
   other issuers' answers. It is created at startup whatever the issuance flag says, under
   `ARCHIVER_BUS_CONSUMER` like the other groups. **No DLQ** (broker#185 (a)): an undecodable
