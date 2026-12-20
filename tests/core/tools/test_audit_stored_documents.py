@@ -109,17 +109,15 @@ async def test_sweep_finds_invalid_source_spec_at_its_index(session):
 
 
 @pytest.mark.asyncio
-async def test_sweep_finds_empty_source_specs_list(session):
-    """The write paths refuse an empty list, so a stored one cannot round-trip either."""
+async def test_sweep_accepts_an_empty_source_specs_list(session):
+    """``[]`` is the stated "not extracted" state the write paths accept (archiver#696)."""
     src = InfoSource(url="https://example.com/b164", source_specs=[])
     session.add(src)
     await session.flush()
 
     report = await audit_stored_documents(session)
 
-    [finding] = _mine(report.findings, src.info_source_id)
-    assert finding.kind == "source_spec"
-    assert finding.index is None
+    assert _mine(report.findings, src.info_source_id) == []
 
 
 def _spec(algorithm: str, selector: str) -> dict:

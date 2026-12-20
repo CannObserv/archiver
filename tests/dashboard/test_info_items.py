@@ -1848,6 +1848,21 @@ async def test_hub_detail_sources_table_shows_spec_summary(client, session):
 
 
 @pytest.mark.asyncio
+async def test_hub_detail_sources_table_reads_not_extracted_for_empty_specs(client, session):
+    """A URL-only media item's source has ``[]`` (archiver#696): say so, not a dash."""
+    item = _make_item("Media Item")
+    src = InfoSource(url="https://hub-media.example.com/a.mp3", source_specs=[])
+    session.add_all([item, src])
+    await session.flush()
+    session.add(InfoItemSource(info_item_id=item.info_item_id, info_source_id=src.info_source_id))
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "Not extracted" in r.text
+
+
+@pytest.mark.asyncio
 async def test_hub_detail_watcher_header_is_never_a_deeplink(client, session, monkeypatch):
     """The per-item Watcher deeplink retired with archiver#142.
 
