@@ -668,3 +668,83 @@ async def test_source_specs_edit_actions_are_not_inline_hidden(client, session):
     assert "Revision History" not in card
 
     assert "display:none" not in card
+
+
+# ---------------------------------------------------------------------------
+# Not extracted: an explicit [] (archiver#696)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_detail_reads_not_extracted_for_an_empty_spec_list(client, session):
+    """``[]`` is a stated state, not a broken document: no stored-document notice."""
+    src = InfoSource(url="https://example.com/a.mp3", source_specs=[])
+    session.add(src)
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-sources/{src.info_source_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "Not extracted" in r.text
+    assert 'id="stored-document-notice"' not in r.text
+
+
+@pytest.mark.asyncio
+async def test_create_with_an_explicit_empty_list_creates_a_not_extracted_source(client, session):
+    r = await client.post(
+        _NEW_URL,
+        data={"url": "https://example.com/b.mp3", "source_specs": "[]"},
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    src_id = r.headers["location"].rsplit("/", 1)[-1]
+    src = await session.get(InfoSource, ULID.from_str(src_id))
+    assert src.source_specs == []
+
+
+@pytest.mark.asyncio
+async def test_create_with_blank_specs_is_refused(client):
+    """Blank is not ``[]``: not extracting is typed, never implied by an empty box."""
+    r = await client.post(
+        _NEW_URL,
+        data={"url": "https://example.com/c.mp3", "source_specs": "  "},
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 200
+    assert "Enter a JSON array" in r.text
+
+
+@pytest.mark.asyncio
+async def test_update_with_an_explicit_empty_list_clears_the_specs(client, session):
+    src = _make_source("https://example.com/clear-specs")
+    session.add(src)
+    await session.flush()
+
+    r = await client.post(
+        f"/dashboard/info-sources/{src.info_source_id}/source-specs",
+        data={"source_specs": "[]"},
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    await session.refresh(src)
+    assert src.source_specs == []
+
+
+@pytest.mark.asyncio
+async def test_update_with_blank_specs_is_refused(client, session):
+    src = _make_source("https://example.com/blank-specs")
+    session.add(src)
+    await session.flush()
+
+    r = await client.post(
+        f"/dashboard/info-sources/{src.info_source_id}/source-specs",
+        data={"source_specs": ""},
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert "Enter a JSON array" in r.text
+    await session.refresh(src)
+    assert src.source_specs == [_spec()]

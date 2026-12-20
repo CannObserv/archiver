@@ -400,7 +400,9 @@ class ArchiverClient:
         schedules it; omitted keeps the server's "no opinion yet".
 
         ``initial_url`` and ``initial_source_specs`` atomically create a primary
-        InfoSource alongside the InfoItem. ``initial_rep_spec_assignments``
+        InfoSource alongside the InfoItem; ``initial_source_specs=[]`` makes it a
+        not-extracted, never-announced source, for a URL-only media item
+        (archiver#696). Omitting it with ``initial_url`` is a 422. ``initial_rep_spec_assignments``
         atomically creates RepSpec assignment rows. ``pm_org_id`` links a Power
         Map org, fetched at create; ``rep_fields`` may then not carry
         ``org.title``/``org.acronym``, and Power Map unreachable raises
@@ -1016,7 +1018,8 @@ class ArchiverClient:
         ``url`` is the URL to fetch (immutable after creation). ``source_specs``
         is the ordered list of extraction specs; first element is primary,
         subsequent elements are fallbacks, tried in order; the first spec whose
-        extraction is non-empty wins.
+        extraction is non-empty wins. ``[]`` means not extracted: the source is
+        never announced, so Watcher never fetches it (archiver#696).
         """
         body = InfoSourceCreate(
             url=url,
@@ -1032,7 +1035,8 @@ class ArchiverClient:
     ) -> InfoSourceOut:
         """Replace the source_specs list on an existing InfoSource.
 
-        URL is immutable; only source_specs may be updated.
+        URL is immutable; only source_specs may be updated. ``[]`` clears it to
+        not extracted, revoking any item it backed live (archiver#696).
         """
         body = InfoSourcePatch(
             source_specs=[InfoSourcePatchSourceSpecsItem.from_dict(s) for s in source_specs],

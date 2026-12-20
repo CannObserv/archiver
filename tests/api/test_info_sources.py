@@ -86,11 +86,22 @@ async def test_post_invalid_url_returns_422(client):
 
 
 @pytest.mark.asyncio
-async def test_post_empty_specs_returns_422(client):
+async def test_post_empty_specs_creates_a_not_extracted_source(client):
+    """``[]`` is the stated "not extracted" state (archiver#696)."""
     resp = await client.post(
         "/api/v1/info-sources",
         headers=HEADERS,
-        json={"url": "https://example.com/p", "source_specs": []},
+        json={"url": "https://example.com/a.mp3", "source_specs": []},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["source_specs"] == []
+
+
+@pytest.mark.asyncio
+async def test_post_without_source_specs_returns_422(client):
+    """Not extracting is stated with ``[]``, never implied by an omitted field."""
+    resp = await client.post(
+        "/api/v1/info-sources", headers=HEADERS, json={"url": "https://example.com/p"}
     )
     assert resp.status_code == 422
 

@@ -18,7 +18,7 @@ class InfoSourcePatch:
 
     Attributes:
         source_specs (list[InfoSourcePatchSourceSpecsItem]): Replacement source_specs list. Same constraints as on
-            creation.
+            creation. [] means not extracted (archiver#696): every item this source backs live is announced revoked.
     """
 
     source_specs: list[InfoSourcePatchSourceSpecsItem]

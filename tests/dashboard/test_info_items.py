@@ -792,6 +792,28 @@ async def test_create_with_source_spec_creates_binding(client, session):
     assert len(bindings) == 1
 
 
+@pytest.mark.asyncio
+async def test_create_with_a_url_and_blank_specs_is_refused(client, session):
+    """Blank is not ``[]`` (archiver#696): a URL with an empty specs box would
+    otherwise bind a never-announced source by accident."""
+    r = await client.post(
+        _NEW_URL,
+        data={
+            "name": "Url Blank Specs",
+            "rep_fields": "{}",
+            "initial_url": "https://example.com/url-blank-specs",
+            "initial_source_specs": "",
+        },
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert "Enter a JSON array" in r.text
+    assert (
+        await session.scalar(select(InfoItem).where(InfoItem.name == "Url Blank Specs"))
+    ) is None
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
@@ -1845,6 +1867,21 @@ async def test_hub_detail_sources_table_shows_spec_summary(client, session):
     # Spec column header + summary derived from the InfoSource's source_specs.
     assert ">Spec</th>" in r.text
     assert "full_page · 1 spec" in r.text
+
+
+@pytest.mark.asyncio
+async def test_hub_detail_sources_table_reads_not_extracted_for_empty_specs(client, session):
+    """A URL-only media item's source has ``[]`` (archiver#696): say so, not a dash."""
+    item = _make_item("Media Item")
+    src = InfoSource(url="https://hub-media.example.com/a.mp3", source_specs=[])
+    session.add_all([item, src])
+    await session.flush()
+    session.add(InfoItemSource(info_item_id=item.info_item_id, info_source_id=src.info_source_id))
+    await session.flush()
+
+    r = await client.get(f"/dashboard/info-items/{item.info_item_id}", headers=_HEADERS)
+    assert r.status_code == 200
+    assert "Not extracted" in r.text
 
 
 @pytest.mark.asyncio

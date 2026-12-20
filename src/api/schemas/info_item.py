@@ -182,7 +182,11 @@ class InfoItemCreate(BaseModel):
         default=None,
         description=(
             "Extraction specs for the initial InfoSource. Required when initial_url is set. "
-            "Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint)."
+            "Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint). "
+            "[] means not extracted (archiver#696): a URL-only item such as a media recording. "
+            "Its source is bound but never announced, so Watcher never fetches it as a page; "
+            "adding a spec later announces it. Omitting the field with initial_url is a 422: "
+            "the choice is stated, never implied."
         ),
     )
     initial_rep_spec_assignments: list[RepSpecAssignmentCreate] = Field(

@@ -87,9 +87,10 @@ async def test_invalid_url_raises(session):
 
 
 @pytest.mark.asyncio
-async def test_empty_source_specs_rejected(session):
-    with pytest.raises(InvalidSourceSpecError):
-        await create_info_source(session, url="https://example.com/p", source_specs=[])
+async def test_an_empty_list_creates_a_not_extracted_source(session):
+    """``[]`` is the stated "not extracted" state (archiver#696): a URL-only media item."""
+    src = await create_info_source(session, url="https://example.com/a.mp3", source_specs=[])
+    assert src.source_specs == []
 
 
 @pytest.mark.asyncio

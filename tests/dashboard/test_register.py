@@ -762,6 +762,27 @@ async def test_register_invalid_specs_rerenders(client):
     assert resp.status_code in (200, 422)
 
 
+@pytest.mark.asyncio
+async def test_register_blank_specs_is_refused(client, session):
+    """Blank is not ``[]`` (archiver#696): an empty box never registers a
+    not-extracted item by accident."""
+    resp = await client.post(
+        "/dashboard/register",
+        headers=_HEADERS,
+        data={
+            "url": "https://blank-specs.example.com/page",
+            "source_specs": "",
+            "name": "Blank Spec Item",
+            "description": "",
+        },
+    )
+    assert resp.status_code == 422
+    assert "Enter a JSON array" in resp.text
+    assert (
+        await session.scalar(select(InfoItem).where(InfoItem.name == "Blank Spec Item"))
+    ) is None
+
+
 # ---------------------------------------------------------------------------
 # Redirect from /dashboard/info-items/new → /dashboard/register
 # ---------------------------------------------------------------------------

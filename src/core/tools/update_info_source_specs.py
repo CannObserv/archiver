@@ -39,15 +39,12 @@ async def update_info_source_specs(
     """Replace the source_specs list on an InfoSource. URL is immutable.
 
     Validates each spec and enforces same-family constraint. Caller commits.
+    ``[]`` sets the "not extracted" state (archiver#696); the caller's announce
+    then revokes any item the source backed live.
     """
     src = await db.get(InfoSource, info_source_id)
     if src is None:
         raise InfoSourceNotFoundError(str(info_source_id))
-
-    if not source_specs:
-        raise InvalidSourceSpecError(
-            [{"path": "/source_specs", "message": "at least one spec is required"}]
-        )
 
     all_errors: list[ValidationError] = []
     for i, spec in enumerate(source_specs):

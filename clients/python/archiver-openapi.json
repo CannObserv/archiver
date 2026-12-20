@@ -1199,7 +1199,7 @@
                 "type": "null"
               }
             ],
-            "description": "Extraction specs for the initial InfoSource. Required when initial_url is set. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint).",
+            "description": "Extraction specs for the initial InfoSource. Required when initial_url is set. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint). [] means not extracted (archiver#696): a URL-only item such as a media recording. Its source is bound but never announced, so Watcher never fetches it as a page; adding a spec later announces it. Omitting the field with initial_url is a 422: the choice is stated, never implied.",
             "title": "Initial Source Specs"
           },
           "initial_url": {
@@ -1937,7 +1937,7 @@
         "description": "Request body for POST /info-sources.",
         "properties": {
           "source_specs": {
-            "description": "Ordered list of extraction specs. First element is the primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All must share a content-kind family (html_text: css, xpath; json: jsonpath); full_page pairs with either. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint \u2014 no target section).",
+            "description": "Ordered list of extraction specs. First element is the primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All must share a content-kind family (html_text: css, xpath; json: jsonpath); full_page pairs with either. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint \u2014 no target section). [] means not extracted (archiver#696): the source is never announced, so Watcher never fetches it as a page.",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -2046,7 +2046,7 @@
         "description": "Request body for PATCH /info-sources/{id}/source-specs.",
         "properties": {
           "source_specs": {
-            "description": "Replacement source_specs list. Same constraints as on creation.",
+            "description": "Replacement source_specs list. Same constraints as on creation. [] means not extracted (archiver#696): every item this source backs live is announced revoked.",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -4613,7 +4613,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.60.1"
+    "version": "4.61.0"
   },
   "openapi": "3.1.0",
   "paths": {

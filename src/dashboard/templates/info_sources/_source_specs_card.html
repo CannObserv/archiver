@@ -34,8 +34,13 @@
     </div>
   </div>
 
-  {# View mode: live stored specs. #}
+  {# View mode: live stored specs. `[]` is the stated "not extracted" state of a
+     URL-only media item (archiver#696), so it reads as that above the raw `[]`:
+     never announced, so Watcher never fetches this URL as a page. #}
   <div x-show="!editing">
+    {% if src.source_specs == [] %}
+    <p class="text-sm" id="source-specs-not-extracted"><strong>Not extracted</strong> - no extraction specs, so this source is never announced and Watcher never fetches it. Add a spec to start watching it.</p>
+    {% endif %}
     <pre class="code-block" style="overflow-x:auto;white-space:pre-wrap;"><code>{{ specs_json }}</code></pre>
   </div>
 

@@ -50,11 +50,12 @@ async def test_unknown_id_raises(session):
 
 
 @pytest.mark.asyncio
-async def test_empty_list_rejected(session, source):
-    with pytest.raises(InvalidSourceSpecError):
-        await update_info_source_specs(
-            session, info_source_id=source.info_source_id, source_specs=[]
-        )
+async def test_an_empty_list_clears_the_specs(session, source):
+    """``[]`` sets "not extracted" (archiver#696); the source stops being announceable."""
+    src = await update_info_source_specs(
+        session, info_source_id=source.info_source_id, source_specs=[]
+    )
+    assert src.source_specs == []
 
 
 @pytest.mark.asyncio

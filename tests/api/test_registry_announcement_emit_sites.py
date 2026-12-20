@@ -73,6 +73,46 @@ async def test_create_with_initial_url_announces_live(client, session):
 
 
 @pytest.mark.asyncio
+async def test_create_with_empty_specs_binds_but_announces_nothing(client, session):
+    """``initial_source_specs: []`` is "not extracted" (archiver#696): a URL-only
+    media item is bound, but never enters the announced set, so Watcher cannot
+    fetch it as a page whatever its pause state."""
+    resp = await client.post(
+        "/api/v1/info-items",
+        headers=HEADERS,
+        json={
+            "name": "Media",
+            "initial_url": "https://example.com/a.mp3",
+            "initial_source_specs": [],
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    [binding] = resp.json()["info_item_sources"]
+    source = await session.get(InfoSource, ULID.from_str(binding["info_source_id"]))
+    assert source.source_specs == []
+
+    assert await _registry_rows(session) == []
+
+
+@pytest.mark.asyncio
+async def test_clearing_a_live_sources_specs_announces_revoked(client, session):
+    """``PATCH …/source-specs`` with ``[]`` takes a live item out of the announced set."""
+    item_id, source_id = await _make_bound_item(client)
+
+    resp = await client.patch(
+        f"/api/v1/info-sources/{source_id}/source-specs",
+        headers=HEADERS,
+        json={"source_specs": []},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["source_specs"] == []
+
+    rows = sorted(await _registry_rows(session), key=lambda p: p["generation"])
+    assert [r["revoked"] for r in rows] == [False, True]
+    assert rows[1]["info_item_id"] == item_id
+
+
+@pytest.mark.asyncio
 async def test_bare_create_announces_nothing(client, session):
     resp = await client.post("/api/v1/info-items", headers=HEADERS, json={"name": "Bare"})
     assert resp.status_code == 201

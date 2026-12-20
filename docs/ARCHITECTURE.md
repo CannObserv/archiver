@@ -39,6 +39,8 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                InfoItem detail's read-only capture block, #502;
                                wait_form.py — the browser wait's three fields, shared
                                by the Capture Policy and Fetch Mode cards, #615;
+                               specs_field.py — the one source_specs textarea parser:
+                               a typed [] is not extracted, blank refused, #696;
                                persist_view.py — Revision History's Persisted column, #652, and the
                                Destinations row warning, #654;
                                media_view.py — InfoItem detail's Media section, its

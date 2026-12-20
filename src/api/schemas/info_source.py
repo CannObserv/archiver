@@ -30,7 +30,9 @@ class InfoSourceCreate(BaseModel):
             "the selector-rot signal. All must share a "
             "content-kind family (html_text: css, xpath; json: jsonpath); full_page "
             "pairs with either. Each element is a SourceSpec v1 "
-            "document (schema_version, extraction, fingerprint — no target section)."
+            "document (schema_version, extraction, fingerprint — no target section). "
+            "[] means not extracted (archiver#696): the source is never announced, so "
+            "Watcher never fetches it as a page."
         )
     )
 
@@ -41,7 +43,10 @@ class InfoSourcePatch(BaseModel):
     model_config = {"extra": "forbid"}
 
     source_specs: list[dict[str, Any]] = Field(
-        description="Replacement source_specs list. Same constraints as on creation."
+        description=(
+            "Replacement source_specs list. Same constraints as on creation. [] means not "
+            "extracted (archiver#696): every item this source backs live is announced revoked."
+        )
     )
 
 

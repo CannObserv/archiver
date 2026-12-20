@@ -1,5 +1,7 @@
 """Tests for the authoring-tool wrappers in archiver_client.tools (v2)."""
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -301,6 +303,24 @@ async def test_create_info_item_with_source_sends_initial_url_and_specs(client):
     sent_body = route.calls[0].request.read()
     assert b'"initial_url"' in sent_body
     assert b'"initial_source_specs"' in sent_body
+
+
+@pytest.mark.asyncio
+async def test_create_info_item_sends_an_empty_spec_list_as_stated(client):
+    """``[]`` is "not extracted" on the server (archiver#696): the SDK must send
+    it, not drop it, or the server's omitted-field 422 would answer instead."""
+    with respx.mock:
+        route = respx.post(f"{BASE_URL}/api/v1/info-items").mock(
+            return_value=httpx.Response(
+                201,
+                json=_info_item_payload("01HZZ00000000000000000000A", "X"),
+            )
+        )
+        await client.create_info_item(
+            name="X", initial_url=VALID_SOURCE_URL, initial_source_specs=[]
+        )
+    sent = json.loads(route.calls[0].request.read())
+    assert sent["initial_source_specs"] == []
 
 
 @pytest.mark.asyncio

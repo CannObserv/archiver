@@ -82,6 +82,7 @@ from src.dashboard.capture_view import (
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.exceptions import DashboardNotFound
 from src.dashboard.pagination import Pagination, pagination
+from src.dashboard.specs_field import SpecsFieldError, parse_specs_field
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
 from src.dashboard.text_filter import free_text
@@ -438,11 +439,9 @@ async def create_info_source_view(
         return _rerender({"url": "URL is required."})
 
     try:
-        specs_list = json.loads(source_specs) if source_specs.strip() else []
-        if not isinstance(specs_list, list):
-            return _rerender({"source_specs": "Must be a JSON array."})
-    except json.JSONDecodeError:
-        return _rerender({"source_specs": "Invalid JSON — could not parse."})
+        specs_list = parse_specs_field(source_specs)
+    except SpecsFieldError as e:
+        return _rerender({"source_specs": str(e)})
 
     try:
         src = await create_info_source(session, url=url_val, source_specs=specs_list)
@@ -539,11 +538,9 @@ async def update_info_source_specs_view(
         )
 
     try:
-        specs_list = json.loads(source_specs) if source_specs.strip() else []
-        if not isinstance(specs_list, list):
-            raise ValueError("not a list")
-    except (json.JSONDecodeError, ValueError):
-        return await _rerender("source_specs must be a JSON array")
+        specs_list = parse_specs_field(source_specs)
+    except SpecsFieldError as e:
+        return await _rerender(str(e))
 
     try:
         await update_info_source_specs(
