@@ -48,7 +48,10 @@ async def create_info_source(
     """Persist a new InfoSource and return the row.
 
     Canonicalizes the URL, validates each spec, enforces same-family constraint,
-    then inserts. Caller commits.
+    then inserts. Caller commits. An empty ``source_specs`` is the stated "not
+    extracted" state (archiver#696): a URL-only media item. Such a source is never
+    announceable (``registry_announcement.source_is_announceable``), so Watcher
+    never fetches it as a page.
     """
     # 1. Canonicalize URL
     try:
@@ -56,13 +59,7 @@ async def create_info_source(
     except ValueError as e:
         raise InvalidUrlError(str(e)) from e
 
-    # 2. Validate specs list is non-empty
-    if not source_specs:
-        raise InvalidSourceSpecError(
-            [{"path": "/source_specs", "message": "at least one spec is required"}]
-        )
-
-    # 3. Validate each spec element
+    # 2. Validate each spec element ([] is "not extracted", archiver#696)
     all_errors: list[ValidationError] = []
     for i, spec in enumerate(source_specs):
         ok, errs = validate_source_spec(spec)
@@ -74,7 +71,7 @@ async def create_info_source(
     if all_errors:
         raise InvalidSourceSpecError(all_errors)
 
-    # 4. Enforce same content-kind family across all specs
+    # 3. Enforce same content-kind family across all specs
     families = families_of(spec["extraction"]["algorithm"] for spec in source_specs)
     if len(families) > 1:
         raise MixedAlgorithmFamilyError(

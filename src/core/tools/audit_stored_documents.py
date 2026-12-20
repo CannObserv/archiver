@@ -126,9 +126,12 @@ def _errors(validate: Callable[[object], tuple[bool, list[ValidationError]]], do
 
 
 def _source_specs_findings(row_id: str, specs: object) -> list[Finding]:
-    """The checks ``update_info_source_specs`` runs before it writes: each entry, then the mix."""
-    if not isinstance(specs, list) or not specs:
-        message = "at least one spec is required" if specs == [] else "must be a JSON array"
+    """The checks ``update_info_source_specs`` runs before it writes: each entry, then the mix.
+
+    ``[]`` passes: it is the stated "not extracted" state (archiver#696).
+    """
+    if not isinstance(specs, list):
+        message = "must be a JSON array"
         return [Finding("source_spec", row_id, None, [{"path": "", "message": message}])]
     findings = [
         Finding("source_spec", row_id, i, errors)

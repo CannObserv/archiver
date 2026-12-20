@@ -79,6 +79,7 @@ from src.dashboard.cadence import (
 )
 from src.dashboard.deps import get_dashboard_user
 from src.dashboard.org_row import OrgOption, domain_org_options
+from src.dashboard.specs_field import SpecsFieldError, parse_specs_field
 from src.dashboard.templating import dashboard_templates
 
 router = APIRouter(prefix="/dashboard/register")
@@ -574,10 +575,8 @@ async def register_submit(
 
     # 2. Parse source_specs
     try:
-        specs = json.loads(source_specs) if source_specs.strip() else []
-        if not isinstance(specs, list):
-            raise ValueError("must be a JSON array")
-    except (json.JSONDecodeError, ValueError) as exc:
+        specs = parse_specs_field(source_specs)
+    except SpecsFieldError as exc:
         return await rerender(422, 2, "source_specs", f"Invalid source_specs: {exc}", canonical_url)
 
     # 3. Validate name, then the cadence (archiver#614): a listed value, or

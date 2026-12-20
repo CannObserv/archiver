@@ -54,6 +54,9 @@ belongs to no other item, so editing its specs affects no one.
   runs the same validator, so an unfixed stored spec reopens step 2 with the
   same `errors.source_specs` line an edited one gets. The browser can't call
   `/api/v1/tools/validate-source-spec`, which needs an API key.
+- **A blank specs box is refused** (#696), through `src/dashboard/specs_field.py`
+  like the source forms: a typed `[]` registers a not-extracted item, an empty
+  box never does by accident.
 - **Pre-fill**: choosing a source copies its stored specs into step 2's
   textarea (`chooseSource`), but only while the textarea is empty or still holds
   the last pre-fill. An edit, or specs a validation re-render brought back, are

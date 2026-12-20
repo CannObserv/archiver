@@ -35,7 +35,9 @@ class InfoItemCreate:
             are validated against each RepSpec's required_fields.
         initial_source_specs (list[InfoItemCreateInitialSourceSpecsType0Item] | None | Unset): Extraction specs for the
             initial InfoSource. Required when initial_url is set. Each element is a SourceSpec v1 document (schema_version,
-            extraction, fingerprint).
+            extraction, fingerprint). [] means not extracted (archiver#696): a URL-only item such as a media recording. Its
+            source is bound but never announced, so Watcher never fetches it as a page; adding a spec later announces it.
+            Omitting the field with initial_url is a 422: the choice is stated, never implied.
         initial_url (None | str | Unset): Optional URL to atomically create an InfoSource binding for this item.
         owner (None | str | Unset):
         pm_org_id (None | str | Unset): Optional Power Map org to link at create, fetched from Power Map. While linked,

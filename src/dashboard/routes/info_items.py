@@ -155,6 +155,7 @@ from src.dashboard.replication_actions import (
     outcome_flash_header,
 )
 from src.dashboard.routes.info_sources import capture_read_context
+from src.dashboard.specs_field import SpecsFieldError, parse_specs_field
 from src.dashboard.stored_documents import finding_views
 from src.dashboard.templating import dashboard_templates
 from src.dashboard.temporal_profile_form import fields_from_form, profile_view
@@ -330,14 +331,15 @@ async def create_info_item(
                 f"{e['path']}: {e['message']}" for e in shape_errors
             )
 
+    # With a URL the specs are required, blank refused: ``[]`` is typed, never
+    # implied (archiver#696). Without one a blank box is simply unused.
     source_specs_list: list | None = None
-    if initial_source_specs and initial_source_specs.strip():
+    url_val = initial_url.strip() if initial_url else None
+    if url_val or (initial_source_specs and initial_source_specs.strip()):
         try:
-            source_specs_list = json.loads(initial_source_specs)
-            if not isinstance(source_specs_list, list):
-                errors["initial_source_specs"] = "Must be a JSON array."
-        except json.JSONDecodeError:
-            errors["initial_source_specs"] = "Invalid JSON."
+            source_specs_list = parse_specs_field(initial_source_specs or "")
+        except SpecsFieldError as e:
+            errors["initial_source_specs"] = str(e)
 
     if errors:
         return _templates.TemplateResponse(
@@ -348,7 +350,6 @@ async def create_info_item(
         )
 
     info_source = None
-    url_val = initial_url.strip() if initial_url else None
     if url_val:
         try:
             info_source = await create_info_source(
@@ -2299,14 +2300,17 @@ async def swap_primary_by_id(
 
 
 def _format_spec_summary(source_specs: list) -> str:
-    """Return a brief spec summary: '<algorithm> · N spec(s)' or '' when empty.
+    """Return a brief spec summary: '<algorithm> · N spec(s)', or 'Not extracted' for ``[]``.
+
+    ``[]`` is the stated "not extracted" state of a URL-only media item
+    (archiver#696), so it reads as that, not as a missing value.
 
     The ``to_dict()`` arm dates from when this also rendered SDK models; it is
     kept because the summary is defensive by design and a stored spec is not
     guaranteed to be a plain dict.
     """
     if not source_specs:
-        return ""
+        return "Not extracted"
     try:
         spec = source_specs[0]
         spec_dict: dict = spec.to_dict() if hasattr(spec, "to_dict") else spec

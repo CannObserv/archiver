@@ -20,6 +20,14 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.61.0 (2026-12-20)
+
+[service] **An explicit empty `source_specs` means "not extracted"** (archiver#696, from the #693 review). A URL-only item, such as a media recording Replicator fetches, can now be registered without a placeholder spec. Its source is never announceable, so it never goes out live on `info.registry` and Watcher never fetches its URL as a page, whatever its pause state. No migration. **SDK unchanged** (5.27.0): regenerated descriptions and docstrings only; `create_info_item(initial_source_specs=[])` already sent `[]`. Contract: [docs/SCHEMA_SOURCES.md](docs/SCHEMA_SOURCES.md).
+
+- **API:** `POST /info-items` accepts `initial_url` with `initial_source_specs: []`; omitting the field with `initial_url` is still a 422. `POST /info-sources` accepts `source_specs: []`, and `PATCH /info-sources/{id}/source-specs` with `[]` clears a source to not extracted, announcing every item it backed live as revoked. Each was a 422 (`at least one spec is required`).
+- **`PUT /info-items/{id}/watch-active`** on such an item is unchanged: stored and inert, not refused.
+- **Dashboard:** the source page and the item's Spec column read **Not extracted**, and `[]` is no longer a stored-document finding. In the source forms, the legacy create and the registration wizard, a typed `[]` is accepted and a blank box is refused.
+
 ## v4.60.1 (2026-12-20)
 
 [service] **Processing requests: a failed request no longer answers a repeat** (archiver#694, from the #693 review). `POST /processing-requests` used to return **200** with a request that failed `extraction_error`. Processor also sends that reason when it gives up after three child timeouts, crashes or OOM kills, so a load blip was cached as a permanent "no output". Only open and stored requests answer now (**200**, nothing written); a repeat after any failure is **202** with a new request. A real `align` miss reruns, about 1 s each. **SDK unchanged** (5.27.0): the regenerated route description is the only SDK diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md) § The cache.

@@ -21,7 +21,8 @@ class InfoSourceCreate:
             primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-
             empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All must share a content-kind
             family (html_text: css, xpath; json: jsonpath); full_page pairs with either. Each element is a SourceSpec v1
-            document (schema_version, extraction, fingerprint — no target section).
+            document (schema_version, extraction, fingerprint — no target section). [] means not extracted (archiver#696):
+            the source is never announced, so Watcher never fetches it as a page.
         url (str): URL to fetch. Immutable after creation.
     """
 

@@ -16,6 +16,14 @@ and here.
   with any (#356; `families.py`, `v1.json`). Which media type honours which is co-core's
   extractor's call (#317). Optional
   `extraction.ignore_selectors` (#378, HTML only; contract in `v1.json`).
+  **`[]` means not extracted** (#696): a URL-only item, such as a media recording that
+  Replicator fetches and Watcher must never fetch as a page. Such a source is never
+  announceable (`source_is_announceable`), so its items never go out live on `info.registry`;
+  clearing a live source's specs to `[]` announces them revoked. Every write path accepts it
+  (`create_info_source`, `update_info_source_specs`, the API, the dashboard), and
+  `audit_stored_documents` reads it as valid. It is stated, never implied: an omitted list (API)
+  or a blank textarea (dashboard) is refused. Adding a spec later announces through the normal
+  path.
   `last_observed_at TIMESTAMPTZ NULL` (archiver#151) — when Watcher last **successfully
   extracted** this source, changed or unchanged: "verified current as of T". A provenance fact,
   materially stronger than "no record of a change", which conflates *verified same* with *never

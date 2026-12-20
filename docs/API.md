@@ -61,7 +61,7 @@ which calls the same core functions without these routes.
 
 | Endpoint | HTTP | SDK method |
 |---|---|---|
-| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates paused: [IDENTIFIERS.md](IDENTIFIERS.md#created-paused) |
+| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates paused: [IDENTIFIERS.md](IDENTIFIERS.md#created-paused); `initial_source_specs=[]` binds a not-extracted, never-announced source (archiver#696; omitting it with `initial_url` is a 422): [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) |
 | Identifiers (SDK 5.24.0, archiver#661): [IDENTIFIERS.md](IDENTIFIERS.md) | `GET /info-items?identifier_type=&identifier_value=`, `POST`/`DELETE /info-items/{id}/identifiers[/{identifier_id}]`, `GET`/`POST /identifier-types` | `find_info_item_by_identifier`, `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type` |
 | Media preservation (SDK 5.26.0, archiver#662): [MEDIA.md](MEDIA.md) | `POST /info-items/{id}/media-preservations`, `GET …/media-preservations/{preservation_id}` | `request_media_preservation(info_item_id, *, outputs, kind=None, info_source_id=None, refresh=False)`, `get_media_preservation(info_item_id, preservation_id)` |
 | Processing requests (SDK 5.27.0, archiver#662): [PROCESSING.md](PROCESSING.md) | `POST /processing-requests`, `GET /processing-requests/{request_id}` | `request_processing(processor, *, inputs, spec=None)`, `get_processing_request(request_id)` |
@@ -69,8 +69,8 @@ which calls the same core functions without these routes.
 | Deactivate a source binding | `DELETE /info-items/{id}/info-sources/{source_id}` | `deactivate_info_source_binding(info_item_id, info_source_id)` |
 | Replace an item's primary source (the swap) | `PUT /info-items/{id}/primary-source` | `replace_primary_source(info_item_id, info_source_id)` |
 | Delete an InfoItem | `DELETE /info-items/{id}` | `delete_info_item(info_item_id)` |
-| Author a top-level InfoSource | `POST /info-sources` | `create_info_source(url, source_specs)` |
-| Update InfoSource specs | `PATCH /info-sources/{id}/source-specs` | `update_info_source_specs(info_source_id, source_specs)` |
+| Author a top-level InfoSource | `POST /info-sources` | `create_info_source(url, source_specs)`; `[]` is not extracted (archiver#696) |
+| Update InfoSource specs | `PATCH /info-sources/{id}/source-specs` | `update_info_source_specs(info_source_id, source_specs)`; `[]` clears to not extracted, revoking a live item (archiver#696) |
 | Set or clear an InfoSource's capture policy | `PATCH /info-sources/{id}/capture-policy` | `set_capture_policy(info_source_id, policy)` (SDK 5.18.0, archiver#380) |
 | Set an InfoSource's fetch render mode and browser wait | `PATCH /info-sources/{id}/render` | `set_render(info_source_id, render, wait=UNSET, acknowledge_discontinuity=False)` (SDK 5.20.0, archiver#379; `wait` SDK 5.22.0, archiver#615) |
 | List an InfoSource's fetch discontinuities, newest first | `GET /info-sources/{id}/fetch-discontinuities?limit=&offset=` | `list_fetch_discontinuities(info_source_id, limit=None, offset=None)` (SDK 5.21.0, archiver#567) |
@@ -220,7 +220,9 @@ including a pre-rework document that still nests `active` (rejected, not silentl
 **Both policy PUTs store on any item but announce only an announceable one** (archiver#167): an
 active binding whose source has non-empty `source_specs`. Pause and cadence cannot change
 announceability, so on an unbound or spec-less item the write is stored and `info.registry` stays
-silent, with no tombstone and no generation bump. The first live announcement after a bind carries
+silent, with no tombstone and no generation bump. That includes a not-extracted media item
+(`source_specs: []`, archiver#696): `PUT …/watch-active` with `true` on one is stored and inert,
+not refused, so no write can make Watcher fetch its URL as a page. The first live announcement after a bind carries
 the stored policy, so configuring an item before binding it works.
 
 `PUT /info-items/{id}/watch-active` accepts `{active: bool}` — required, idempotent. **Two routes

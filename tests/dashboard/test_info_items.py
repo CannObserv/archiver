@@ -792,6 +792,28 @@ async def test_create_with_source_spec_creates_binding(client, session):
     assert len(bindings) == 1
 
 
+@pytest.mark.asyncio
+async def test_create_with_a_url_and_blank_specs_is_refused(client, session):
+    """Blank is not ``[]`` (archiver#696): a URL with an empty specs box would
+    otherwise bind a never-announced source by accident."""
+    r = await client.post(
+        _NEW_URL,
+        data={
+            "name": "Url Blank Specs",
+            "rep_fields": "{}",
+            "initial_url": "https://example.com/url-blank-specs",
+            "initial_source_specs": "",
+        },
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+    assert r.status_code == 422
+    assert "Enter a JSON array" in r.text
+    assert (
+        await session.scalar(select(InfoItem).where(InfoItem.name == "Url Blank Specs"))
+    ) is None
+
+
 # ---------------------------------------------------------------------------
 # GET /dashboard/info-items/{item_id}
 # ---------------------------------------------------------------------------
