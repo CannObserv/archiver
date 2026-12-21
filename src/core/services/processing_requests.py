@@ -22,8 +22,15 @@ co-core model and sent whole (``to_spec()``), so its defaults are filled.
 ``spec_fingerprint``). A repeat is answered from a request that is open (on the
 fingerprint computed at the request), stored (on the fact's own
 ``spec_fingerprint``: Processor's word, never a local one; an ``empty`` outcome
-included). A failure never answers (archiver#694): any failure, and an abandon,
-lets a repeat issue again.
+included), or failed with a **verdict** (archiver#704): ``extraction_error`` from a
+Processor that names its build (``processor_version``, on the request's own
+fingerprint). Processor split the give-up out as ``attempts_exhausted`` in co-core
+0.54.13 (processor#224), and the same release put ``processor_version`` on every
+failure (processor#225), so its presence marks a post-split verdict: the same
+inputs and spec fail the same way again. A pre-split ``extraction_error`` (no
+``processor_version``) may be a give-up after strikes (archiver#694), so it, every
+other failure and an abandon let a repeat issue again. Stored outranks open, open
+outranks a verdict.
 
 **Off unless switched on.** ``ARCHIVER_PROCESSING_ISSUANCE`` is set only in
 ``deploy/archiver.service``. While it is off a request is recorded ``queued``
@@ -146,6 +153,9 @@ STATE_STORED = "stored"
 STATE_FAILED = "failed"
 STATE_ABANDONED = "abandoned"
 OPEN_STATES = frozenset({STATE_QUEUED, STATE_REQUESTED})
+VERDICT_FAILURES = frozenset({"extraction_error"})
+"""Failures that are an answer: the same inputs and spec fail the same way again.
+Cached only with ``processor_version`` set (archiver#704); see ``_cached``."""
 
 REASON_NO_FACT = "no_fact_before_horizon"
 REASON_SUPERSEDED = "no_fact_after_a_later_answer"
@@ -393,11 +403,11 @@ async def _envelope_source(session: AsyncSession, digest: str) -> tuple[ULID, st
 async def _cached(
     session: AsyncSession, processor: str, digests: list[str], fingerprint: str
 ) -> ProcessingRequest | None:
-    """The request that already answers this key: stored, then open.
+    """The request that already answers this key: stored, then open, then a verdict.
 
-    No failure answers (archiver#694). Processor's ``extraction_error`` is both a
-    deterministic refusal and a give-up after strikes (timeouts, OOM kills), told
-    apart only by free text, so a repeat after any failure issues again.
+    A verdict is a failed ``extraction_error`` carrying ``processor_version``: from
+    a post-split Processor, where a give-up is ``attempts_exhausted`` (archiver#704).
+    Without it, the failure may be a give-up (archiver#694) and answers nothing.
     """
     rows = (
         await session.execute(
@@ -414,12 +424,18 @@ async def _cached(
                         ProcessingRequest.state == STATE_STORED,
                         ProcessingRequest.fact_spec_fingerprint == fingerprint,
                     ),
+                    and_(
+                        ProcessingRequest.state == STATE_FAILED,
+                        ProcessingRequest.reason.in_(VERDICT_FAILURES),
+                        ProcessingRequest.processor_version.is_not(None),
+                        ProcessingRequest.spec_fingerprint == fingerprint,
+                    ),
                 ),
             )
             .order_by(ProcessingRequest.created_at.desc(), ProcessingRequest.request_id.desc())
         )
     ).scalars()
-    rank = {STATE_STORED: 0, STATE_REQUESTED: 1, STATE_QUEUED: 1}
+    rank = {STATE_STORED: 0, STATE_REQUESTED: 1, STATE_QUEUED: 1, STATE_FAILED: 2}
     return min(rows, key=lambda r: rank[r.state], default=None)
 
 
@@ -771,6 +787,7 @@ async def apply_processing_failed(
     if request.state != STATE_STORED and latest.command_id == command.command_id:
         request.reason = fact.reason
         request.detail = fact.detail
+        request.processor_version = fact.processor_version
         _close_request(request, STATE_FAILED)
     await dispatch(session, environ=environ)
     return request

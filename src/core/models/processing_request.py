@@ -50,6 +50,9 @@ class ProcessingRequest(Base):
     which outranks any failure or abandon: the output's
     digest, URI, size and type, ``processor_version`` (recorded, never keyed) and
     the fact's own ``spec_fingerprint``, which is what a cache hit matches on.
+    A terminal failure records its ``reason``, ``detail`` and ``processor_version``:
+    a failed ``extraction_error`` with a ``processor_version`` is a cached verdict
+    (archiver#704).
     """
 
     __tablename__ = "processing_requests"
