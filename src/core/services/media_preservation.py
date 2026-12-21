@@ -62,6 +62,17 @@ the host resumes (on the next request, fact or reaper sweep). The reaper returns
 a preservation whose command it abandons on a suspended host to ``queued``
 instead of re-issuing it.
 
+**A caller's ``kind`` is checked against what came back** (archiver#699). The
+caller asserts ``kind`` and Archiver files ``full`` under the stem it names, but
+Replicator never receives it: it reads the bytes. ``kind_contradiction`` reads the
+stored outputs for evidence against it: ``full`` stored with a ``video/*`` or
+``audio/*`` type of the other kind, or ``audio_track`` closed ``not_applicable``,
+``source_is_audio`` under ``video``. ``fetched`` is not evidence: one video
+preservation fetches an mp3 beside its mp4. The file is already written, so this
+flags and never refuses: ``apply_media_stored`` logs it at WARNING and every reader
+shows it (``PreservationView.kind_mismatch``). Derived on read, so a row stored
+before this check is judged too.
+
 **Never capped.** ``content.media`` is a command stream, so it stays out of the
 publisher's ``trim_topics`` (broker#185: never XTRIMmed).
 
@@ -75,7 +86,7 @@ import logging
 import os
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from co_core.pure.adapters.bus.streams import CONTENT_MEDIA
 from co_core.pure.models.changes import (
@@ -150,6 +161,8 @@ _COVERING_STATUSES = frozenset({"stored", "not_applicable"})
 
 REASON_NO_FACT = "no_fact_before_horizon"
 """The reaper's local reason, capture's and replication's token for the same thing."""
+REASON_SOURCE_IS_AUDIO = "source_is_audio"
+"""Replicator's ``not_applicable`` reason for ``audio_track`` on an audio-only source."""
 
 # pg_advisory_xact_lock's key for every media write that reads the in-flight
 # count or the queue. One key: the traffic is a backfill's, not a hot path.
@@ -441,6 +454,50 @@ class PreservationView(NamedTuple):
     outputs: dict[str, MediaOutput]
     latest: MediaCommand | None
     held_by: str | None = None
+
+    @property
+    def kind_mismatch(self) -> str | None:
+        """How the stored outputs contradict the caller's ``kind`` (#699), else ``None``."""
+        return kind_contradiction(self.preservation.kind, self.outputs)
+
+
+class _Reported(Protocol):
+    """What ``kind_contradiction`` reads of an output: a row, or a fact's entry."""
+
+    status: str | None
+    reason: str | None
+    media_type: str | None
+
+
+_KIND_TYPES = frozenset({"video", "audio"})
+
+
+def kind_contradiction(kind: str | None, outputs: Mapping[str, _Reported]) -> str | None:
+    """Name the evidence in ``outputs`` against the caller's ``kind``, or ``None``.
+
+    Two signs, each a fact about the bytes: ``full`` stored with a ``video/*`` or
+    ``audio/*`` type of the other kind, and ``audio_track`` closed
+    ``not_applicable``/``source_is_audio`` under ``video``. Anything else (no
+    ``kind``, ``full`` not stored or typed outside the two) is no evidence.
+    """
+    if kind is None:
+        return None
+    found = []
+    full = outputs.get(OUTPUT_FULL)
+    if full is not None and full.status == "stored" and full.media_type:
+        family = full.media_type.split("/", 1)[0]
+        if family in _KIND_TYPES and family != kind:
+            found.append(f"full was stored as {full.media_type}")
+    track = outputs.get(OUTPUT_AUDIO_TRACK)
+    if (
+        kind == "video"
+        and track is not None
+        and (track.status, track.reason) == ("not_applicable", REASON_SOURCE_IS_AUDIO)
+    ):
+        found.append(f"audio_track was not applicable ({REASON_SOURCE_IS_AUDIO})")
+    if not found:
+        return None
+    return f"asked as {kind}, but " + "; ".join(found)
 
 
 async def view(session: AsyncSession, preservation: MediaPreservation) -> PreservationView:
@@ -808,8 +865,26 @@ async def apply_media_stored(
                 "outputs": {o.output: o.status for o in fact.outputs},
             },
         )
+        _warn_on_kind(preservation, command.command_id, fact.outputs)
     await dispatch(session, environ=environ)
     return preservation
+
+
+def _warn_on_kind(
+    preservation: MediaPreservation, command_id: str, outputs: Sequence[MediaOutputResult]
+) -> None:
+    mismatch = kind_contradiction(preservation.kind, {o.output: o for o in outputs})
+    if mismatch is None:
+        return
+    logger.warning(
+        "Media kind contradicted by the stored bytes; filed under the asked kind's stem",
+        extra={
+            "command_id": command_id,
+            "preservation_id": str(preservation.preservation_id),
+            "kind": preservation.kind,
+            "kind_mismatch": mismatch,
+        },
+    )
 
 
 async def apply_media_failed(

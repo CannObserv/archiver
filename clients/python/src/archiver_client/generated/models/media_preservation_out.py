@@ -9,6 +9,7 @@ from attrs import field as _attrs_field
 from dateutil.parser import isoparse
 
 from ..models.media_preservation_out_state import MediaPreservationOutState
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.media_output_out import MediaOutputOut
@@ -49,6 +50,9 @@ class MediaPreservationOut:
             sent; the rest are closed.
         tools (MediaPreservationOutToolsType0 | None): Tool versions the stored fact reported.
         url (str): The source URL fetched, as it was at the request.
+        kind_mismatch (None | str | Unset): How the stored outputs contradict `kind`, or null: `full` stored as the
+            other kind's media type, or `audio_track` not applicable (`source_is_audio`) under `video`. `full` is already
+            filed under `kind`'s stem; this flags it.
     """
 
     attempt: int | None
@@ -69,6 +73,7 @@ class MediaPreservationOut:
     state: MediaPreservationOutState
     tools: MediaPreservationOutToolsType0 | None
     url: str
+    kind_mismatch: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -145,6 +150,12 @@ class MediaPreservationOut:
 
         url = self.url
 
+        kind_mismatch: None | str | Unset
+        if isinstance(self.kind_mismatch, Unset):
+            kind_mismatch = UNSET
+        else:
+            kind_mismatch = self.kind_mismatch
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -169,6 +180,8 @@ class MediaPreservationOut:
                 "url": url,
             }
         )
+        if kind_mismatch is not UNSET:
+            field_dict["kind_mismatch"] = kind_mismatch
 
         return field_dict
 
@@ -323,6 +336,15 @@ class MediaPreservationOut:
 
         url = d.pop("url")
 
+        def _parse_kind_mismatch(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        kind_mismatch = _parse_kind_mismatch(d.pop("kind_mismatch", UNSET))
+
         media_preservation_out = cls(
             attempt=attempt,
             closed_at=closed_at,
@@ -342,6 +364,7 @@ class MediaPreservationOut:
             state=state,
             tools=tools,
             url=url,
+            kind_mismatch=kind_mismatch,
         )
 
         media_preservation_out.additional_properties = d

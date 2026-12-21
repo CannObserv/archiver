@@ -130,6 +130,30 @@ async def test_get_reads_one_back(client):
     assert str(out.outputs[0].status) == "stored"
 
 
+async def test_get_reads_a_kind_mismatch(client):
+    """archiver#699, SDK 5.28.0: the server's verdict on the caller's ``kind``."""
+    body = _preservation("stored", [_output("full", "stored")])
+    body["kind_mismatch"] = "asked as video, but full was stored as audio/mpeg"
+    with respx.mock:
+        respx.get(f"{URL}/{PRESERVATION}").mock(return_value=httpx.Response(200, json=body))
+
+        out = await client.get_media_preservation(ITEM, PRESERVATION)
+
+    assert out.kind_mismatch == body["kind_mismatch"]
+
+
+async def test_a_server_before_the_kind_check_still_parses(client):
+    """A 4.62 server sends no ``kind_mismatch``: optional, so the read still works."""
+    with respx.mock:
+        respx.get(f"{URL}/{PRESERVATION}").mock(
+            return_value=httpx.Response(200, json=_preservation("stored"))
+        )
+
+        out = await client.get_media_preservation(ITEM, PRESERVATION)
+
+    assert not out.kind_mismatch
+
+
 async def test_get_of_a_missing_one_raises_not_found(client):
     envelope = {"detail": {"kind": "lookup", "message": "not found", "errors": [], "data": None}}
     with respx.mock:

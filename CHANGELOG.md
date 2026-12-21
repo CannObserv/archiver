@@ -20,6 +20,15 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.63.0 (2026-12-21)
+
+[both] **A media preservation flags a `kind` the stored bytes contradict** (archiver#699, from the #693 review). `kind` is the caller's assertion and names `full`'s stem before the fetch; Replicator never receives it. Nothing compared the two, so a `kind: video` request on an audio URL filed `full` under a video stem and still read `stored`. No migration: the verdict is derived from the stored outputs on read, so existing rows are judged too (production's five agree). **SDK 5.28.0** (tag `sdk-v5.28.0` after merge). Contract: [docs/MEDIA.md](docs/MEDIA.md).
+
+- **API:** `GET …/media-preservations/{preservation_id}` (and the POST's body) carries `kind_mismatch`: null, or the evidence: `full` stored as the other kind's `video/*`/`audio/*` type, or `audio_track` `not_applicable` (`source_is_audio`) under `video`. A flag only; nothing is refused or re-filed.
+- **SDK:** `MediaPreservationOut.kind_mismatch`, optional, so a 4.62 server's response still parses.
+- **Service:** `apply_media_stored` logs a WARNING when the first success contradicts the kind.
+- **Dashboard:** the item's Media row shows a `kind mismatch` warning line.
+
 ## v4.62.0 (2026-12-21)
 
 [service] **Media preservation honours domain suspension** (archiver#697, from the #693 review). A paused or archived Domain used to stop Watcher's schedule for its host while a media request for a URL on it was still sent. Replicator has no notion of suspension and yt-dlp is unpaced, so Archiver decides when it issues. No migration. **SDK unchanged** (5.27.0): the regenerated route description is the only SDK diff. Contract: [docs/MEDIA.md](docs/MEDIA.md).

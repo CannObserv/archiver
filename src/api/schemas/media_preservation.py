@@ -68,6 +68,14 @@ class MediaPreservationOut(BaseModel):
     info_source_id: str
     url: str = Field(description="The source URL fetched, as it was at the request.")
     kind: str | None
+    kind_mismatch: str | None = Field(
+        default=None,
+        description=(
+            "How the stored outputs contradict `kind`, or null: `full` stored as the "
+            "other kind's media type, or `audio_track` not applicable (`source_is_audio`) "
+            "under `video`. `full` is already filed under `kind`'s stem; this flags it."
+        ),
+    )
     refresh: bool
     state: Literal["queued", "requested", "stored", "failed", "abandoned"] = Field(
         description=(

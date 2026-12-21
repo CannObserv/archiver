@@ -74,6 +74,7 @@ def media_preservation_to_out(v: PreservationView) -> MediaPreservationOut:
         info_source_id=str(p.info_source_id),
         url=p.url,
         kind=p.kind,
+        kind_mismatch=v.kind_mismatch,
         refresh=p.refresh,
         state=p.state,
         reason=p.reason,

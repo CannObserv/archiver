@@ -284,6 +284,51 @@ async def test_a_stored_preservation_lists_each_output_with_its_status(client, s
 
 
 @pytest.mark.asyncio
+async def test_a_stored_preservation_whose_kind_the_bytes_contradict_says_so(client, session):
+    """archiver#699: `full` is filed under the kind's stem, so a wrong kind is flagged."""
+    item, source = await _item(session, "Media kind mismatch")
+    stored = _preservation(item, source, "stored", outputs=["full"], kind="video")
+    session.add(stored)
+    await session.flush()
+    session.add(
+        MediaOutput(
+            preservation_id=stored.preservation_id,
+            output="full",
+            status="stored",
+            media_type="audio/mpeg",
+        )
+    )
+    await session.flush()
+
+    row = _block(await _section(client, item), stored.preservation_id)
+
+    assert 'data-reading="stored"' in row
+    assert "data-kind-mismatch" in row
+    assert "audio/mpeg" in row
+
+
+@pytest.mark.asyncio
+async def test_a_stored_preservation_whose_kind_agrees_shows_no_mismatch(client, session):
+    item, source = await _item(session, "Media kind agrees")
+    stored = _preservation(item, source, "stored", outputs=["full"], kind="video")
+    session.add(stored)
+    await session.flush()
+    session.add(
+        MediaOutput(
+            preservation_id=stored.preservation_id,
+            output="full",
+            status="stored",
+            media_type="video/mp4",
+        )
+    )
+    await session.flush()
+
+    row = _block(await _section(client, item), stored.preservation_id)
+
+    assert "data-kind-mismatch" not in row
+
+
+@pytest.mark.asyncio
 async def test_a_failed_preservation_shows_its_reason_and_detail(client, session):
     item, source = await _item(session, "Media failed")
     failed = _preservation(

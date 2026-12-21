@@ -16,6 +16,10 @@
   digest and type, never its bytes: reading them is a bucket read and a hash
   check per render.
 
+  A preservation's `kind_mismatch` (archiver#699) is the service's verdict on
+  the caller's `kind` against the stored outputs: a warning line under the
+  reading, in any state. It flags; nothing is refused or moved.
+
   A cache answer is the same request: the API's 200 writes nothing, so a
   repeat never adds a row (docs/PROCESSING.md § The request).
 #}
@@ -77,6 +81,9 @@
           </td>
           <td class="data-table__cell">
             {{ reading_line(row) }}
+            {%- if row.kind_mismatch %}
+            <p class="text-sm" style="margin:var(--space-1) 0 0;" data-kind-mismatch><span class="badge badge--warning">kind mismatch</span> {{ row.kind_mismatch }}.{% if "full" in p.outputs %} <code>full</code> is filed under the {{ p.kind }} stem.{% endif %}</p>
+            {%- endif %}
             {{ closing(p, row) }}
           </td>
         </tr>

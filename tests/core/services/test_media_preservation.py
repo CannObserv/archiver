@@ -5,10 +5,11 @@ listing its outputs; one rendered stem per kept output (§4); ``media_stored``
 always closes the command, and a ``media_failed`` closes it only when terminal (§6).
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from co_core.pure.models.changes import MediaFailedEvent, MediaStoredEvent
+from co_core.pure.models.changes import MediaFailedEvent, MediaOutputResult, MediaStoredEvent
 from sqlalchemy import func, select
 from ulid import ULID
 
@@ -609,6 +610,96 @@ async def test_partial_success_keeps_each_outputs_status(session):
         "analysis-audio/1": ("stored", None),
     }
     assert preservation.state == "stored"
+
+
+# --- the kind the caller asserted, against what came back (#699) ---
+
+
+def _reported(**by_output: dict) -> dict[str, MediaOutputResult]:
+    return {name: MediaOutputResult(output=name, **fields) for name, fields in by_output.items()}
+
+
+AUDIO_FULL = {"status": "stored", "media_type": "audio/mpeg"}
+VIDEO_FULL = {"status": "stored", "media_type": "video/mp4"}
+NO_VIDEO = {"status": "not_applicable", "reason": "source_is_audio"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "outputs", "named"),
+    [
+        ("video", _reported(full=AUDIO_FULL), "audio/mpeg"),
+        ("audio", _reported(full=VIDEO_FULL), "video/mp4"),
+        ("video", _reported(audio_track=NO_VIDEO), "source_is_audio"),
+    ],
+)
+def test_a_kind_the_reported_bytes_contradict_is_named(kind, outputs, named):
+    contradiction = mp.kind_contradiction(kind, outputs)
+
+    assert contradiction is not None
+    assert kind in contradiction
+    assert named in contradiction
+
+
+@pytest.mark.parametrize(
+    ("kind", "outputs"),
+    [
+        # Production's own video row: fetched an mp3 and an mp4, filed the mp4.
+        (
+            "video",
+            _reported(full=VIDEO_FULL, audio_track={"status": "stored", "media_type": "audio/mp4"}),
+        ),
+        ("audio", _reported(full=AUDIO_FULL, audio_track=NO_VIDEO)),
+        ("video", _reported(full={"status": "failed", "reason": "media_too_large"})),
+        ("video", _reported(full={"status": "stored", "media_type": "application/octet-stream"})),
+        ("video", _reported(full={"status": "stored"})),
+        (None, _reported(**{"analysis-audio/1": {"status": "stored", "media_type": "audio/ogg"}})),
+        ("video", {}),
+    ],
+)
+def test_no_contradiction_without_evidence_against_the_kind(kind, outputs):
+    assert mp.kind_contradiction(kind, outputs) is None
+
+
+async def test_a_contradicted_kind_still_stores_and_is_flagged(session, caplog):
+    """The file is already written under the kind's stem: flag it, never refuse."""
+    item, _ = await _item(session)
+    await _assign(session, item)
+    preservation, _ = await _request(session, item, outputs=["full"], kind="video")
+    [command] = await _commands(session, preservation)
+    full = {
+        "output": "full",
+        "status": "stored",
+        "content_fingerprint": SHA,
+        "uri": "gs://co-gcs-publication/media/x.mp3",
+        "media_type": "audio/mpeg",
+        "size_bytes": 4096,
+        "source_sha256": SHA,
+        "method": "fetched",
+    }
+
+    with caplog.at_level(logging.WARNING, logger=mp.__name__):
+        await mp.apply_media_stored(
+            session, _stored(command.command_id, outputs=[full]), environ=ON
+        )
+
+    assert preservation.state == "stored"
+    [warned] = [r for r in caplog.records if "kind" in r.getMessage()]
+    assert warned.levelno == logging.WARNING
+    assert (warned.kind, warned.preservation_id) == ("video", str(preservation.preservation_id))
+    assert "audio/mpeg" in warned.kind_mismatch
+    assert (await mp.view(session, preservation)).kind_mismatch == warned.kind_mismatch
+
+
+async def test_an_agreeing_kind_stores_without_a_warning(session, caplog):
+    item, _ = await _item(session)
+    preservation, _ = await _request(session, item)
+    [command] = await _commands(session, preservation)
+
+    with caplog.at_level(logging.WARNING, logger=mp.__name__):
+        await mp.apply_media_stored(session, _stored(command.command_id), environ=ON)
+
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert (await mp.view(session, preservation)).kind_mismatch is None
 
 
 async def test_a_non_terminal_failure_leaves_the_command_open(session):
