@@ -30,6 +30,7 @@ from src.core.models import (
     ProcessingCommand,
     ProcessingRequest,
 )
+from src.core.models.domain import Domain
 from src.core.services import media_preservation as mp
 from src.core.services import processing_requests as pr
 from src.dashboard.routes.info_items import MEDIA_CAP
@@ -189,6 +190,25 @@ async def test_a_queued_preservation_with_issuance_on_waits_on_the_services_coun
 
     assert 'data-reading="waiting"' in row
     assert "Waiting for a free slot: 1 of 2 commands open." in row
+
+
+@pytest.mark.asyncio
+async def test_a_queued_preservation_on_a_suspended_host_reads_held(client, session, monkeypatch):
+    """archiver#697: dispatch skips it, so the row names the host, not the slot count."""
+    monkeypatch.setenv(mp.ISSUANCE_ENV, "1")
+    item, source = await _item(session, "Media held")
+    host = f"h{ULID()}.example".lower()
+    session.add(Domain(name=host, is_active=False))
+    source.domain_name = host
+    queued = _preservation(item, source, "queued")
+    session.add(queued)
+    await session.flush()
+
+    row = _block(await _section(client, item), queued.preservation_id)
+
+    assert 'data-reading="held"' in row
+    assert f'href="/dashboard/domains/{host}"' in row
+    assert "Waiting for a free slot" not in row
 
 
 @pytest.mark.asyncio

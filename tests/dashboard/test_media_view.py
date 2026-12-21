@@ -65,6 +65,15 @@ def test_a_queued_preservation_with_issuance_on_waits_on_the_cap_it_reports():
     assert (row.throttle.open_commands, row.throttle.max_in_flight) == (2, 2)
 
 
+def test_a_queued_preservation_held_by_a_suspended_host_says_so_not_the_cap():
+    """archiver#697: dispatch skips it until the host resumes, so it is not waiting on a slot."""
+    row = mv.preservation_row(
+        PreservationView(_preservation("queued"), {}, None, held_by="tvw.org"), ON, now=NOW
+    )
+    assert row.reading == mv.HELD
+    assert row.held_by == "tvw.org"
+
+
 def test_a_requested_preservation_inside_the_horizon_is_in_flight():
     assert _row(_preservation("requested"), _media_command(timedelta(hours=2))).reading == (
         mv.REQUESTED
