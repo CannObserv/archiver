@@ -1468,6 +1468,7 @@ _UNION_CASES = [
                     "method": "copy",
                     "reason": None,
                     "detail": None,
+                    "kept_uri": None,  # co-core 0.54.12 (cannobserv#884)
                 }
             ],
         ),

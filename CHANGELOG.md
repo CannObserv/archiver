@@ -20,6 +20,16 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.64.0 (2026-12-21)
+
+[both] **Media preservation keeps each kept original in the permanent store** (archiver#700, option D, #693 decision 7). For media, the publication bucket was the only copy of `full`, `audio_track` and `audio_rendition`. Archiver now asks Replicator to keep each one in its permanent, content-addressed store as well, and records where. **Migration `e30ea13b876d`** (expand-only: `media_outputs.kept_uri`, nullable). **SDK 5.29.0** (tag `sdk-v5.29.0` after merge). co-core floor **0.54.13**. Contract: [docs/MEDIA.md](docs/MEDIA.md).
+
+- **Command:** every `content.media` command naming a kept output sends `keep_originals: true`, `kept_storage_class` null (the bucket default, STANDARD). No request field and no knob: retention is the issuer's policy. A Replicator before replicator#388 decodes it away, so this ships ahead of it with no flag day.
+- **API:** each `outputs[]` entry on `GET …/media-preservations/{preservation_id}` (and the POST's body) carries `kept_uri`: the permanent copy as Replicator reported it, or null. Independent of `status`.
+- **SDK:** `MediaOutputOut.kept_uri`, optional, so an older server's response still parses.
+- **Coverage unchanged:** a stored preservation without kept copies still answers a `refresh=false` repeat.
+- **Dashboard:** the item's Media row names each output's permanent copy.
+
 ## v4.63.0 (2026-12-21)
 
 [both] **A media preservation flags a `kind` the stored bytes contradict** (archiver#699, from the #693 review). `kind` is the caller's assertion and names `full`'s stem before the fetch; Replicator never receives it. Nothing compared the two, so a `kind: video` request on an audio URL filed `full` under a video stem and still read `stored`. No migration: the verdict is derived from the stored outputs on read, so existing rows are judged too (production's five agree). **SDK 5.28.0** (tag `sdk-v5.28.0` after merge). Contract: [docs/MEDIA.md](docs/MEDIA.md).

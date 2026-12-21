@@ -134,6 +134,7 @@ async def test_a_new_request_is_accepted_and_queued_while_issuance_is_off(client
             "method": None,
             "reason": None,
             "detail": None,
+            "kept_uri": None,
         }
     ]
     assert await _media_commands(session) == 0
@@ -323,6 +324,45 @@ async def test_get_reads_back_what_the_stored_fact_reported(client, session, mon
     assert output["media_type"] == "audio/ogg"
     assert output["size_bytes"] == 1024
     assert body["kind_mismatch"] is None
+
+
+async def test_get_reads_back_each_outputs_kept_copy(client, session, monkeypatch):
+    """archiver#700: the permanent copy's URI, as Replicator reported it."""
+    monkeypatch.setenv(mp.ISSUANCE_ENV, "1")
+    item, _ = await _item(session)
+    await _assign(session, item)
+    created = (await _post(client, item.info_item_id, outputs=["full"], kind="video")).json()
+    kept = f"gs://co-gcs-replicator/blobs/{SHA}.bin"
+    await mp.apply_media_stored(
+        session,
+        MediaStoredEvent(
+            occurred_at=datetime(2026, 12, 19, 12, 0, tzinfo=UTC),
+            command_id=created["command_id"],
+            url=created["url"],
+            info_source_id=created["info_source_id"],
+            tools={},
+            fetched=[],
+            outputs=[
+                {
+                    "output": "full",
+                    "status": "stored",
+                    "content_fingerprint": SHA,
+                    "media_type": "video/mp4",
+                    "kept_uri": kept,
+                }
+            ],
+        ),
+        environ={mp.ISSUANCE_ENV: "1"},
+    )
+    await session.commit()
+
+    resp = await client.get(
+        f"{_url(item.info_item_id)}/{created['preservation_id']}", headers=HEADERS
+    )
+
+    assert resp.status_code == 200, resp.text
+    [output] = resp.json()["outputs"]
+    assert output["kept_uri"] == kept
 
 
 async def test_get_names_a_kind_the_stored_bytes_contradict(client, session, monkeypatch):

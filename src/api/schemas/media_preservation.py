@@ -58,6 +58,15 @@ class MediaOutputOut(BaseModel):
     method: str | None = Field(description="How it was made, e.g. `copied`, `encoded`.")
     reason: str | None
     detail: str | None
+    kept_uri: str | None = Field(
+        default=None,
+        description=(
+            "The output's copy in Replicator's permanent store "
+            "(`gs://<bucket>/blobs/<sha256>.bin`), as reported, or null when none was "
+            "kept. Independent of `status`: a `failed` output whose destination copy "
+            "failed may still have one."
+        ),
+    )
 
 
 class MediaPreservationOut(BaseModel):

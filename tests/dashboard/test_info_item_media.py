@@ -284,6 +284,36 @@ async def test_a_stored_preservation_lists_each_output_with_its_status(client, s
 
 
 @pytest.mark.asyncio
+async def test_a_stored_output_names_its_permanent_copy(client, session):
+    """archiver#700: a kept output has two copies, the cohort's and the publication."""
+    item, source = await _item(session, "Media kept")
+    stored = _preservation(item, source, "stored", outputs=["full", "audio_track"])
+    session.add(stored)
+    await session.flush()
+    kept = f"gs://co-gcs-replicator/blobs/{DIGEST}.bin"
+    session.add_all(
+        [
+            MediaOutput(
+                preservation_id=stored.preservation_id,
+                output="full",
+                status="stored",
+                media_type="video/mp4",
+                kept_uri=kept,
+            ),
+            MediaOutput(
+                preservation_id=stored.preservation_id, output="audio_track", status="stored"
+            ),
+        ]
+    )
+    await session.flush()
+
+    row = _block(await _section(client, item), stored.preservation_id)
+
+    assert row.count("data-kept-uri") == 1
+    assert kept in row
+
+
+@pytest.mark.asyncio
 async def test_a_stored_preservation_whose_kind_the_bytes_contradict_says_so(client, session):
     """archiver#699: `full` is filed under the kind's stem, so a wrong kind is flagged."""
     item, source = await _item(session, "Media kind mismatch")

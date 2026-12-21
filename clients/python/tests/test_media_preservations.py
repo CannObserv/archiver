@@ -1,4 +1,4 @@
-"""Media preservation through the SDK (archiver#662, SDK 5.26.0)."""
+"""Media preservation through the SDK (archiver#662, SDK 5.26.0; kept_uri 5.29.0, #700)."""
 
 import json
 
@@ -128,6 +128,20 @@ async def test_get_reads_one_back(client):
 
     assert str(out.state) == "stored"
     assert str(out.outputs[0].status) == "stored"
+
+
+async def test_get_reads_each_outputs_kept_copy(client):
+    """archiver#700, SDK 5.29.0: the permanent copy, as Replicator reported it."""
+    kept = "gs://co-gcs-replicator/blobs/" + "a" * 64 + ".bin"
+    full = _output("full", "stored") | {"kept_uri": kept}
+    body = _preservation("stored", [full, _output("analysis-audio/1", "stored")])
+    with respx.mock:
+        respx.get(f"{URL}/{PRESERVATION}").mock(return_value=httpx.Response(200, json=body))
+
+        out = await client.get_media_preservation(ITEM, PRESERVATION)
+
+    assert out.outputs[0].kept_uri == kept
+    assert not out.outputs[1].kept_uri
 
 
 async def test_get_reads_a_kind_mismatch(client):

@@ -76,6 +76,8 @@ class OutputLine:
     status: str | None
     reason: str | None
     detail: str | None
+    #: The permanent copy Replicator reported (archiver#700), else ``None``.
+    kept_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,7 @@ def preservation_row(
             status=reported.status if reported else None,
             reason=reported.reason if reported else None,
             detail=reported.detail if reported else None,
+            kept_uri=reported.kept_uri if reported else None,
         )
         for name in preservation.outputs
         for reported in (view.outputs.get(name),)

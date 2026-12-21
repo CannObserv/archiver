@@ -118,6 +118,7 @@ def _media_output_to_out(name: str, row: MediaOutput | None) -> MediaOutputOut:
         method=row.method,
         reason=row.reason,
         detail=row.detail,
+        kept_uri=row.kept_uri,
     )
 
 

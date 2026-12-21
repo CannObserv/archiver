@@ -57,3 +57,12 @@ def test_co_core_carries_the_media_and_processing_contract() -> None:
     assert {"audio_features", "align"} <= set(typing.get_args(processors))
     assert "algorithm_version" in FeaturesSpec().to_spec()
     assert "algorithm_version" in AlignSpec().to_spec()
+
+
+def test_co_core_carries_the_kept_originals_fields() -> None:
+    """archiver#700 builds on cannobserv#884 (0.54.12): the command's opt-in and the
+    fact's ``kept_uri``. 0.54.13 adds ``attempts_exhausted`` (cannobserv#887, #704)."""
+    command = changes.ContentMediaCommandEmit.model_fields
+    assert {"keep_originals", "kept_storage_class"} <= set(command)
+    assert "kept_uri" in changes.MediaOutputResult.model_fields
+    assert "processor_version" in changes.ProcessingFailedEvent.model_fields
