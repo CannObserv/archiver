@@ -7,6 +7,7 @@ stored JSON output (an alignment) inline when the reader can fetch it.
 """
 
 import json
+from datetime import UTC, datetime
 from typing import get_args
 
 import pytest
@@ -16,6 +17,7 @@ from co_core.pure.align.models import (
     AUDIO_ENVELOPE_MEDIA_TYPE,
 )
 from co_core.pure.align.spec import AlignSpec, FeaturesSpec
+from co_core.pure.models.changes import ProcessingFailedEvent
 from co_core.pure.util.hashing import sha256
 from sqlalchemy import func, select
 from ulid import ULID
@@ -196,6 +198,40 @@ async def test_a_repeat_is_answered_by_the_same_request(client, session):
 
     assert again.status_code == 200, again.text
     assert again.json()["request_id"] == first.json()["request_id"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "processor_version", "status"),
+    [
+        ("extraction_error", "0.54.13+1", 200),  # a verdict (archiver#704)
+        ("attempts_exhausted", "0.54.13+1", 202),  # a give-up
+        ("extraction_error", None, 202),  # pre-split: may be a give-up (archiver#694)
+    ],
+)
+async def test_a_repeat_after_a_failure_is_answered_only_by_a_verdict(
+    client, session, monkeypatch, reason, processor_version, status
+):
+    monkeypatch.setenv(pr.ISSUANCE_ENV, "1")
+    await _analysis_copy(session)
+    first = (await _post(client)).json()
+    await pr.apply_processing_failed(
+        session,
+        ProcessingFailedEvent(
+            occurred_at=datetime(2026, 12, 21, 12, 0, tzinfo=UTC),
+            command_id=first["command_id"],
+            info_source_id=str(ULID()),
+            reason=reason,
+            terminal=True,
+            processor_version=processor_version,
+        ),
+        environ={pr.ISSUANCE_ENV: "1"},
+    )
+    await session.commit()
+
+    again = await _post(client)
+
+    assert again.status_code == status, again.text
+    assert (again.json()["request_id"] == first["request_id"]) is (status == 200)
 
 
 @pytest.mark.parametrize(
