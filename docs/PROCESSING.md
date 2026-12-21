@@ -42,12 +42,21 @@ fingerprint). **200** returns a request that already answers, and writes nothing
   raised) or differs from Archiver's (a co-core skew) never answers from the cache: each repeat
   runs again.
 
-**A failure never answers** (#694): any failure, and an abandon, lets a repeat issue again, with
-**202** and a new request. Processor's `extraction_error` is both a deterministic refusal (an
-`align` miss: "no alignment") and a give-up after three strikes (child timeouts, crashes, OOM
-kills), told apart only by free text. A cached give-up would be a permanent miss for a load
-blip. A real "no alignment" now reruns on each repeat, about 1 s per `align`. Refusals may be
-cached again once co-core gives the give-up its own reason (CannObserv/processor#224).
+**A verdict answers; a give-up never does** (#704, after #694). Since co-core 0.54.13 Processor
+tells them apart: a give-up after three strikes (child timeouts, crashes, OOM kills) is
+`attempts_exhausted`, and `extraction_error` is a verdict only (an `align` miss: "no alignment";
+CannObserv/processor#224). The same release puts `processor_version` on every failure fact
+(CannObserv/processor#225), and Archiver records it on the failed request.
+
+- **A verdict answers with 200:** a `failed` request whose reason is `extraction_error` **and**
+  whose `processor_version` is set, matched on the fingerprint computed at its request. The same
+  inputs and spec fail the same way again, so a repeat isn't rerun.
+- **Anything else issues again, with 202 and a new request:** `attempts_exhausted` (a cached
+  give-up would be a permanent miss for a load blip), every other failure, an abandon, and an
+  `extraction_error` with no `processor_version`. That last is a pre-split fact, which may be a
+  give-up (#694). Production held no failed request when this shipped (2026-12-21).
+- **Order:** stored, then open, then a verdict.
+
 `processor_version` is recorded, never keyed.
 
 Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An

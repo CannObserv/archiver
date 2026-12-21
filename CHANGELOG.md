@@ -20,6 +20,13 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.65.0 (2026-12-21)
+
+[service] **A processing verdict answers a repeat again** (archiver#704, after #694). Processor now tells a give-up (`attempts_exhausted`) from a verdict (`extraction_error`) and names its build on every failure (co-core 0.54.13; CannObserv/processor#224, #225, live 2026-12-20). No migration. **SDK unchanged** (5.29.0): the regenerated route description is the only SDK diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
+
+- **API:** `POST /processing-requests` answers **200** from a `failed` request whose reason is `extraction_error` and whose `processor_version` is set (a post-split verdict), on the same spec fingerprint; nothing is written. `attempts_exhausted`, every other failure, and an `extraction_error` with no `processor_version` (pre-split, possibly a give-up) still issue again (**202**). Ranking: stored, then open, then a verdict.
+- **Service:** a terminal `processing_failed` records its `processor_version` on the request.
+
 ## v4.64.0 (2026-12-21)
 
 [both] **Media preservation keeps each kept original in the permanent store** (archiver#700, option D, #693 decision 7). For media, the publication bucket was the only copy of `full`, `audio_track` and `audio_rendition`. Archiver now asks Replicator to keep each one in its permanent, content-addressed store as well, and records where. **Migration `e30ea13b876d`** (expand-only: `media_outputs.kept_uri`, nullable). **SDK 5.29.0** (tag `sdk-v5.29.0` after merge). co-core floor **0.54.13**. Contract: [docs/MEDIA.md](docs/MEDIA.md).

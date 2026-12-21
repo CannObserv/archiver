@@ -153,6 +153,7 @@ def _failed(
     reason: str = "input_unreadable",
     terminal: bool = True,
     occurred_at=OCCURRED,
+    processor_version: str | None = None,
 ) -> ProcessingFailedEvent:
     return ProcessingFailedEvent(
         occurred_at=occurred_at,
@@ -161,7 +162,13 @@ def _failed(
         reason=reason,
         terminal=terminal,
         detail="from the test",
+        processor_version=processor_version,
     )
+
+
+POST_SPLIT = "0.54.13+1"
+"""A Processor on co-core 0.54.13 or later names its build on every failure
+(processor#225), and tells a give-up (``attempts_exhausted``) from a verdict."""
 
 
 # --- settings ---
@@ -469,23 +476,92 @@ async def test_an_empty_outcome_is_a_cached_result(session):
 
 
 @pytest.mark.parametrize(
-    # extraction_error included (archiver#694): Processor also sends it when it gave
-    # up after strikes (timeouts, OOM kills), which a repeat may not meet again.
-    "reason",
-    ["extraction_error", "input_unreadable", "dead_lettered", "invalid_input"],
+    ("reason", "processor_version"),
+    [
+        # A pre-split extraction_error (no processor_version) may be a give-up
+        # after strikes (archiver#694), which a repeat may not meet again.
+        ("extraction_error", None),
+        # A give-up, split out in co-core 0.54.13 (archiver#704).
+        ("attempts_exhausted", POST_SPLIT),
+        ("input_unreadable", POST_SPLIT),
+        ("dead_lettered", POST_SPLIT),
+        ("invalid_input", POST_SPLIT),
+    ],
 )
-async def test_no_failure_is_a_cached_result(session, reason):
+async def test_a_failure_that_is_no_verdict_is_not_a_cached_result(
+    session, reason, processor_version
+):
     await _analysis_copy(session)
     first, _ = await _features(session)
     [command] = await _commands(session, first)
     await pr.apply_processing_failed(
-        session, _failed(command.command_id, reason=reason), environ=ON
+        session,
+        _failed(command.command_id, reason=reason, processor_version=processor_version),
+        environ=ON,
     )
 
     again, created = await _features(session)
     assert created
     assert again.request_id != first.request_id
     assert again.state == "requested"
+
+
+async def test_a_post_split_extraction_error_is_a_cached_verdict(session):
+    """archiver#704: from a Processor that names its build, ``extraction_error`` is a
+    verdict only, so the same inputs and spec fail the same way again."""
+    await _analysis_copy(session)
+    first, _ = await _features(session)
+    [command] = await _commands(session, first)
+    await pr.apply_processing_failed(
+        session,
+        _failed(command.command_id, reason="extraction_error", processor_version=POST_SPLIT),
+        environ=ON,
+    )
+
+    again, created = await _features(session)
+
+    assert not created
+    assert again.request_id == first.request_id
+    assert again.state == "failed"
+    assert len(await _commands(session, first)) == 1
+
+
+async def test_a_terminal_failure_records_the_processor_version(session):
+    await _analysis_copy(session)
+    first, _ = await _features(session)
+    [command] = await _commands(session, first)
+
+    await pr.apply_processing_failed(
+        session,
+        _failed(command.command_id, reason="extraction_error", processor_version=POST_SPLIT),
+        environ=ON,
+    )
+
+    assert first.processor_version == POST_SPLIT
+
+
+async def test_a_stored_result_outranks_a_cached_verdict(session):
+    """Both answer; the stored output is the better answer."""
+    await _analysis_copy(session)
+    failed, _ = await _features(session)
+    [command] = await _commands(session, failed)
+    await pr.apply_processing_failed(
+        session,
+        _failed(command.command_id, reason="extraction_error", processor_version=POST_SPLIT),
+        environ=ON,
+    )
+    # Hide the verdict while a second request issues, then restore it: two rows
+    # that both answer, as a verdict and a later success on another build would.
+    failed.processor_version = None
+    stored, created = await _features(session)
+    assert created
+    failed.processor_version = POST_SPLIT
+    [command] = await _commands(session, stored)
+    await pr.apply_processing_complete(session, _complete(command.command_id), environ=ON)
+
+    again, created = await _features(session)
+
+    assert (again.request_id, created) == (stored.request_id, False)
 
 
 async def test_another_spec_is_another_result(session):
