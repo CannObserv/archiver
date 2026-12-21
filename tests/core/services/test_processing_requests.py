@@ -43,7 +43,7 @@ FEATURES_FP = FeaturesSpec().fingerprint()
 SEGMENTS = {"segments": [{"key": "s1", "start_us": 0, "end_us": 60_000_000}]}
 
 
-async def _analysis_copy(session, digest: str = ANALYSIS) -> InfoSource:
+async def _analysis_copy(session, digest: str = ANALYSIS, *, uri: str | None = "") -> InfoSource:
     """A stored ``analysis-audio/1`` output, as slice B records it."""
     source = InfoSource(url=f"https://tvw.org/watch/{ULID()}", source_specs=[])
     item = InfoItem(name="hearing", rep_fields={})
@@ -64,7 +64,7 @@ async def _analysis_copy(session, digest: str = ANALYSIS) -> InfoSource:
             output="analysis-audio/1",
             status="stored",
             content_fingerprint=digest,
-            uri=f"gs://co-gcs-replicator/blobs/{digest}.bin",
+            uri=f"gs://co-gcs-replicator/blobs/{digest}.bin" if uri == "" else uri,
             media_type=ANALYSIS_AUDIO_MEDIA_TYPE,
             size_bytes=1024,
         )
@@ -73,7 +73,9 @@ async def _analysis_copy(session, digest: str = ANALYSIS) -> InfoSource:
     return source
 
 
-async def _envelope(session, digest: str, *, empty: bool = False) -> ProcessingRequest:
+async def _envelope(
+    session, digest: str, *, empty: bool = False, uri: str | None = ""
+) -> ProcessingRequest:
     """A stored ``audio_features`` request whose output is the envelope ``digest``."""
     source = await _analysis_copy(session, digest=f"{digest[:-1]}0")
     request = ProcessingRequest(
@@ -87,7 +89,9 @@ async def _envelope(session, digest: str, *, empty: bool = False) -> ProcessingR
         state="stored",
         empty=empty,
         output_digest=None if empty else f"sha256:{digest}",
-        output_uri=None if empty else f"gs://co-gcs-processor/blobs/{digest}.bin",
+        output_uri=None
+        if empty
+        else (f"gs://co-gcs-processor/blobs/{digest}.bin" if uri == "" else uri),
         output_size_bytes=0 if empty else 512,
         output_media_type=AUDIO_ENVELOPE_MEDIA_TYPE,
         fact_spec_fingerprint=FEATURES_FP,
@@ -262,6 +266,43 @@ async def test_with_issuance_on_an_audio_features_request_is_sent(session):
     assert payload["media_type"] == ANALYSIS_AUDIO_MEDIA_TYPE
     assert payload["source_spec"] == {"algorithm_version": 1}
     assert payload["info_source_id"] == str(source.info_source_id)
+
+
+# Where a producer filed it is its fact's word (archiver#698): Replicator and
+# Processor each report the URI co-core's ``BlobStore.uri_for`` built in their
+# configured bucket. A rebuilt one would diverge silently the day a bucket moves.
+MOVED_ANALYSIS = f"gs://co-gcs-replicator-2/kept/blobs/{ANALYSIS}.bin"
+
+
+async def test_an_audio_features_input_is_the_uri_its_media_fact_reported(session):
+    await _analysis_copy(session, uri=MOVED_ANALYSIS)
+    request, _ = await _features(session)
+
+    assert request.inputs == [{"uri": MOVED_ANALYSIS, "digest": ANALYSIS}]
+    [payload] = await _outbox(session)
+    assert payload["input_uri"] == MOVED_ANALYSIS
+
+
+async def test_align_inputs_are_the_uris_their_processing_facts_reported(session):
+    reference_uri = f"gs://co-processor-out/derived/{'c' * 64}.bin"
+    target_uri = f"gs://co-processor-out/derived/{'d' * 64}.bin"
+    await _envelope(session, "c" * 64, uri=reference_uri)
+    await _envelope(session, "d" * 64, uri=target_uri)
+
+    await pr.request_processing(
+        session, processor="align", inputs=["c" * 64, "d" * 64], spec=SEGMENTS, environ=ON
+    )
+
+    [payload] = await _outbox(session)
+    assert payload["input_uri"] == reference_uri
+    assert payload["extra_inputs"] == [{"uri": target_uri, "digest": "d" * 64}]
+
+
+async def test_a_stored_copy_with_no_reported_uri_is_not_an_input(session):
+    """Nothing to send it as: Archiver never invents where a producer filed it."""
+    await _analysis_copy(session, uri=None)
+    with pytest.raises(pr.UnknownInput):
+        await _features(session)
 
 
 async def test_a_prefixed_input_digest_is_stored_bare(session):

@@ -405,6 +405,7 @@ async def test_a_repeat_answered_from_the_cache_adds_no_row(client, session):
             output="analysis-audio/1",
             status="stored",
             content_fingerprint=DIGEST,
+            uri=f"gs://co-gcs-replicator/blobs/{DIGEST}.bin",  # as reported (archiver#698)
         )
     )
     await session.flush()

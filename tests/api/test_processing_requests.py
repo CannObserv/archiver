@@ -76,6 +76,8 @@ async def _analysis_copy(session, digest: str = ANALYSIS) -> InfoSource:
             output="analysis-audio/1",
             status="stored",
             content_fingerprint=digest,
+            # Where Replicator reported it: the input is sent as this URI (archiver#698).
+            uri=f"gs://co-gcs-replicator/blobs/{digest}.bin",
             media_type=ANALYSIS_AUDIO_MEDIA_TYPE,
         )
     )
