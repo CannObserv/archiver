@@ -21,9 +21,15 @@ on.
 | `inputs` | Digests, bare hex or `sha256:<hex>`, in order. `audio_features`: one, the `content_fingerprint` of a stored `analysis-audio/1` output ([MEDIA.md](MEDIA.md)). `align`: two, reference then target, each the `output.digest` of a stored, non-empty `audio_features` request. |
 | `spec` | The processor's co-core spec (`FeaturesSpec`, `AlignSpec`), integers only. Validated by its model and sent whole (`to_spec()`), so its defaults are filled. |
 
-**Inputs are derived, never taken.** Archiver derives each store URI from the digest:
-`gs://co-gcs-replicator/blobs/<hex>.bin` for an analysis copy and
-`gs://co-gcs-processor/blobs/<hex>.bin` for an envelope. The command's `info_source_id`
+**Inputs are never taken from the caller, and never rebuilt** (#698). The caller names digests;
+Archiver sends each as the URI its producer's fact reported, read from its own record:
+`media_outputs.uri` (Replicator's `media_stored`) for an analysis copy, and
+`processing_requests.output_uri` (Processor's `processing_complete`) for an envelope. Each came
+from co-core's `BlobStore.uri_for` in the producer's configured bucket, so it is accepted by
+construction and stays right when a bucket moves; a rebuilt `blobs/<hex>.bin` would diverge
+silently. A stored row with no recorded URI is not an input (`unknown_input`). Today both read
+`gs://co-gcs-replicator/blobs/<hex>.bin` and `gs://co-gcs-processor/blobs/<hex>.bin`. The
+command's `info_source_id`
 (reporting only) is the analysis copy's preservation source, or the target's. `media_type` is the
 contract's: `audio/ogg` for `audio_features`, null for `align`.
 

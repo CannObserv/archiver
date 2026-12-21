@@ -10,10 +10,12 @@ transforms over inputs Archiver recorded (``request_processing``):
 
 ``extract`` is Watcher's, and is refused here.
 
-**Inputs are derived, never taken.** The caller names digests; Archiver derives
-each store URI (``co-gcs-replicator`` for an analysis copy, ``co-gcs-processor``
-for an envelope) and the ``info_source_id`` the contract reports (the analysis
-copy's source, or the target's). The spec is validated by the processor's
+**Inputs are never taken from the caller.** The caller names digests; Archiver
+reads each one's store URI from its own record of the producer's fact
+(``media_outputs.uri`` for an analysis copy, ``processing_requests.output_uri``
+for an envelope; archiver#698), never rebuilding a bucket layout, and the
+``info_source_id`` the contract reports (the analysis copy's source, or the
+target's). The spec is validated by the processor's
 co-core model and sent whole (``to_spec()``), so its defaults are filled.
 
 **The cache index** is (``processor``, ``input_digests`` in order,
@@ -76,7 +78,7 @@ from co_core.pure.models.changes import (
     ProcessingFailedEvent,
     ProcessInputEmit,
 )
-from co_core.pure.util.blobstore import gcs_uri, validate_fingerprint
+from co_core.pure.util.blobstore import validate_fingerprint
 from co_core.pure.util.hashing import bare_sha256
 from pydantic import ValidationError
 from sqlalchemy import Select, and_, func, or_, select
@@ -91,7 +93,6 @@ from src.core.models import (
     ProcessingCommand,
     ProcessingRequest,
 )
-from src.core.replication.permanent_store import permanent_blob_uri
 from src.core.services.media_preservation import OUTPUT_ANALYSIS
 from src.core.services.replication_writeback import UnknownCommandError
 
@@ -123,9 +124,6 @@ _TRUTHY = frozenset({"1", "true", "yes", "on"})
 # Unusable ``MAX_IN_FLIGHT_ENV`` values already warned about: the knob is read on
 # every dispatch, so a typo is reported once per value, not per fact.
 _REPORTED_LIMITS: set[str] = set()
-
-# Where Processor stores what it derives: an ``align`` input's envelope lives here.
-PROCESSOR_BUCKET = "co-gcs-processor"
 
 PROCESSOR_AUDIO_FEATURES = "audio_features"
 PROCESSOR_ALIGN = "align"
@@ -327,53 +325,69 @@ def _spec(processor: str, spec: dict | None) -> FeaturesSpec | AlignSpec:
 async def _resolve_inputs(
     session: AsyncSession, processor: str, digests: list[str]
 ) -> tuple[ULID, list[dict]]:
-    """The reported source, and each input as the ``{uri, digest}`` pair it is sent as."""
+    """The reported source, and each input as the ``{uri, digest}`` pair it is sent as.
+
+    The URI is the one the producer's fact reported, as Archiver recorded it
+    (archiver#698): ``media_outputs.uri`` for an analysis rendition,
+    ``processing_requests.output_uri`` for an envelope. Each came from co-core's
+    ``BlobStore.uri_for`` in the producer's configured bucket, so it is accepted by
+    construction, and it stays right when a bucket moves. A stored row without
+    one is not an input: Archiver never rebuilds where a producer filed it.
+    """
     if processor == PROCESSOR_AUDIO_FEATURES:
         [digest] = digests
-        source = await _analysis_source(session, digest)
-        if source is None:
+        found = await _analysis_source(session, digest)
+        if found is None:
             raise UnknownInput(f"no stored {OUTPUT_ANALYSIS} copy has digest {digest}")
-        return source, [{"uri": permanent_blob_uri(digest), "digest": digest}]
-    sources = []
+        source, uri = found
+        return source, [{"uri": uri, "digest": digest}]
+    sources, pairs = [], []
     for digest in digests:
-        source = await _envelope_source(session, digest)
-        if source is None:
+        found = await _envelope_source(session, digest)
+        if found is None:
             raise UnknownInput(f"no stored audio_features envelope has digest {digest}")
+        source, uri = found
         sources.append(source)
-    pairs = [{"uri": gcs_uri(PROCESSOR_BUCKET, d), "digest": d} for d in digests]
+        pairs.append({"uri": uri, "digest": digest})
     return sources[-1], pairs  # the target's source, per the contract
 
 
-async def _analysis_source(session: AsyncSession, digest: str) -> ULID | None:
-    return (
+async def _analysis_source(session: AsyncSession, digest: str) -> tuple[ULID, str] | None:
+    """The newest stored analysis copy with ``digest``: its source and its reported URI."""
+    row = (
         await session.execute(
-            select(MediaPreservation.info_source_id)
+            select(MediaPreservation.info_source_id, MediaOutput.uri)
             .join(MediaOutput, MediaOutput.preservation_id == MediaPreservation.preservation_id)
             .where(
                 MediaOutput.output == OUTPUT_ANALYSIS,
                 MediaOutput.status == STATE_STORED,
                 MediaOutput.content_fingerprint == digest,
+                MediaOutput.uri.is_not(None),
             )
             .order_by(MediaPreservation.created_at.desc(), MediaPreservation.preservation_id.desc())
             .limit(1)
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
+    return (row[0], row[1]) if row is not None else None
 
 
-async def _envelope_source(session: AsyncSession, digest: str) -> ULID | None:
-    return (
+async def _envelope_source(session: AsyncSession, digest: str) -> tuple[ULID, str] | None:
+    """The newest stored envelope with ``digest``: its source and its reported URI."""
+    row = (
         await session.execute(
-            select(ProcessingRequest.info_source_id)
+            select(ProcessingRequest.info_source_id, ProcessingRequest.output_uri)
             .where(
                 ProcessingRequest.processor == PROCESSOR_AUDIO_FEATURES,
                 ProcessingRequest.state == STATE_STORED,
                 ProcessingRequest.empty.is_(False),
                 ProcessingRequest.output_digest == f"sha256:{digest}",
+                ProcessingRequest.output_uri.is_not(None),
             )
             .order_by(ProcessingRequest.created_at.desc(), ProcessingRequest.request_id.desc())
             .limit(1)
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
+    return (row[0], row[1]) if row is not None else None
 
 
 async def _cached(
