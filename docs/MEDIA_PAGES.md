@@ -82,6 +82,7 @@ is off.
 | Reading | When | Says |
 |---|---|---|
 | `issuance_off` | `queued`, `issuance_enabled()` false | nothing is sent until it is on (production today) |
+| `held` | `queued`, issuance on, the source's host suspended (#697) | "<host> is paused or archived: nothing is sent until the domain resumes", the host linking to its Domain page (`PreservationView.held_by`, one query for the page) |
 | `waiting` | `queued`, issuance on | "Waiting for a free slot: n of N commands open" (`open_command_count`, `max_in_flight`) |
 | `requested` | the latest command open | in flight |
 | `retrying` | open, carrying a non-terminal failure's `reason` | the reason and detail |

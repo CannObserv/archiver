@@ -26,6 +26,7 @@ _REFUSAL_PATHS = {
     "kind_required": "/kind",
     "no_source": "/info_source_id",
     "source_not_bound": "/info_source_id",
+    "domain_suspended": "/info_source_id",
     "no_media_assignment": "/outputs",
     "ambiguous_media_assignment": "/outputs",
     "unrenderable": "/outputs",
@@ -53,8 +54,10 @@ async def request_media_preservation(
       (never on ``refresh``). Nothing is written.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``invalid_outputs``, ``kind_required``,
-      ``no_source``, ``source_not_bound``, ``no_media_assignment``,
-      ``ambiguous_media_assignment``, ``unrenderable``, ``invalid_destination``.
+      ``no_source``, ``source_not_bound``, ``domain_suspended`` (the source's host
+      is a paused or archived Domain, archiver#697; a covering preservation still
+      answers 200), ``no_media_assignment``, ``ambiguous_media_assignment``,
+      ``unrenderable``, ``invalid_destination``.
 
     Poll ``GET …/media-preservations/{preservation_id}`` for the outcome.
     """

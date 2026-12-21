@@ -50,6 +50,18 @@ anything. It doesn't re-issue earlier, when a later command answers first:
 Replicator reclaims a crashed command only after 4 h 10 m idle, so the earlier
 one may still be owed.
 
+**A suspended host sends nothing** (archiver#697). Replicator has no notion of
+suspension, and yt-dlp's requests are unpaced, so the issuer decides when it
+issues (#693 R2). The host is the source's ``domain_name``, its Domain row judged
+by ``domain_suspended``, the predicate ``info.registry`` resolves
+``active=false`` with. A request on a paused or archived host is refused
+``domain_suspended`` (one a stored or open preservation already covers is still
+answered: that sends nothing). ``dispatch`` holds a queued row whose host was
+suspended after it queued, without blocking the rows behind it, and sends it once
+the host resumes (on the next request, fact or reaper sweep). The reaper returns
+a preservation whose command it abandons on a suspended host to ``queued``
+instead of re-issuing it.
+
 **Never capped.** ``content.media`` is a command stream, so it stays out of the
 publisher's ``trim_topics`` (broker#185: never XTRIMmed).
 
@@ -89,6 +101,7 @@ from src.core.models import (
     MediaPreservation,
     RepSpec,
 )
+from src.core.models.domain import Domain
 from src.core.power_map.snapshots import load_org_values
 from src.core.replication.destination import (
     MEDIA_KINDS,
@@ -98,6 +111,7 @@ from src.core.replication.destination import (
 )
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.template import PURPOSE_MEDIA, document_purpose
+from src.core.services.registry_announcement import domain_suspended
 from src.core.services.replication_writeback import UnknownCommandError
 
 logger = get_logger(__name__)
@@ -203,6 +217,12 @@ class Unrenderable(MediaRequestError):
     code = "unrenderable"
 
 
+class DomainSuspended(MediaRequestError):
+    """The source's host is paused or archived (archiver#697): nothing is sent there."""
+
+    code = "domain_suspended"
+
+
 class InvalidCommand(MediaRequestError):
     """The command co-core's Emit would refuse: the alias rule, the provider."""
 
@@ -271,6 +291,8 @@ async def request_preservation(
     Raises:
         LookupError: no such item.
         MediaRequestError: a subclass naming the refusal; nothing is written.
+            ``DomainSuspended`` when the source's host is paused or archived,
+            unless a covering preservation answers.
     """
     _check_request(outputs, kind)
     await _lock(session)
@@ -282,6 +304,11 @@ async def request_preservation(
     existing = await _covering(session, item, source, outputs, kind, refresh=refresh)
     if existing is not None:
         return existing, False
+    host = await _suspended_host(session, source)
+    if host is not None:
+        raise DomainSuspended(
+            f"{host} is paused or archived: resume the domain to preserve media from it"
+        )
 
     destination, assignment_id = await _destination(session, item, outputs, kind)
     emit = _emit(
@@ -405,11 +432,15 @@ async def _covering(
 
 
 class PreservationView(NamedTuple):
-    """A preservation with its reported outputs (by name) and its latest command."""
+    """A preservation with its reported outputs (by name) and its latest command.
+
+    ``held_by`` names the suspended host a ``queued`` row waits on (#697), else ``None``.
+    """
 
     preservation: MediaPreservation
     outputs: dict[str, MediaOutput]
     latest: MediaCommand | None
+    held_by: str | None = None
 
 
 async def view(session: AsyncSession, preservation: MediaPreservation) -> PreservationView:
@@ -418,7 +449,11 @@ async def view(session: AsyncSession, preservation: MediaPreservation) -> Preser
         select(MediaOutput).where(MediaOutput.preservation_id == preservation.preservation_id)
     )
     latest = (await session.execute(_latest_query(preservation))).scalar_one_or_none()
-    return PreservationView(preservation, {o.output: o for o in rows.scalars()}, latest)
+    held_by = None
+    if preservation.state == STATE_QUEUED:
+        domain = await _host_of(session, preservation.info_source_id)
+        held_by = domain.name if domain_suspended(domain) else None
+    return PreservationView(preservation, {o.output: o for o in rows.scalars()}, latest, held_by)
 
 
 async def item_views(
@@ -473,11 +508,33 @@ async def item_views(
             )
         ).scalars()
     }
+    held = await _held_hosts(session, [p for p in preservations if p.state == STATE_QUEUED])
     views = [
-        PreservationView(p, outputs.get(p.preservation_id, {}), latest.get(p.preservation_id))
+        PreservationView(
+            p,
+            outputs.get(p.preservation_id, {}),
+            latest.get(p.preservation_id),
+            held.get(p.preservation_id),
+        )
         for p in preservations
     ]
     return views, total
+
+
+async def _held_hosts(session: AsyncSession, queued: list[MediaPreservation]) -> dict[ULID, str]:
+    """Each queued preservation on a suspended host, mapped to that host's name: one query."""
+    if not queued:
+        return {}
+    rows = await session.execute(
+        select(MediaPreservation.preservation_id, Domain.name)
+        .join(InfoSource, InfoSource.info_source_id == MediaPreservation.info_source_id)
+        .join(Domain, Domain.name == InfoSource.domain_name)
+        .where(
+            MediaPreservation.preservation_id.in_([p.preservation_id for p in queued]),
+            _suspended_clause(),
+        )
+    )
+    return {preservation_id: host for preservation_id, host in rows.all()}
 
 
 async def find_preservation(
@@ -598,13 +655,17 @@ async def dispatch(
     slots = max_in_flight(environ) - await open_command_count(session)
     if slots <= 0:
         return []
+    # A row on a suspended host is held where it is, not skipped past the limit:
+    # filtered here, so it never takes a slot from the rows behind it (#697).
     queued = (
         await session.execute(
             select(MediaPreservation)
-            .where(MediaPreservation.state == STATE_QUEUED)
+            .join(InfoSource, InfoSource.info_source_id == MediaPreservation.info_source_id)
+            .outerjoin(Domain, Domain.name == InfoSource.domain_name)
+            .where(MediaPreservation.state == STATE_QUEUED, ~_suspended_clause())
             .order_by(MediaPreservation.created_at, MediaPreservation.preservation_id)
             .limit(slots)
-            .with_for_update(skip_locked=True)
+            .with_for_update(of=MediaPreservation, skip_locked=True)
         )
     ).scalars()
     sent = []
@@ -918,6 +979,8 @@ async def reap_open_media(
             continue
         if (await _latest_command(session, preservation)).command_id != command.command_id:
             continue
+        if await _held_by_its_host(session, preservation):
+            continue
         if await _contained_reissue(session, preservation, command, environ):
             reissued += 1
             continue
@@ -954,6 +1017,41 @@ async def _contained_reissue(
 
 
 # --- helpers ---
+
+
+def _suspended_clause():
+    """``domain_suspended`` in SQL, over an outer-joined ``Domain`` (no row: not suspended)."""
+    return Domain.name.is_not(None) & (Domain.archived_at.is_not(None) | ~Domain.is_active)
+
+
+async def _host_of(session: AsyncSession, info_source_id: ULID) -> Domain | None:
+    """The Domain row of a source's host, ``None`` when it has none."""
+    return (
+        await session.execute(
+            select(Domain)
+            .join(InfoSource, InfoSource.domain_name == Domain.name)
+            .where(InfoSource.info_source_id == info_source_id)
+        )
+    ).scalar_one_or_none()
+
+
+async def _suspended_host(session: AsyncSession, source: InfoSource) -> str | None:
+    """The source's host name when ``domain_suspended`` holds for it, else ``None``."""
+    domain = await _host_of(session, source.info_source_id)
+    return domain.name if domain_suspended(domain) else None
+
+
+async def _held_by_its_host(session: AsyncSession, preservation: MediaPreservation) -> bool:
+    """Return ``preservation`` to the queue instead of re-issuing on a suspended host (#697)."""
+    domain = await _host_of(session, preservation.info_source_id)
+    if not domain_suspended(domain):
+        return False
+    preservation.state = STATE_QUEUED
+    logger.info(
+        "Media re-issue held: the host is suspended; the preservation is queued again",
+        extra={"preservation_id": str(preservation.preservation_id), "host": domain.name},
+    )
+    return True
 
 
 async def _lock(session: AsyncSession) -> None:

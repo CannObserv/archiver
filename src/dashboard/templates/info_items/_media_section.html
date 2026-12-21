@@ -26,6 +26,7 @@
 {%- set t = row.throttle -%}
 <p class="text-sm" style="margin:var(--space-1) 0 0;" data-reading="{{ row.reading }}">
   {%- if row.reading == "issuance_off" %}<span class="badge badge--muted">queued</span> Issuance is off on this server: nothing is sent until it is on.
+  {%- elif row.reading == "held" %}<span class="badge badge--muted">held</span> <a href="/dashboard/domains/{{ row.held_by }}">{{ row.held_by }}</a> is paused or archived: nothing is sent until the domain resumes.
   {%- elif row.reading == "waiting" %}<span class="badge badge--neutral">queued</span> Waiting for a free slot: {{ t.open_commands }} of {{ t.max_in_flight }} commands open.
   {%- elif row.reading == "requested" %}<span class="badge badge--info">in flight</span>
   {%- elif row.reading == "retrying" %}<span class="badge badge--warning">retrying</span> The last attempt failed and will be retried: <code>{{ row.command.reason }}</code>{% if row.command.detail %} <span class="text-muted">{{ row.command.detail }}</span>{% endif %}

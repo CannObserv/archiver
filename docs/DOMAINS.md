@@ -18,6 +18,12 @@ Routes and the SDK: [API.md](API.md). The dashboard screens: [DOMAIN_PAGES.md](D
 - On an active host, an unarchived item's `watch_active` passes through unchanged, `NULL`
   included; an archived item announces `false` either way (#361).
 - Both emit paths resolve this way: the delta path and the hourly snapshot.
+- **Media preservation honours it too** (#697), Archiver-side only: Replicator has no notion of
+  suspension and yt-dlp is unpaced. A request on a suspended host is refused `domain_suspended`, and
+  a queued or re-issued command waits for the host to resume ([MEDIA.md](MEDIA.md)).
+- **`storage.googleapis.com` is a shared host.** Every GCS-hosted source names it, Archiver's own
+  `co-gcs-replication` objects included (cli#1562 registered one). Suspending it suspends them all,
+  media requests included.
 - Before #360, `is_active` was described as gating suggestions, but nothing read it.
 
 ## One write path

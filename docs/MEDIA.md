@@ -35,6 +35,7 @@ Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing 
 | `kind_required` | `/kind` | `full` without `kind` |
 | `no_source` | `/info_source_id` | no source named and no active binding |
 | `source_not_bound` | `/info_source_id` | the named source was never bound to the item |
+| `domain_suspended` | `/info_source_id` | the source's host is a paused or archived Domain (#697); a covering preservation still answers 200 |
 | `no_media_assignment` | `/outputs` | a kept output, and no active media assignment |
 | `ambiguous_media_assignment` | `/outputs` | more than one active media assignment |
 | `unrenderable` | `/outputs` | a kept output's stem does not render (a missing `rep_fields` value) |
@@ -84,6 +85,16 @@ A media assignment is **never a replication target**: revisions skip it, and
   content-addressed, so a late duplicate is harmless); after that, or with issuance off, the
   preservation is `abandoned` (`no_fact_before_horizon`). No early re-issue when a later command
   answers first: Replicator's 4 h 10 m reclaim makes it unsafe.
+- **A suspended host sends nothing** (#697). Replicator has no notion of suspension, and yt-dlp's
+  requests are unpaced, so `content.fetch-policy` cannot stop them (#693 R2): Archiver decides
+  when it issues. The host is the source's `domain_name`, judged by `domain_suspended`, the
+  predicate `info.registry` uses ([DOMAINS.md](DOMAINS.md)).
+  - A request on a suspended host is refused `domain_suspended`.
+  - `dispatch` holds a queued row whose host was suspended after it queued. It is filtered out of
+    the queue query, so it never takes a slot from the rows behind it. Once the host resumes it is
+    sent on the next request, fact or reaper sweep (at most 15 min).
+  - The reaper returns a preservation whose command it abandons on a suspended host to `queued`
+    instead of re-issuing it; on resume it is sent again as a first command.
 
 Tables `media_preservations`, `media_commands`, `media_outputs` (migration `a696349b2223`):
 [SCHEMA_BUS.md](SCHEMA_BUS.md).
