@@ -189,6 +189,10 @@ class MediaOutput(Base):
     Written from ``media_stored``, and from a terminal ``media_failed`` that
     carries ``outputs``. ``content_fingerprint`` is the stored file's sha256 as
     bare hex: slice C looks up an ``analysis-audio/1`` copy by it.
+
+    ``kept_uri`` (archiver#700) is a kept output's copy in Replicator's permanent
+    store, as reported, never derived. It is independent of ``status``: a
+    ``failed`` output whose destination copy failed may still have one.
     """
 
     __tablename__ = "media_outputs"
@@ -211,6 +215,8 @@ class MediaOutput(Base):
     method: Mapped[str | None] = mapped_column(Text, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kept_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The permanent copy, ``gs://<bucket>/blobs/<sha256>.bin``; null when none was kept."""
 
     __table_args__ = (
         CheckConstraint(

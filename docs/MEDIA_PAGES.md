@@ -62,6 +62,9 @@ is off.
   - Three queries for the page; a row's latest command follows `_latest_query`'s order.
   - Each row: the id, the source, `kind`, `refresh`, and each requested output with the status a
     fact reported (or "not reported"), plus its reason and detail.
+  - Under an output with a `kept_uri` (#700): "permanent copy" and the URI as reported
+    (`data-kept-uri`), whatever its status. The publication copy is the destination; neither is
+    read.
   - The reading, `requested`/`issued`/`closed`, the latest command and attempt, and the
     preservation's reason and detail once failed or abandoned.
   - **Kind mismatch** (#699): under the reading, in any state, a `kind mismatch` warning badge and

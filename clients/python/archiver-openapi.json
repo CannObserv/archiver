@@ -2124,6 +2124,18 @@
             ],
             "title": "Detail"
           },
+          "kept_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The output's copy in Replicator's permanent store (`gs://<bucket>/blobs/<sha256>.bin`), as reported, or null when none was kept. Independent of `status`: a `failed` output whose destination copy failed may still have one.",
+            "title": "Kept Uri"
+          },
           "media_type": {
             "anyOf": [
               {
@@ -4625,7 +4637,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.63.0"
+    "version": "4.64.0"
   },
   "openapi": "3.1.0",
   "paths": {

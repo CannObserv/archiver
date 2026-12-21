@@ -7,6 +7,7 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.media_output_out_status_type_0 import MediaOutputOutStatusType0
+from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="MediaOutputOut")
 
@@ -27,6 +28,9 @@ class MediaOutputOut:
         source_sha256 (None | str): sha256 of the fetched file it came from.
         status (MediaOutputOutStatusType0 | None): As Replicator reported it, or null while no fact has.
         uri (None | str): Where the bytes are stored.
+        kept_uri (None | str | Unset): The output's copy in Replicator's permanent store
+            (`gs://<bucket>/blobs/<sha256>.bin`), as reported, or null when none was kept. Independent of `status`: a
+            `failed` output whose destination copy failed may still have one.
     """
 
     content_fingerprint: None | str
@@ -40,6 +44,7 @@ class MediaOutputOut:
     source_sha256: None | str
     status: MediaOutputOutStatusType0 | None
     uri: None | str
+    kept_uri: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -78,6 +83,12 @@ class MediaOutputOut:
         uri: None | str
         uri = self.uri
 
+        kept_uri: None | str | Unset
+        if isinstance(self.kept_uri, Unset):
+            kept_uri = UNSET
+        else:
+            kept_uri = self.kept_uri
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -95,6 +106,8 @@ class MediaOutputOut:
                 "uri": uri,
             }
         )
+        if kept_uri is not UNSET:
+            field_dict["kept_uri"] = kept_uri
 
         return field_dict
 
@@ -182,6 +195,15 @@ class MediaOutputOut:
 
         uri = _parse_uri(d.pop("uri"))
 
+        def _parse_kept_uri(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        kept_uri = _parse_kept_uri(d.pop("kept_uri", UNSET))
+
         media_output_out = cls(
             content_fingerprint=content_fingerprint,
             detail=detail,
@@ -194,6 +216,7 @@ class MediaOutputOut:
             source_sha256=source_sha256,
             status=status,
             uri=uri,
+            kept_uri=kept_uri,
         )
 
         media_output_out.additional_properties = d

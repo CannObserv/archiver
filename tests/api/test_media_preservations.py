@@ -134,6 +134,7 @@ async def test_a_new_request_is_accepted_and_queued_while_issuance_is_off(client
             "method": None,
             "reason": None,
             "detail": None,
+            "kept_uri": None,
         }
     ]
     assert await _media_commands(session) == 0

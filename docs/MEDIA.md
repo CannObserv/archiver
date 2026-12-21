@@ -3,7 +3,8 @@
 A client asks Archiver to preserve an Information Item's media (a hearing's video, its audio);
 Archiver sends Replicator one `content.media` command and records what comes back on
 `content.artifacts`. The spec is #410's Q7 decision (§4 stems, §6 closing); the wire models are
-co-core's (`ContentMediaCommandEmit`, `MediaStoredEvent`, `MediaFailedEvent`, from 0.54.10).
+co-core's (`ContentMediaCommandEmit`, `MediaStoredEvent`, `MediaFailedEvent`, from 0.54.10;
+`keep_originals` and `kept_uri` from 0.54.12).
 Code: `src/core/services/media_preservation.py`. Routes and SDK wrappers: [API.md](API.md).
 
 **On in production since the CannObserv/cli#1562 Gate C go** (it shipped dark): `deploy/archiver.service`
@@ -44,7 +45,8 @@ Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing 
 `GET …/media-preservations/{preservation_id}` (`read`) reads it back: `state` (`queued`,
 `requested`, `stored`, `failed`, `abandoned`), one `outputs` entry per requested output (`status`
 null until a fact reports it), the `destination` as sent, the latest `command_id` and `attempt`,
-and the stored fact's `tools` and `fetched`, and `kind_mismatch` (below). 404 for another item's.
+and the stored fact's `tools` and `fetched`, and `kind_mismatch` (below). Each output carries
+`kept_uri`, its permanent copy (below). 404 for another item's.
 
 ## The media assignment
 
@@ -95,6 +97,24 @@ A media assignment is **never a replication target**: revisions skip it, and
     sent on the next request, fact or reaper sweep (at most 15 min).
   - The reaper returns a preservation whose command it abandons on a suspended host to `queued`
     instead of re-issuing it; on resume it is sent again as a first command.
+- **Kept outputs have two copies** (#700, option D, #693 decision 7). The cohort's is in
+  Replicator's permanent store, content-addressed (`gs://co-gcs-replicator/blobs/<sha256>.bin`);
+  the publication copy is at the destination. Replicator writes the permanent copy first, then
+  files the destination by server-side copy (replicator#388).
+  - **Always asked:** every command that names `full`, `audio_track` or `audio_rendition` sends
+    `keep_originals: true`, with `kept_storage_class` null (the bucket's default, STANDARD).
+    Retention is the issuer's policy (#693 R1), so there is no request field and no knob; a
+    per-source choice waits for `media_policy`. `analysis-audio/1` alone keeps nothing more: it
+    is in the permanent store already.
+  - **Recorded as reported:** each output's `kept_uri`, on `media_outputs` and on the GET, from
+    `media_stored` and from a terminal `media_failed` alike. It is independent of `status`: a
+    destination copy that failed may still have kept the bytes. Never derived from the digest
+    (#698's rule): a derived URI could name absent bytes.
+  - **No flag day:** a Replicator without the field decodes it away, and its facts carry no
+    `kept_uri`, so the column says plainly that nothing was kept.
+  - **Coverage is unchanged:** a stored preservation with no kept copies (before option D, or
+    from a Replicator without it) still answers a `refresh=false` repeat. Its copies come from a
+    server-side backfill, publication → permanent, never a re-download (operator, #700).
 - **A caller's `kind` is checked against the stored bytes** (#699). `kind` is the caller's
   assertion, and it names `full`'s stem before anything is fetched; Replicator never receives it
   and reads the bytes. `kind_contradiction` reads the stored outputs for evidence against it:
@@ -108,7 +128,7 @@ A media assignment is **never a replication target**: revisions skip it, and
   (`PreservationView.kind_mismatch`), so no column, and a row stored before the check is judged
   too. Longer term `kind` belongs on the source, as the issuer's `media_policy` (#693 §1, R1).
 
-Tables `media_preservations`, `media_commands`, `media_outputs` (migration `a696349b2223`):
+Tables `media_preservations`, `media_commands`, `media_outputs` (migrations `a696349b2223`, `e30ea13b876d`):
 [SCHEMA_BUS.md](SCHEMA_BUS.md).
 
 ## Not yet

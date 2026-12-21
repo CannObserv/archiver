@@ -16,6 +16,10 @@
   digest and type, never its bytes: reading them is a bucket read and a hash
   check per render.
 
+  A kept output's `kept_uri` (archiver#700) is its copy in Replicator's
+  permanent store, shown as reported under the output; the publication copy is
+  the destination. No bucket read.
+
   A preservation's `kind_mismatch` (archiver#699) is the service's verdict on
   the caller's `kind` against the stored outputs: a warning line under the
   reading, in any state. It flags; nothing is refused or moved.
@@ -76,7 +80,8 @@
           </td>
           <td class="data-table__cell text-sm">
             {% for o in row.outputs %}
-            <div><code>{{ o.name }}</code>: {{ o.status or "not reported" }}{% if o.reason %} <code class="text-xs">{{ o.reason }}</code>{% endif %}{% if o.detail %} <span class="text-muted text-xs">{{ o.detail }}</span>{% endif %}</div>
+            <div><code>{{ o.name }}</code>: {{ o.status or "not reported" }}{% if o.reason %} <code class="text-xs">{{ o.reason }}</code>{% endif %}{% if o.detail %} <span class="text-muted text-xs">{{ o.detail }}</span>{% endif %}
+              {%- if o.kept_uri %}<div class="text-muted text-xs" style="word-break:break-all;" data-kept-uri>permanent copy <code>{{ o.kept_uri }}</code></div>{% endif %}</div>
             {% endfor %}
           </td>
           <td class="data-table__cell">

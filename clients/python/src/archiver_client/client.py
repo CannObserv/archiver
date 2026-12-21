@@ -555,7 +555,9 @@ class ArchiverClient:
         ``abandoned``; ``outputs`` holds one entry per requested output, its
         ``status`` null until Replicator reports it. ``kind_mismatch`` (5.28.0,
         archiver#699) names how the stored outputs contradict the requested
-        ``kind``, else null; unset from a server before it. ``NotFound`` when absent.
+        ``kind``, else null; unset from a server before it. Each output's
+        ``kept_uri`` (5.29.0, archiver#700) is its copy in Replicator's permanent
+        store, null when none was kept. ``NotFound`` when absent.
         """
         response = await _get_media_preservation.asyncio_detailed(
             client=self._gen_client, info_item_id=info_item_id, preservation_id=preservation_id

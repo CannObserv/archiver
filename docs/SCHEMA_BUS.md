@@ -132,7 +132,9 @@ keeps the registry tables; identifiers are verbatim there and here.
   it under the throttle, then `requested`, then `stored` / `failed` / `abandoned`; its
   `destination` is the command's as sent, so a re-issue repeats it byte for byte even if the
   assignment moved. `media_outputs` is keyed (`preservation_id`, `output`) and written from the
-  deciding fact only. Contract: [MEDIA.md](MEDIA.md).
+  deciding fact only. Its `kept_uri` (migration `e30ea13b876d`, archiver#700) is the output's
+  copy in Replicator's permanent store, as reported, independent of `status`, null when none
+  was kept. Contract: [MEDIA.md](MEDIA.md).
 - **`ProcessingRequest`**, **`ProcessingCommand`** (`processing_requests`, `processing_commands`,
   migration `6879724eef70`) — one processing request and its `content.process` commands (a
   first and at most one re-issue, `reissue_of`), archiver#662 slice C. The request is the cache

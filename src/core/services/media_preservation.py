@@ -73,6 +73,15 @@ flags and never refuses: ``apply_media_stored`` logs it at WARNING and every rea
 shows it (``PreservationView.kind_mismatch``). Derived on read, so a row stored
 before this check is judged too.
 
+**Kept originals** (archiver#700, option D). Every command that files a kept
+output sets ``keep_originals``: Replicator also keeps each one in its permanent
+store, at the bucket's default class, and reports it as that output's
+``kept_uri``, recorded as reported, whatever the output's ``status``. Retention is
+the issuer's policy (#693 R1), so it is decided here, not by Replicator. A
+Replicator without the field decodes it away and reports no ``kept_uri``: no flag
+day. A stored preservation with no kept copies still covers a repeat; its copies
+come from a server-side backfill, never a re-download.
+
 **Never capped.** ``content.media`` is a command stream, so it stays out of the
 publisher's ``trim_topics`` (broker#185: never XTRIMmed).
 
@@ -687,6 +696,10 @@ def _emit(
             outputs=list(outputs),
             destination=destination,
             source_credentials_alias=None,
+            # Option D (#700): every kept output's original also goes to the
+            # permanent store, at the bucket's default class (STANDARD, #693).
+            keep_originals=any(o in KEPT_OUTPUTS for o in outputs),
+            kept_storage_class=None,
         )
     except ValidationError as e:
         raise InvalidCommand(f"the content.media command would be refused: {e}") from e
@@ -993,6 +1006,7 @@ async def _write_outputs(
                 method=result.method,
                 reason=result.reason,
                 detail=result.detail,
+                kept_uri=result.kept_uri,
             )
         )
     await session.flush()
