@@ -21,6 +21,10 @@ applies. Nothing is restated:
   ``reap_open_processing`` make, with the horizon each reaper is run with.
 - ``stored``, ``failed``, ``abandoned`` otherwise, as the service recorded them.
 
+Beside the reading, ``kind_mismatch`` (archiver#699) is the service's own verdict
+on the caller's ``kind`` against the stored outputs; the row shows it under the
+reading whatever the state.
+
 Static by design: no poll. These states move over hours, and a read on each
 render keeps the section out of the poll-sync rules (#212, #220), as
 ``_capture_summary.html`` is. No GCS read either: a stored output shows its
@@ -85,6 +89,8 @@ class PreservationRow:
     throttle: Throttle
     #: The suspended host a ``held`` row waits on (archiver#697), else ``None``.
     held_by: str | None = None
+    #: How the stored outputs contradict the caller's ``kind`` (archiver#699), else ``None``.
+    kind_mismatch: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +128,7 @@ def preservation_row(
         command=view.latest,
         throttle=throttle,
         held_by=view.held_by,
+        kind_mismatch=view.kind_mismatch,
     )
 
 

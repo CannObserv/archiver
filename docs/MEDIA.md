@@ -44,7 +44,7 @@ Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing 
 `GET …/media-preservations/{preservation_id}` (`read`) reads it back: `state` (`queued`,
 `requested`, `stored`, `failed`, `abandoned`), one `outputs` entry per requested output (`status`
 null until a fact reports it), the `destination` as sent, the latest `command_id` and `attempt`,
-and the stored fact's `tools` and `fetched`. 404 for another item's.
+and the stored fact's `tools` and `fetched`, and `kind_mismatch` (below). 404 for another item's.
 
 ## The media assignment
 
@@ -95,6 +95,18 @@ A media assignment is **never a replication target**: revisions skip it, and
     sent on the next request, fact or reaper sweep (at most 15 min).
   - The reaper returns a preservation whose command it abandons on a suspended host to `queued`
     instead of re-issuing it; on resume it is sent again as a first command.
+- **A caller's `kind` is checked against the stored bytes** (#699). `kind` is the caller's
+  assertion, and it names `full`'s stem before anything is fetched; Replicator never receives it
+  and reads the bytes. `kind_contradiction` reads the stored outputs for evidence against it:
+  - `full` stored with a `video/*` or `audio/*` `media_type` of the other kind;
+  - `audio_track` closed `not_applicable`, `source_is_audio`, under `kind: video`.
+
+  `fetched` is not evidence: a correct video preservation can fetch an mp3 beside its mp4. The
+  file is already written under the asked kind's stem, so this **flags, never refuses**:
+  `apply_media_stored` logs a WARNING ("Media kind contradicted by the stored bytes") and the
+  GET's `kind_mismatch` names the evidence (null otherwise). It is derived on read
+  (`PreservationView.kind_mismatch`), so no column, and a row stored before the check is judged
+  too. Longer term `kind` belongs on the source, as the issuer's `media_policy` (#693 §1, R1).
 
 Tables `media_preservations`, `media_commands`, `media_outputs` (migration `a696349b2223`):
 [SCHEMA_BUS.md](SCHEMA_BUS.md).

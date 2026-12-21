@@ -64,6 +64,10 @@ is off.
     fact reported (or "not reported"), plus its reason and detail.
   - The reading, `requested`/`issued`/`closed`, the latest command and attempt, and the
     preservation's reason and detail once failed or abandoned.
+  - **Kind mismatch** (#699): under the reading, in any state, a `kind mismatch` warning badge and
+    `PreservationView.kind_mismatch`'s text (`data-kind-mismatch`), plus "`full` is filed under the
+    <kind> stem" when `full` was asked. A flag only: nothing is refused or moved
+    ([MEDIA.md](MEDIA.md)).
 - **Processing**: requests whose `info_source_id` is any source the item has ever bound,
   including previous primaries, through `processing_requests.source_views`.
   - `info_source_id` is reporting only, the request's one link to an item.
