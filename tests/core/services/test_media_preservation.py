@@ -612,6 +612,122 @@ async def test_partial_success_keeps_each_outputs_status(session):
     assert preservation.state == "stored"
 
 
+# --- kept originals: option D (#700) ---
+
+KEPT_URI = "gs://co-gcs-replicator/blobs/" + SHA + ".bin"
+
+
+def _kept_full(**overrides) -> dict:
+    full = {
+        "output": "full",
+        "status": "stored",
+        "content_fingerprint": SHA,
+        "uri": "gs://co-gcs-publication/media/x-" + SHA + ".mp4",
+        "media_type": "video/mp4",
+        "size_bytes": 4096,
+        "source_sha256": SHA,
+        "method": "fetched",
+        "kept_uri": KEPT_URI,
+    }
+    full.update(overrides)
+    return full
+
+
+async def test_a_kept_output_asks_replicator_to_keep_its_original(session):
+    """Retention is the issuer's policy (#693 R1): every command filing a kept output
+    opts in, at the bucket's default class (STANDARD, the operator's choice)."""
+    item, _ = await _item(session)
+    await _assign(session, item)
+
+    await _request(session, item, outputs=["full", "analysis-audio/1"], kind="video")
+
+    [payload] = await _media_outbox(session)
+    assert payload["keep_originals"] is True
+    assert payload["kept_storage_class"] is None
+
+
+async def test_analysis_audio_alone_asks_to_keep_nothing_more(session):
+    """``analysis-audio/1`` is in the permanent store already."""
+    item, _ = await _item(session)
+
+    await _request(session, item)
+
+    [payload] = await _media_outbox(session)
+    assert payload["keep_originals"] is False
+
+
+async def test_a_reissued_command_still_asks_to_keep_the_originals(session):
+    item, _ = await _item(session)
+    await _assign(session, item)
+    preservation, _ = await _request(session, item, outputs=["full"], kind="video")
+    [first] = await _commands(session, preservation)
+    await _age(session, first, 25)
+
+    await mp.reap_open_media(session, horizon=timedelta(hours=24), environ=ON)
+
+    _, second = await _commands(session, preservation)
+    by_command = {p["command_id"]: p for p in await _media_outbox(session)}
+    assert by_command[second.command_id]["keep_originals"] is True
+
+
+async def test_media_stored_records_each_outputs_kept_copy(session):
+    """Read, never derived (#698's rule): the URI is the one the fact reported."""
+    item, _ = await _item(session)
+    await _assign(session, item)
+    preservation, _ = await _request(session, item, outputs=["full"], kind="video")
+    [command] = await _commands(session, preservation)
+
+    await mp.apply_media_stored(
+        session, _stored(command.command_id, outputs=[_kept_full()]), environ=ON
+    )
+
+    [output] = (await session.execute(select(MediaOutput))).scalars().all()
+    assert output.kept_uri == KEPT_URI
+    assert (await mp.view(session, preservation)).outputs["full"].kept_uri == KEPT_URI
+
+
+async def test_a_terminal_failure_still_records_a_kept_copy(session):
+    """``kept_uri`` is independent of ``status``: the bytes are kept when the
+    destination copy fails, and the issuer must hear so (replicator#388 decision 2)."""
+    item, _ = await _item(session)
+    await _assign(session, item)
+    preservation, _ = await _request(session, item, outputs=["full"], kind="video")
+    [command] = await _commands(session, preservation)
+    failed = {
+        "output": "full",
+        "status": "failed",
+        "reason": "provider_disabled",
+        "kept_uri": KEPT_URI,
+    }
+
+    await mp.apply_media_failed(
+        session,
+        _failed(command.command_id, terminal=True, reason="provider_disabled", outputs=[failed]),
+        environ=ON,
+    )
+
+    assert preservation.state == "failed"
+    [output] = (await session.execute(select(MediaOutput))).scalars().all()
+    assert (output.status, output.kept_uri) == ("failed", KEPT_URI)
+
+
+async def test_a_stored_preservation_without_kept_copies_still_covers(session):
+    """Stored before option D, or by a Replicator without it: no ``kept_uri``. It
+    still answers a repeat; a server-side backfill fills the copies, never a
+    re-download (operator, #700)."""
+    item, _ = await _item(session)
+    await _assign(session, item)
+    first, _ = await _request(session, item, outputs=["full"], kind="video")
+    [command] = await _commands(session, first)
+    await mp.apply_media_stored(
+        session, _stored(command.command_id, outputs=[_kept_full(kept_uri=None)]), environ=ON
+    )
+
+    again, created = await _request(session, item, outputs=["full"], kind="video")
+
+    assert (again.preservation_id, created) == (first.preservation_id, False)
+
+
 # --- the kind the caller asserted, against what came back (#699) ---
 
 
