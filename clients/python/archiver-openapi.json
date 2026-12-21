@@ -4613,7 +4613,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.61.0"
+    "version": "4.62.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6646,7 +6646,7 @@
     },
     "/api/v1/info-items/{info_item_id}/media-preservations": {
       "post": {
-        "description": "Ask Archiver to preserve an InfoItem's media (archiver#662).\n\n- **202**: a new preservation, ``queued`` or, with a free slot, ``requested``.\n- **200**: an existing preservation already answers: one still open, or one\n  stored with every requested output ``stored`` or ``not_applicable``\n  (never on ``refresh``). Nothing is written.\n- **404**: no such InfoItem.\n- **422** with the refusal's code: ``invalid_outputs``, ``kind_required``,\n  ``no_source``, ``source_not_bound``, ``no_media_assignment``,\n  ``ambiguous_media_assignment``, ``unrenderable``, ``invalid_destination``.\n\nPoll ``GET \u2026/media-preservations/{preservation_id}`` for the outcome.",
+        "description": "Ask Archiver to preserve an InfoItem's media (archiver#662).\n\n- **202**: a new preservation, ``queued`` or, with a free slot, ``requested``.\n- **200**: an existing preservation already answers: one still open, or one\n  stored with every requested output ``stored`` or ``not_applicable``\n  (never on ``refresh``). Nothing is written.\n- **404**: no such InfoItem.\n- **422** with the refusal's code: ``invalid_outputs``, ``kind_required``,\n  ``no_source``, ``source_not_bound``, ``domain_suspended`` (the source's host\n  is a paused or archived Domain, archiver#697; a covering preservation still\n  answers 200), ``no_media_assignment``, ``ambiguous_media_assignment``,\n  ``unrenderable``, ``invalid_destination``.\n\nPoll ``GET \u2026/media-preservations/{preservation_id}`` for the outcome.",
         "operationId": "request_media_preservation_api_v1_info_items__info_item_id__media_preservations_post",
         "parameters": [
           {

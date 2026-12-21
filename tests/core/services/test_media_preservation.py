@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from co_core.pure.models.changes import MediaFailedEvent, MediaStoredEvent
-from sqlalchemy import select
+from sqlalchemy import func, select
 from ulid import ULID
 
 from src.core.models import (
@@ -23,6 +23,7 @@ from src.core.models import (
     MediaPreservation,
     RepSpec,
 )
+from src.core.models.domain import Domain
 from src.core.services import media_preservation as mp
 from src.core.services.replication_writeback import UnknownCommandError
 
@@ -357,6 +358,116 @@ async def test_full_is_covered_only_for_the_same_kind(session):
     first, _ = await _request(session, item, outputs=["full"], kind="video", environ=OFF)
     other, created = await _request(session, item, outputs=["full"], kind="audio", environ=OFF)
     assert created and other.preservation_id != first.preservation_id
+
+
+# --- domain suspension (archiver#697) ---
+
+
+async def _on_host(session, source: InfoSource, **domain_fields) -> Domain:
+    """Put ``source`` on its own host, with that host's Domain row as given."""
+    host = f"h{ULID()}.example".lower()
+    domain = Domain(name=host, **domain_fields)
+    session.add(domain)
+    source.domain_name = host
+    await session.flush()
+    return domain
+
+
+@pytest.mark.parametrize(
+    "domain_fields",
+    [{"is_active": False}, {"archived_at": datetime(2026, 12, 1, tzinfo=UTC)}],
+    ids=["paused", "archived"],
+)
+async def test_a_suspended_host_refuses_the_request_and_writes_nothing(session, domain_fields):
+    """Replicator has no notion of suspension (#693 R2): Archiver decides at issue."""
+    item, source = await _item(session)
+    await _on_host(session, source, **domain_fields)
+
+    with pytest.raises(mp.DomainSuspended) as e:
+        await _request(session, item)
+
+    assert e.value.code == "domain_suspended"
+    assert source.domain_name in str(e.value)
+    count = await session.scalar(
+        select(func.count())
+        .select_from(MediaPreservation)
+        .where(MediaPreservation.info_item_id == item.info_item_id)
+    )
+    assert count == 0
+    assert await _media_outbox(session) == []
+
+
+async def test_an_active_host_preserves(session):
+    item, source = await _item(session)
+    await _on_host(session, source)
+    preservation, created = await _request(session, item)
+    assert (created, preservation.state) == (True, "requested")
+
+
+async def test_a_stored_preservation_still_answers_on_a_suspended_host(session):
+    """Answering from what is stored fetches nothing, so suspension does not refuse it."""
+    item, source = await _item(session)
+    domain = await _on_host(session, source)
+    stored, _ = await _request(session, item)
+    [command] = await _commands(session, stored)
+    await mp.apply_media_stored(session, _stored(command.command_id), environ=ON)
+    domain.is_active = False
+    await session.flush()
+
+    again, created = await _request(session, item)
+
+    assert (created, again.preservation_id) == (False, stored.preservation_id)
+
+
+async def test_dispatch_holds_a_suspended_hosts_queued_row_without_blocking_the_queue(session):
+    held_item, held_source = await _item(session)
+    domain = await _on_host(session, held_source)
+    held, _ = await _request(session, held_item, environ=OFF)
+    domain.is_active = False
+    other_item, _ = await _item(session)
+    other, _ = await _request(session, other_item, environ=OFF)
+
+    issued = await mp.dispatch(session, environ={**ON, mp.MAX_IN_FLIGHT_ENV: "1"})
+
+    assert [c.preservation_id for c in issued] == [other.preservation_id]
+    assert (held.state, other.state) == ("queued", "requested")
+
+    domain.is_active = True
+    await session.flush()
+    issued = await mp.dispatch(session, environ=ON)
+
+    assert [c.preservation_id for c in issued] == [held.preservation_id]
+    assert held.state == "requested"
+
+
+async def test_the_reaper_returns_a_suspended_hosts_preservation_to_the_queue(session):
+    """A re-issue is a send too: on a suspended host the row waits for the host instead."""
+    item, source = await _item(session)
+    domain = await _on_host(session, source)
+    preservation, _ = await _request(session, item)
+    [first] = await _commands(session, preservation)
+    await _age(session, first, 25)
+    domain.is_active = False
+    await session.flush()
+
+    result = await mp.reap_open_media(session, horizon=timedelta(hours=24), environ=ON)
+
+    assert result == mp.ReapResult(abandoned=1, reissued=0)
+    assert [c.command_id for c in await _commands(session, preservation)] == [first.command_id]
+    assert preservation.state == "queued"
+    assert len(await _media_outbox(session)) == 1
+
+
+async def test_item_views_name_the_suspended_host_holding_a_queued_row(session):
+    item, source = await _item(session)
+    domain = await _on_host(session, source)
+    await _request(session, item, environ=OFF)
+    domain.is_active = False
+    await session.flush()
+
+    [view], _ = await mp.item_views(session, item.info_item_id, limit=10)
+
+    assert view.held_by == domain.name
 
 
 # --- the throttle ---

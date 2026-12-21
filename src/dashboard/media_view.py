@@ -8,6 +8,9 @@ applies. Nothing is restated:
 - **issuance_off**: ``queued``, and the service's ``issuance_enabled`` is false.
   Nothing is sent until the switch goes on. This is production's state while
   both families ship dark, so a queue there never reads as the throttle.
+- **held**: ``queued`` on a suspended host (archiver#697): ``dispatch`` skips it
+  until the host resumes, so it waits on the host, not on a slot. The view's
+  ``held_by`` names the host.
 - **waiting**: ``queued`` with issuance on. The request waits on the per-stream
   cap: ``open_command_count`` against ``max_in_flight``, as ``dispatch`` reads
   them. A backfill of hundreds reads as a queue, not as hundreds stuck.
@@ -38,6 +41,7 @@ from src.core.services.media_preservation import (
 from src.core.services.processing_requests import RequestView
 
 ISSUANCE_OFF = "issuance_off"
+HELD = "held"
 WAITING = "waiting"
 REQUESTED = "requested"
 RETRYING = "retrying"
@@ -79,6 +83,8 @@ class PreservationRow:
     outputs: tuple[OutputLine, ...]
     command: MediaCommand | None
     throttle: Throttle
+    #: The suspended host a ``held`` row waits on (archiver#697), else ``None``.
+    held_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -106,12 +112,16 @@ def preservation_row(
         for name in preservation.outputs
         for reported in (view.outputs.get(name),)
     )
+    reading = _reading(preservation.state, view.latest, throttle, now)
+    if reading == WAITING and view.held_by is not None:
+        reading = HELD
     return PreservationRow(
         preservation=preservation,
-        reading=_reading(preservation.state, view.latest, throttle, now),
+        reading=reading,
         outputs=outputs,
         command=view.latest,
         throttle=throttle,
+        held_by=view.held_by,
     )
 
 

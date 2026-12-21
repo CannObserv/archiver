@@ -23,6 +23,7 @@ from src.core.models import (
     InfoSource,
     RepSpec,
 )
+from src.core.models.domain import Domain
 from src.core.services import media_preservation as mp
 
 HEADERS = {"X-API-Key": "test-secret-key"}
@@ -212,6 +213,23 @@ async def test_an_item_with_no_active_source_is_a_422(client, session):
     assert resp.status_code == 422, resp.text
     assert _codes(resp) == ["no_source"]
     assert _paths(resp) == ["/info_source_id"]
+
+
+async def test_a_source_on_a_suspended_host_is_a_422(client, session):
+    """archiver#697: a paused or archived Domain refuses the request; nothing is written."""
+    item, source = await _item(session)
+    host = f"h{ULID()}.example".lower()
+    session.add(Domain(name=host, is_active=False))
+    source.domain_name = host
+    await session.flush()
+
+    resp = await _post(client, item.info_item_id)
+
+    assert resp.status_code == 422, resp.text
+    assert _codes(resp) == ["domain_suspended"]
+    assert _paths(resp) == ["/info_source_id"]
+    assert host in resp.json()["detail"]["message"]
+    assert await _media_commands(session) == 0
 
 
 async def test_a_source_the_item_never_bound_is_a_422(client, session):

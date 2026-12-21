@@ -20,6 +20,14 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.62.0 (2026-12-21)
+
+[service] **Media preservation honours domain suspension** (archiver#697, from the #693 review). A paused or archived Domain used to stop Watcher's schedule for its host while a media request for a URL on it was still sent. Replicator has no notion of suspension and yt-dlp is unpaced, so Archiver decides when it issues. No migration. **SDK unchanged** (5.27.0): the regenerated route description is the only SDK diff. Contract: [docs/MEDIA.md](docs/MEDIA.md).
+
+- **API:** `POST /info-items/{id}/media-preservations` on a source whose host is suspended is a **422** with the new code `domain_suspended` (path `/info_source_id`); nothing is written. A stored or open preservation that already covers the request still answers **200**, since that sends nothing.
+- **Dispatch** holds a queued preservation whose host was suspended after it queued, without blocking the rows behind it, and sends it once the host resumes. The **reaper** returns one whose command it abandons on a suspended host to `queued` instead of re-issuing it.
+- **Dashboard:** such a row reads **held**, naming the host with a link to its Domain page.
+
 ## v4.61.0 (2026-12-20)
 
 [service] **An explicit empty `source_specs` means "not extracted"** (archiver#696, from the #693 review). A URL-only item, such as a media recording Replicator fetches, can now be registered without a placeholder spec. Its source is never announceable, so it never goes out live on `info.registry` and Watcher never fetches its URL as a page, whatever its pause state. No migration. **SDK unchanged** (5.27.0): regenerated descriptions and docstrings only; `create_info_item(initial_source_specs=[])` already sent `[]`. Contract: [docs/SCHEMA_SOURCES.md](docs/SCHEMA_SOURCES.md).
