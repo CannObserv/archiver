@@ -322,6 +322,38 @@ async def test_get_reads_back_what_the_stored_fact_reported(client, session, mon
     assert output["content_fingerprint"] == fingerprint
     assert output["media_type"] == "audio/ogg"
     assert output["size_bytes"] == 1024
+    assert body["kind_mismatch"] is None
+
+
+async def test_get_names_a_kind_the_stored_bytes_contradict(client, session, monkeypatch):
+    """archiver#699: flagged on read, never refused: `full` is already filed."""
+    monkeypatch.setenv(mp.ISSUANCE_ENV, "1")
+    item, _ = await _item(session)
+    await _assign(session, item)
+    created = (await _post(client, item.info_item_id, outputs=["full"], kind="video")).json()
+    await mp.apply_media_stored(
+        session,
+        MediaStoredEvent(
+            occurred_at=datetime(2026, 12, 19, 12, 0, tzinfo=UTC),
+            command_id=created["command_id"],
+            url=created["url"],
+            info_source_id=created["info_source_id"],
+            tools={},
+            fetched=[],
+            outputs=[{"output": "full", "status": "stored", "media_type": "audio/mpeg"}],
+        ),
+        environ={mp.ISSUANCE_ENV: "1"},
+    )
+    await session.commit()
+
+    resp = await client.get(
+        f"{_url(item.info_item_id)}/{created['preservation_id']}", headers=HEADERS
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["state"] == "stored"
+    assert "audio/mpeg" in body["kind_mismatch"]
 
 
 async def test_get_of_a_missing_preservation_is_a_404(client, session):
