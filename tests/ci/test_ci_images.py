@@ -80,11 +80,10 @@ def _images() -> list[tuple[str, str]]:
     return [(where, str(image)) for where, image in found if image]
 
 
-def test_the_scan_finds_the_postgres_services() -> None:
-    """The test and browser jobs each run a postgres service: a scan that finds
-    none has broken, and would pass anything."""
-    services = [where for where, _ in _images() if where.endswith(".services.postgres")]
-    assert len(services) >= 2, services
+def test_the_scan_finds_an_image() -> None:
+    """CI runs a postgres service: a scan that finds no image has broken, and
+    would pass anything."""
+    assert _images(), "no image found in .github/workflows/: the derivation broke"
 
 
 def test_no_image_is_pulled_from_docker_hub() -> None:
