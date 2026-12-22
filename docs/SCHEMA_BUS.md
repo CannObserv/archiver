@@ -141,7 +141,8 @@ keeps the registry tables; identifiers are verbatim there and here.
   index: (`processor`, `input_digests` in order, `spec_fingerprint`); its `inputs` and `spec` are
   the command's as sent, and the output fields are the deciding `processing_complete` fact's,
   `fact_spec_fingerprint` the one a cache hit matches. `state` is `queued`, `requested`, then
-  `stored` / `failed` / `abandoned`. Contract: [PROCESSING.md](PROCESSING.md).
+  `stored` / `failed` / `abandoned`. `info_source_id` is indexed (migration `924ad7aa8c33`,
+  archiver#690) for the dashboard's per-item read. Contract: [PROCESSING.md](PROCESSING.md).
 - **`BusTailCursor`** (`bus_tail_cursors`) — resume point per tailed stream (archiver#151). A
   groupless tail reader has no server-side delivery cursor; this row makes a restart a delta
   from the last-applied stream id instead of a full `0-0` replay. Advanced in the same
