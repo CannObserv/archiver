@@ -204,7 +204,18 @@ class TestVerdict:
             "live": LIVE,
             "main": "unknown",
             "body": "b",
+            "clock": "",
         }
+
+    @pytest.mark.parametrize("clock", ["measured", "within_grace", "walk_limit", ""])
+    def test_the_clock_is_a_variable(self, clock):
+        """A template names ``{{ clock }}`` rather than parse the body (#684)."""
+        assert Verdict("lag", "b", LIVE, clock=clock).variables()["clock"] == clock
+
+    def test_the_clock_never_reaches_the_metadata(self):
+        """``fault`` is the one value co-status compares: a clock change is no new fault."""
+        assert Verdict("lag", "b", LIVE, clock="walk_limit").metadata() == {"fault": "lag"}
+        assert Verdict("ok", "b", LIVE, clock="measured").metadata() is None
 
     @pytest.mark.parametrize("kind", ["lag", "off_main", "unstamped", "test"])
     def test_an_alert_names_its_fault(self, kind):
@@ -241,6 +252,15 @@ class TestFirstLook:
 
     def test_ahead_in_code_needs_the_clock(self):
         assert first_look(LIVE, compare(1)) is None
+
+    @pytest.mark.parametrize(
+        ("live", "answer"),
+        [(None, compare()), (LIVE, compare(status="identical", files=[])),
+         (LIVE, compare(1, status="diverged")), (LIVE, compare(1, files=["docs/a.md"]))],
+    )  # fmt: skip
+    def test_none_of_its_verdicts_has_a_clock(self, live, answer):
+        """Only :func:`lagging` starts a clock (#684)."""
+        assert first_look(live, answer).clock == ""
 
 
 class TestPushes:
@@ -333,7 +353,20 @@ class TestLagging:
             "of 2026-10-02T14:01:00Z (8.0 h ago; grace 8 h)",
             LIVE,
             sha(2)[:12],
+            clock="measured",
         )
+
+    @pytest.mark.parametrize(
+        ("ago", "kind"),
+        [(GRACE - timedelta(minutes=1), "ok"), (GRACE + timedelta(minutes=1), "lag")],
+    )
+    @pytest.mark.parametrize("clock", ["measured", "within_grace", "walk_limit"])
+    def test_an_ok_and_a_lag_both_carry_their_clock(self, ago, kind, clock):
+        """An in-grace ok has a clock too: ``""`` is only for verdicts not from here (#684)."""
+        verdict = lagging(
+            LIVE, compare(1), Push(sha(1), NOW - ago), ci="success", now=NOW, clock=clock
+        )
+        assert (verdict.kind, verdict.clock) == (kind, clock)
 
     def test_past_grace_is_a_lag_naming_mains_ci(self):
         since = Push(sha(1), NOW - GRACE - timedelta(minutes=30))
@@ -399,7 +432,8 @@ def _route_compare(github: FakeGitHub, head: str, answer: object) -> None:
 
 class TestAssess:
     def test_unstamped_asks_github_nothing(self, github):
-        assert assess(None, now=NOW, get=github).kind == "unstamped"
+        verdict = assess(None, now=NOW, get=github)
+        assert (verdict.kind, verdict.clock) == ("unstamped", "")
         assert not github.calls
 
     def test_in_sync_is_one_call(self, github):
@@ -416,7 +450,7 @@ class TestAssess:
         _route_compare(github, "main", compare(1))
         github.route(RUNS_PATH, runs(run(1, NOW - timedelta(hours=1))))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "ok"
+        assert (verdict.kind, verdict.clock) == ("ok", "measured")
         assert "1.0 h ago" in verdict.body
         assert len(github.calls) == 2
 
@@ -424,7 +458,7 @@ class TestAssess:
         _route_compare(github, "main", compare(1))
         github.route(RUNS_PATH, runs(run(1, NOW - timedelta(hours=9))))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "lag"
+        assert (verdict.kind, verdict.clock) == ("lag", "measured")
         assert "main's CI: success" in verdict.body
         assert len(github.calls) == 2
 
@@ -436,7 +470,7 @@ class TestAssess:
         )
         _route_compare(github, sha(1), compare(1, files=["docs/a.md"]))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "ok"
+        assert (verdict.kind, verdict.clock) == ("ok", "measured")
         assert "1.0 h ago" in verdict.body
 
     def test_old_code_then_new_docs_is_late(self, github):
@@ -446,8 +480,18 @@ class TestAssess:
         )
         _route_compare(github, sha(1), compare(1))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "lag"
+        assert (verdict.kind, verdict.clock) == ("lag", "measured")
         assert "48.0 h ago" in verdict.body
+
+    def test_pushes_all_inside_the_grace_are_never_walked(self, github):
+        """The oldest push since live starts the clock unwalked: ok either way (#684)."""
+        _route_compare(github, "main", compare(1, 2))
+        github.route(
+            RUNS_PATH, runs(run(1, NOW - timedelta(hours=2)), run(2, NOW - timedelta(hours=1)))
+        )
+        verdict = assess(LIVE, now=NOW, get=github)
+        assert (verdict.kind, verdict.clock) == ("ok", "within_grace")
+        assert len(github.calls) == 2
 
     @staticmethod
     def _docs_pushes_then_code(github: FakeGitHub, third: timedelta) -> None:
@@ -488,7 +532,7 @@ class TestAssess:
         )
         _route_compare(github, sha(1), compare(1, files=["docs/a.md"]))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "ok"
+        assert (verdict.kind, verdict.clock) == ("ok", "within_grace")
         assert "1.0 h ago" in verdict.body
         assert f"compare/{LIVE}...{sha(2)}" not in github.calls
 
@@ -497,7 +541,7 @@ class TestAssess:
         monkeypatch.setattr(drift, "WALK_LIMIT", 2)
         self._docs_pushes_then_code(github, timedelta(days=2))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "lag", "the code may be as old as push 3"
+        assert (verdict.kind, verdict.clock) == ("lag", "walk_limit"), "may be as old as push 3"
         assert "48.0 h ago" in verdict.body
         assert len(github.calls) == 2 + 2
 
@@ -525,7 +569,7 @@ class TestAssess:
         """The ninth push is unchecked: the clock is a bound, and the body says so (#677)."""
         self._docs_pushes_then_main(github, WALK_LIMIT + 1)
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "lag"
+        assert (verdict.kind, verdict.clock) == ("lag", "walk_limit")
         assert verdict.body == (
             f"live {LIVE}, main {sha(10)[:12]}: 10 commits ahead, the clock started at the push "
             "of 2026-09-30T22:00:00Z or later (48.0 h ago; grace 8 h; walk limit 8 reached). "
@@ -537,6 +581,7 @@ class TestAssess:
         """Every earlier push checked: main's own brought the code, a measured clock (#677)."""
         self._docs_pushes_then_main(github, WALK_LIMIT)
         verdict = assess(LIVE, now=NOW, get=github)
+        assert (verdict.kind, verdict.clock) == ("lag", "measured")
         assert verdict.body == (
             f"live {LIVE}, main {sha(9)[:12]}: 9 commits ahead, the clock started at the push "
             "of 2026-10-02T12:00:00Z (10.0 h ago; grace 8 h). "
@@ -568,7 +613,7 @@ class TestAssessWhenGitHubCannotSay:
         """GitHub answers 404 for a base it does not know: not on main, said so (CR 2)."""
         _route_compare(github, "main", GitHubNotFound("404 Not Found"))
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "off_main"
+        assert (verdict.kind, verdict.clock) == ("off_main", "")
         assert verdict.body.startswith(f"GitHub does not know live {LIVE} (404 Not Found)")
 
     def test_a_404_on_anything_else_is_silent(self, github):
@@ -581,7 +626,7 @@ class TestAssessWhenGitHubCannotSay:
     def test_unexpected_json_is_silent(self, github, answer):
         _route_compare(github, "main", answer)
         verdict = assess(LIVE, now=NOW, get=github)
-        assert verdict.kind == "silent"
+        assert (verdict.kind, verdict.clock) == ("silent", "")
         assert "not the JSON expected" in verdict.body
 
     def test_unexpected_json_leaves_its_traceback_in_the_journal(self, github, monkeypatch):
@@ -742,8 +787,10 @@ class TestTheCommand:
         assert checkin["variables"]["live"] == LIVE
         assert checkin["variables"]["main"] == sha(1)[:12]
         assert "main's CI: success — scripts/deploy.sh" in checkin["variables"]["body"]
+        assert checkin["variables"]["clock"] == "measured"
         record = outcome(capsys)
         assert record["level"] == "WARNING"
+        assert record["clock"] == "measured", "journalctl | jq .clock answers (#684)"
         assert record["logger"] == "src.core.drift"
         assert (record["build"], record["kind"], record["checkin"]) == (LIVE, "lag", 202)
 
@@ -752,13 +799,18 @@ class TestTheCommand:
         assert main([]) == 0
         (checkin,) = world.checkins()
         assert (checkin["status"], checkin["variables"]["kind"]) == ("ok", "ok")
+        assert checkin["variables"]["clock"] == ""
         assert "metadata" not in checkin
-        assert outcome(capsys)["level"] == "INFO"
+        record = outcome(capsys)
+        assert (record["level"], record["clock"]) == ("INFO", "")
 
-    def test_a_runtime_lag_within_the_grace_is_ok(self, world):
+    def test_a_runtime_lag_within_the_grace_is_ok(self, world, capsys):
+        """An ok that came from the clock carries it: never ``""`` (#684)."""
         world.lag(hours=1)
         assert main([]) == 0
-        assert world.checkins()[0]["status"] == "ok"
+        (checkin,) = world.checkins()
+        assert (checkin["status"], checkin["variables"]["clock"]) == ("ok", "measured")
+        assert outcome(capsys)["clock"] == "measured"
 
     def test_the_check_in_is_one_post_with_the_key_in_its_header_only(self, world, capsys):
         world.lag(hours=1)
@@ -785,6 +837,7 @@ class TestTheCommand:
         assert not world.status.called
         record = outcome(capsys)
         assert (record["level"], record["kind"], record["checkin"]) == ("WARNING", "silent", None)
+        assert record["clock"] == ""
         assert "rate limited" in record["body"]
 
     def test_status_refusing_fails_once_with_no_retry(self, world, capsys):
@@ -852,5 +905,7 @@ class TestTheCommand:
         assert checkin["status"] == "alert"
         assert checkin["metadata"] == {"fault": "test"}
         assert checkin["variables"]["kind"] == "test"
-        assert set(checkin["variables"]) == {"kind", "live", "main", "body"}
-        assert outcome(capsys)["kind"] == "test"
+        assert set(checkin["variables"]) == {"kind", "live", "main", "body", "clock"}
+        assert checkin["variables"]["clock"] == ""
+        record = outcome(capsys)
+        assert (record["kind"], record["clock"]) == ("test", "")
