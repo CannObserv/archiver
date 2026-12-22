@@ -104,8 +104,10 @@ Get = Callable[[str], Mapping]
 #: How the clock's push was found (#677): ``measured``, the push known to have
 #: brought code; ``within_grace``, a push inside the grace, never walked to one
 #: that counts, so the verdict is ok either way; ``walk_limit``, the first push
-#: past :data:`WALK_LIMIT`, which brought the code then or later.
-Clock = Literal["measured", "within_grace", "walk_limit"]
+#: past :data:`WALK_LIMIT`, which brought the code then or later; ``""``, a
+#: verdict not from :func:`lagging`, which has no clock (#684). The key and
+#: values are the skills drift module's, version 3 (gregoryfoster/skills#787).
+Clock = Literal["measured", "within_grace", "walk_limit", ""]
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,8 @@ class Verdict:
     body: str
     live: str
     main: str = UNKNOWN
+    #: How the clock's push was found, so a template need not parse the body (#684).
+    clock: Clock = ""
 
     @property
     def status(self) -> Literal["ok", "alert"] | None:
@@ -126,7 +130,13 @@ class Verdict:
 
     def variables(self) -> dict[str, str]:
         """Every variable on every check-in, so the monitor's template always renders."""
-        return {"kind": self.kind, "live": self.live, "main": self.main, "body": self.body}
+        return {
+            "kind": self.kind,
+            "live": self.live,
+            "main": self.main,
+            "body": self.body,
+            "clock": self.clock,
+        }
 
     def metadata(self) -> dict[str, str] | None:
         """An alert's fault (status#28); an ok names none."""
@@ -240,9 +250,9 @@ def lagging(
         f"{f'; walk limit {WALK_LIMIT} reached' if bound else ''})"
     )
     if age <= GRACE:
-        return Verdict("ok", body, live, _main(compare))
+        return Verdict("ok", body, live, _main(compare), clock=clock)
     remedy = "scripts/deploy.sh" if ci == "success" else "deploy.sh refuses it until CI passes"
-    return Verdict("lag", f"{body}. main's CI: {ci} — {remedy}", live, _main(compare))
+    return Verdict("lag", f"{body}. main's CI: {ci} — {remedy}", live, _main(compare), clock=clock)
 
 
 class GitHubSilent(Exception):
@@ -370,7 +380,8 @@ def main(argv: list[str] | None = None) -> int:
 
     Exit 0 when Status took the check-in, ok or alert; 1 when there was none to
     send (GitHub silent) or Status did not take it; 2 for invalid settings.
-    Never a retry: the next hour is.
+    Never a retry: the next hour is. The record carries ``build``, ``main``,
+    ``kind``, ``body``, ``clock`` and ``checkin``.
     """
     parser = argparse.ArgumentParser(
         description="archiver drift check: does live lag origin/main? (archiver#338)"
@@ -391,7 +402,13 @@ def main(argv: list[str] | None = None) -> int:
         verdict = deliberate_alert(live)
     else:
         verdict = assess(live, now=datetime.now(UTC), get=github())
-    fields = {"build": live, "main": verdict.main, "kind": verdict.kind, "body": verdict.body}
+    fields = {
+        "build": live,
+        "main": verdict.main,
+        "kind": verdict.kind,
+        "body": verdict.body,
+        "clock": verdict.clock,
+    }
     if verdict.status is None:
         logger.warning("drift check", extra=fields | {"checkin": None})
         return 1

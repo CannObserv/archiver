@@ -41,6 +41,15 @@ by the next `ok`; a change of kind reports at once. The monitor is 3600 s / grac
 one missed run is absorbed, two alarm. Unauthenticated GitHub, 60 requests an hour shared
 with `deploy.sh`'s CI gate; a run costs 1-2, at most 10.
 
+**Each check-in and record names its `clock`** (#684): how the push that starts the lag
+clock was found, so a template or `jq` needn't parse the body. `measured`, the push known
+to have brought code; `within_grace`, a push inside the 8 h, never walked to one that
+counts (ok either way); `walk_limit`, the first push past `WALK_LIMIT`, the body's "or
+later". An `ok` inside the grace carries its clock; `""` is only for a verdict with none
+(live is `main`, docs-only ahead, `off_main`, `unstamped`, `test`, silent). It is in
+`variables` and the `drift check` record, never in `metadata`: a clock change is no new
+fault. Key and values match the skills drift module, version 3 (skills#787).
+
 **The unit** has no `EnvironmentFile=` (`/etc/archiver/.env` holds credentials it has no
 use for), no database, no production opt-in, and is sandboxed (`ProtectSystem=strict`,
 `ProtectHome=yes`, hence `.venv/bin/python`, not `uv run`, which wants `$HOME`). The key is
@@ -61,6 +70,7 @@ deploy that ships #338:
 ```bash
 sudo systemctl enable --now archiver-drift.timer   # first run fires at once
 journalctl -u archiver-drift -n 5 -o cat            # "drift check", kind ok, checkin 202
+journalctl -u archiver-drift -n 1 -o cat | jq .clock   # "" when live is main
 ```
 
 Then **whoever ran the deploy** posts that first `ok` (`kind`, `live`, `main`) on
