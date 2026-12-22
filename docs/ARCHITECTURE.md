@@ -23,7 +23,8 @@ Phase 4 (the current model — Archiver v2) shipped 2026-05-09 on branch `phase-
   and the memory reservation, the production read role (#348), and the SocratiCode
   client config and server pin. `tests/ci/` pins `.github/`: the Dependabot config,
   the action SHA pins, the runner image and the uv cache prune (#192), and the
-  setup-node major, the host's (#428).
+  setup-node major, the host's (#428), and the service images' registry, never
+  Docker Hub (#680).
 
 ```
 src/api/                       FastAPI routes, deps, schemas, serializers
