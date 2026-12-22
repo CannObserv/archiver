@@ -70,7 +70,8 @@ deploy that ships #338:
 ```bash
 sudo systemctl enable --now archiver-drift.timer   # first run fires at once
 journalctl -u archiver-drift -n 5 -o cat            # "drift check", kind ok, checkin 202
-journalctl -u archiver-drift -n 1 -o cat | jq .clock   # "" when live is main
+journalctl -u archiver-drift -n 20 -o cat \
+  | jq -R 'fromjson? | select(.message == "drift check") | .clock'   # "" when live is main
 ```
 
 Then **whoever ran the deploy** posts that first `ok` (`kind`, `live`, `main`) on
