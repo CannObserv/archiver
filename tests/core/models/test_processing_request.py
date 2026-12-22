@@ -105,3 +105,19 @@ async def test_the_cache_index_leads_with_what_every_cache_branch_filters_on(ses
     )
     assert definition is not None
     assert definition.endswith("(processor, input_digests)")
+
+
+async def test_requests_are_indexed_by_their_source(session):
+    """``source_views``' page and count, and the ``info_sources`` cascade, look up by it.
+
+    ``info_source_id`` alone (archiver#690): a source holds a handful of requests,
+    so the page's sort needs no index.
+    """
+    definition = await session.scalar(
+        text(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'information' "
+            "AND indexname = 'ix_processing_requests_info_source'"
+        )
+    )
+    assert definition is not None
+    assert definition.endswith("(info_source_id)")
