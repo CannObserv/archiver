@@ -95,7 +95,9 @@ exception not-restarter:archiver-temporal-boundary.service 2027-05-31 one tempor
 # Image leftovers, never used: disable -> savepoint -> purge (#375, #512), as
 # address-validator purged nginx. Drift while the image ships them. The date
 # is a recheck of the image, not a soak: 30 days, the default; passing is red.
-exception purged:nginx 2026-12-21 exeuntu image leftover, never served; masked 2026-11-13, purged 2026-11-21 (#512)
-exception purged:docker 2026-12-21 exeuntu image leftover, no containers; docker group deleted with it; masked 2026-11-13, purged 2026-11-21 (#512)
+exception purged:nginx 2027-02-19 exeuntu image leftover, never served; masked 2026-11-13, purged 2026-11-21 (#512)
+exception purged:docker 2027-02-19 exeuntu image leftover, no containers; docker group deleted with it; masked 2026-11-13, purged 2026-11-21 (#512)
+# Rechecked 2026-12-22: the host still has neither package (dpkg knows
+# neither, not even rc). Next recheck 2027-02-19, the purge + 90 days ceiling.
 # No image-owner line: this repo is public and the image repo is not
 # (gregoryfoster/skills#350).
