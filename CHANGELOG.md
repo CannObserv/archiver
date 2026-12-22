@@ -20,6 +20,13 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.66.0 (2026-12-22)
+
+[service] **`align` requests run at `algorithm_version` 2** (archiver#712). co-core **0.55.0** (cannobserv#894) narrows `align`'s short-Segment inheritance and sets `ALIGN_ALGORITHM_VERSION` to 2; Archiver moves its co-core and co-core-aio floors to it, after Processor went live on 0.55.0 (CannObserv/processor#233). No contract path changes, but the default spec on the wire does. No migration. **SDK unchanged** (5.29.0): the OpenAPI schema names no `algorithm_version`; the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
+
+- **API:** a `POST /processing-requests` for `align` whose `spec` names no `algorithm_version` is stored, sent and returned with `algorithm_version: 2`, and its `spec_fingerprint` moves. A version-1 result never answers it, so the first such request over an input set already aligned at version 1 runs again (**202**).
+- **Version-1 results stay cached** under their own fingerprint and answer only a spec that names `algorithm_version: 1` explicitly. `audio_features` stays at version 1.
+
 ## v4.65.0 (2026-12-21)
 
 [service] **A processing verdict answers a repeat again** (archiver#704, after #694). Processor now tells a give-up (`attempts_exhausted`) from a verdict (`extraction_error`) and names its build on every failure (co-core 0.54.13; CannObserv/processor#224, #225, live 2026-12-20). No migration. **SDK unchanged** (5.29.0): the regenerated route description is the only SDK diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).

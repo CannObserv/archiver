@@ -305,6 +305,27 @@ async def test_align_inputs_are_the_uris_their_processing_facts_reported(session
     assert payload["extra_inputs"] == [{"uri": target_uri, "digest": "d" * 64}]
 
 
+async def test_a_default_align_request_is_sent_at_algorithm_version_2(session):
+    """co-core 0.55.0 sets ``ALIGN_ALGORITHM_VERSION`` to 2 (archiver#712).
+
+    A spec that names no version is stored and sent at 2, and its fingerprint is not
+    version 1's: a version-1 result never answers it. The next bump changes this test.
+    """
+    await _envelope(session, "c" * 64)
+    await _envelope(session, "d" * 64)
+
+    request, created = await pr.request_processing(
+        session, processor="align", inputs=["c" * 64, "d" * 64], spec=SEGMENTS, environ=ON
+    )
+
+    assert created
+    assert request.spec["algorithm_version"] == 2
+    [payload] = await _outbox(session)
+    assert payload["source_spec"]["algorithm_version"] == 2
+    version_1 = AlignSpec.model_validate({**SEGMENTS, "algorithm_version": 1}).fingerprint()
+    assert request.spec_fingerprint != version_1
+
+
 async def test_a_stored_copy_with_no_reported_uri_is_not_an_input(session):
     """Nothing to send it as: Archiver never invents where a producer filed it."""
     await _analysis_copy(session, uri=None)
