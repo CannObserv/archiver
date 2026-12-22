@@ -285,7 +285,9 @@ jobs:
       id-token: write
     services:
       postgres:
-        image: postgres:16
+        # ECR Public's copy of the Official Image: a Docker Hub auth outage
+        # fails the pull before any step runs (#680; tests/ci/test_ci_images.py).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -367,7 +369,9 @@ jobs:
       id-token: write
     services:
       postgres:
-        image: postgres:16
+        # ECR Public's copy of the Official Image: a Docker Hub auth outage
+        # fails the pull before any step runs (#680; tests/ci/test_ci_images.py).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
