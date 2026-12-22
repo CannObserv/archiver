@@ -125,7 +125,7 @@ way, so a cache hit carries its alignment.
 - **The reaper** abandons a command open past 24 h (`no_fact_before_horizon`), and its request
   with it, on the replication reaper's timer. It never re-issues.
 
-Tables `processing_requests`, `processing_commands` (migration `6879724eef70`):
+Tables `processing_requests`, `processing_commands` (migrations `6879724eef70`, `924ad7aa8c33`):
 [SCHEMA_BUS.md](SCHEMA_BUS.md).
 
 ## Provisioning

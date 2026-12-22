@@ -119,6 +119,8 @@ class ProcessingRequest(Base):
         Index("ix_processing_requests_key", "processor", "input_digests"),
         # An ``align`` input is resolved by an envelope's digest.
         Index("ix_processing_requests_output_digest", "output_digest"),
+        # ``source_views``' page and count, and the ``info_sources`` cascade (archiver#690).
+        Index("ix_processing_requests_info_source", "info_source_id"),
         {"schema": "information"},
     )
 

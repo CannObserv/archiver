@@ -20,6 +20,10 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.66.1 (2026-12-22)
+
+[service] **`processing_requests` is indexed by `info_source_id`** (archiver#690, from #687's review). InfoItem detail's Media section filters on that column on every render, and deleting an `info_sources` row cascades by it; both scanned the whole table. **Migration `924ad7aa8c33`** (expand-only: `ix_processing_requests_info_source`, one plain index). No API or behaviour change. **SDK unchanged** (5.29.0): the snapshot's `info.version` is the only `clients/python/` diff.
+
 ## v4.66.0 (2026-12-22)
 
 [service] **`align` requests run at `algorithm_version` 2** (archiver#712). co-core **0.55.0** (cannobserv#894) narrows `align`'s short-Segment inheritance and sets `ALIGN_ALGORITHM_VERSION` to 2; Archiver moves its co-core and co-core-aio floors to it, after Processor went live on 0.55.0 (CannObserv/processor#233). No contract path changes, but the default spec on the wire does. No migration. **SDK unchanged** (5.29.0): the OpenAPI schema names no `algorithm_version`; the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
