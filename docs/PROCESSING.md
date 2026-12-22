@@ -59,6 +59,14 @@ CannObserv/processor#224). The same release puts `processor_version` on every fa
 
 `processor_version` is recorded, never keyed.
 
+**`align` is at `algorithm_version` 2 since co-core 0.55.0** (#712; `audio_features` stays at 1).
+The version is part of the spec, so it moves the fingerprint: a spec that names no version is
+sent at 2 and is never answered by a version-1 result. Version-1 results stay cached under their
+own fingerprint and answer only a spec that names `algorithm_version: 1` explicitly; Processor
+0.55.0 refuses such a spec as `extraction_error`, a verdict cached on that fingerprint. **Order:**
+Processor moves first, Archiver after it is live; the reverse caches Processor 0.54's refusals of
+version-2 specs as verdicts under the fingerprint every default request uses.
+
 Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An
 unknown `processor` or body field is the body's own 422.
 
