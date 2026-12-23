@@ -42,6 +42,17 @@ function wizard(refs) {
     return comp;
 }
 
+describe("registerWizard watchActiveLabel", function () {
+    // The step-4 "Watch state" row (archiver#714): watched or not, never "paused".
+    it.each([[true, "Watched"], [false, "Not watched"]])(
+        "reads the checkbox %s as %s",
+        function (checked, label) {
+            var comp = wizard({ watchActiveInput: { checked: checked } });
+            expect(comp.watchActiveLabel).toBe(label);
+        }
+    );
+});
+
 // ---------------------------------------------------------------------------
 // init() — server-rendered value sync (regression, archiver#53)
 // ---------------------------------------------------------------------------

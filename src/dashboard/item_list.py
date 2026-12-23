@@ -12,10 +12,11 @@ panel reads, and the first rule that matches wins:
 1. ``archived``: the item is archived (#361);
 2. ``host_archived``, then ``host_paused``: the host is suspended (#360), in
    #647's words;
-3. ``not_watching``: outside the announced set. That means no active binding,
+3. ``not_watching`` ("nothing to fetch"): outside the announced set. That means no active binding,
    or a source without ``source_specs`` (``announceable_specs_clause``). It is
    judged before the status row, which can outlive the fact it describes;
-4. ``paused``: the item's own pause, or Watcher's applied one (a resume in flight);
+4. ``not_watched``: nothing is checked on a schedule - the item's own choice, or
+   Watcher's applied one (a start in flight). It can still be retrieved (#714);
 5. ``no_status``: announced, but Watcher has never reported;
 6. ``ok``, ``unchecked`` or ``unhealthy``: the health Watcher reported. ``"ok"``
    is the only healthy value. NULL and ``"unknown"`` read as not checked yet.
@@ -60,7 +61,7 @@ STATUS_KEYS: tuple[str, ...] = (
     "no_status",
     "unchecked",
     "not_watching",
-    "paused",
+    "not_watched",
     "host_paused",
     "host_archived",
     "archived",
@@ -73,13 +74,15 @@ STATUS_LABELS: dict[str, str] = {
     "unhealthy": "not healthy",
     "no_status": "no status",
     "unchecked": "not checked yet",
-    "not_watching": "not watching",
-    "paused": "paused",
+    "not_watching": "nothing to fetch",
+    "not_watched": "not watched",
     "host_paused": "host paused",
     "host_archived": "host archived",
     "archived": "archived",
     "ok": "ok",
 }
+#: The pre-#714 key, so a bookmarked filter still works.
+_LEGACY_STATUS = {"paused": "not_watched"}
 STATUS_BADGES: dict[str, str] = {
     "unhealthy": "danger",
     "archived": "warning",
@@ -97,7 +100,7 @@ def status_expr() -> ColumnElement[str]:
         (~announceable_specs_clause(), "not_watching"),
         (
             or_(InfoItem.watch_active.is_(False), WatchStatus.applied_active.is_(False)),
-            "paused",
+            "not_watched",
         ),
         (WatchStatus.info_item_id.is_(None), "no_status"),
         (WatchStatus.health == "ok", "ok"),
@@ -119,7 +122,7 @@ def status_from_watch(watch: WatchPanelContext, host: Domain | None) -> str:
     if watch["state"] == "not_watching":
         return "not_watching"
     if watch["desired_active"] is False or watch["applied_active"] is False:
-        return "paused"
+        return "not_watched"
     if watch["state"] == "no_status":
         return "no_status"
     if watch["health"] == "ok":
@@ -244,4 +247,5 @@ def search_where(text: str) -> ColumnElement[bool]:
 
 def status_filter(status: str | None) -> str | None:
     """A known Status key, else no filter."""
+    status = _LEGACY_STATUS.get(status or "", status)
     return status if status in STATUS_RANK else None

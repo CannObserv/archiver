@@ -54,11 +54,18 @@ CASES: tuple[Case, ...] = (
     Case("no-specs", "not_watching", specs=[], status=None),
     Case("no-specs-lingering-row", "not_watching", specs=[]),
     Case("past-binding-only", "not_watching", inactive_binding=True, status=None),
-    Case("paused", "paused", item={"watch_active": False}, status={"applied_active": False}),
-    Case("paused-unreported", "paused", item={"watch_active": False}, status=None),
-    Case("pause-pending", "paused", item={"watch_active": False}),
-    Case("applied-paused", "paused", status={"applied_active": False}),
-    Case("resume-pending", "paused", item={"watch_active": True}, status={"applied_active": False}),
+    Case(
+        "unwatched", "not_watched", item={"watch_active": False}, status={"applied_active": False}
+    ),
+    Case("unwatched-unreported", "not_watched", item={"watch_active": False}, status=None),
+    Case("stop-pending", "not_watched", item={"watch_active": False}),
+    Case("applied-unwatched", "not_watched", status={"applied_active": False}),
+    Case(
+        "start-pending",
+        "not_watched",
+        item={"watch_active": True},
+        status={"applied_active": False},
+    ),
     Case("no-status", "no_status", status=None),
     Case("ok", "ok"),
     Case("ok-no-opinion", "ok", item={"watch_active": None}),

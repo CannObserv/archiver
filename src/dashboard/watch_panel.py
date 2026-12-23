@@ -6,11 +6,12 @@ The panel renders with zero Watcher calls; the SDK survives only behind the
 action buttons until the control-plane cutover (archiver#158) and teardown
 (archiver#142).
 
-**The four states.** ``not_watching`` (never provisioned), ``no_status``
+**The four states.** ``not_watching`` (outside the announced set: nothing to
+fetch), ``no_status``
 (provisioned but Watcher has never reported — a booting consumer with an empty
-replay and a genuinely silent Watcher land here, *distinct* from paused and
-from healthy), ``watching`` (a status row exists; paused is a badge within
-it), and ``degraded`` (an *action* against Watcher failed; the local render
+replay and a genuinely silent Watcher land here, *distinct* from not watched
+and from healthy), ``watching`` (a status row exists; "Not watched" is a badge
+within it), and ``degraded`` (an *action* against Watcher failed; the local render
 path itself cannot degrade).
 
 **Health.** Open vocabulary: ``"ok"`` is the only value that means healthy.
@@ -29,7 +30,8 @@ the two apart: the bytes before extraction, the observation after it.
 **Next due** derives from ``last_attempt_at`` (a failing item attempts on
 schedule while ``last_observed_at`` stands still) plus ``applied_interval``
 where present — the cadence Watcher is actually running — falling back to the
-announced interval.
+announced interval. An item Watcher reports unwatched has none (archiver#714): a
+retrieval or a check still sets ``last_attempt_at``, and no schedule follows it.
 
 **Cadence is the resolved interval** (archiver#364): the item's temporal
 profile's stored result (archiver#365), else its own, else its host's default,
@@ -51,10 +53,10 @@ path is stuck better than a timer re-asking would.
 **Check now is blocked** only where every fetch is stopped, archived or on a
 suspended host (archiver#714): ``check_blocked`` names why, else None.
 
-**The toggle's direction** (archiver#613): ``toggle_offer`` is ``"pause"``,
-``"resume"`` or None for no toggle (``_toggle_offer``). ``watching`` names it by
+**The toggle's direction** (archiver#613): ``toggle_offer`` is ``"stop"``,
+``"start"`` or None for no toggle (``_toggle_offer``). ``watching`` names it by
 Watcher's applied state. ``no_status`` names it by the announced one: the toggle
-writes the desired state, so a paused-at-registration item's Resume is no guess.
+writes the desired state, so Start watching on an item registered unwatched is no guess.
 Only an item with no announced opinion either way gets none there (#151).
 
 **The first report polls** (archiver#613): ``report_polls`` while ``no_status``
@@ -88,7 +90,7 @@ if TYPE_CHECKING:
 DRIFT_ALERT_THRESHOLD = timedelta(minutes=15)
 
 # The toggle poll's tick (archiver#604). Watcher applies an announcement in
-# seconds (2026-12-04: a resume applied and fetched within ~45 s), so 5 s shows
+# seconds (2026-12-04: a start applied and fetched within ~45 s), so 5 s shows
 # it promptly, and the window (DRIFT_ALERT_THRESHOLD) caps a tab at 180 reads.
 TOGGLE_POLL_SECONDS = 5
 
@@ -272,7 +274,7 @@ def _adoption_polls(
 
 
 def _toggle_offer(*, archived: bool, suspended_by: str | None, active: bool | None) -> str | None:
-    """Which way the Pause/Resume toggle writes, or None for no toggle (archiver#613).
+    """Which way the watch toggle writes, or None for no toggle (archiver#613).
 
     ``active`` is the state the label is named from: Watcher's applied one in
     ``watching``, the announced one in ``no_status``. Archived (Restore stands in,
@@ -281,7 +283,7 @@ def _toggle_offer(*, archived: bool, suspended_by: str | None, active: bool | No
     """
     if archived or suspended_by is not None:
         return None
-    return "pause" if active else "resume"
+    return "stop" if active else "start"
 
 
 def check_block_reason(*, archived: bool, suspended_by: str | None) -> str | None:
@@ -349,8 +351,8 @@ def build_watch_context(
     required for the same reason. It decides two things the announcement does.
     A suspended host (archiver#360) names itself in ``suspended_by``, and
     ``desired_active`` is then the *announced* ``active``, ``false`` whatever the
-    item's own ``watch_active``: compared against Watcher's applied pause, the
-    item's own value would read as a resume that never lands. Its default
+    item's own ``watch_active``: compared against Watcher's applied stop, the
+    item's own value would read as a start that never lands. Its default
     cadence is the domain tier of the announced interval (archiver#364).
 
     ``profile`` is the item's ``TemporalProfile`` row, ``None`` when it has
@@ -360,7 +362,7 @@ def build_watch_context(
 
     An archived item (archiver#361) resolves ``false`` the same way, through the
     same ``resolved_active``, and says so in ``archived``: the partials replace
-    Pause/Resume with "Archived · Restore".
+    the watch toggle with "Archived · Restore".
     """
     suspended_by = host.name if domain_suspended(host) else None
     resolved = resolve_interval(profile=profile, item=item, domain=host)
@@ -388,7 +390,7 @@ def build_watch_context(
     # `not_watching` for every item — an inversion, not a failure.
     if not is_announceable or status is None:
         # Outside the announced set, or inside it with Watcher never having
-        # reported — the fourth state, which must not read as paused or healthy.
+        # reported — the fourth state, which must not read as unwatched or healthy.
         state = "no_status" if is_announceable else "not_watching"
         return WatchPanelContext(
             state=state,
@@ -432,7 +434,11 @@ def build_watch_context(
     next_due: str | None = None
     overdue = False
     interval_seconds = parse_interval_seconds(effective_interval)
-    if interval_seconds is not None and status.last_attempt_at is not None:
+    if (
+        status.applied_active is not False
+        and interval_seconds is not None
+        and status.last_attempt_at is not None
+    ):
         due_at = status.last_attempt_at + timedelta(seconds=interval_seconds)
         delta = int((due_at - now).total_seconds())
         if delta >= 0:
@@ -453,7 +459,7 @@ def build_watch_context(
     pending_toggle: str | None = None
     if desired_active is not None and status.applied_active is not None:
         if desired_active != status.applied_active:
-            pending_toggle = "resume" if desired_active else "pause"
+            pending_toggle = "start" if desired_active else "stop"
     drift = _drift(item, status, now=now)
 
     return WatchPanelContext(

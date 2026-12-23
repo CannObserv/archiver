@@ -356,7 +356,7 @@ async def detail_domain(
 async def _status_context(session: AsyncSession, domain: Domain) -> dict[str, object]:
     """What ``domains/_status_partial.html`` reads beyond the domain (archiver#647).
 
-    ``follow_count`` - the items a pause would announce paused - is read only
+    ``follow_count`` - the watched items a pause would stop - is read only
     while Pause is offered: an active, unarchived host.
     """
     offers_pause = domain.is_active and domain.archived_at is None
@@ -425,9 +425,12 @@ async def set_domain_active(
     if refusal is not None:
         flash = {"level": "error", "body": refusal}
     elif domain.is_active:
-        flash = {"level": "success", "body": f"Resumed {name}: its items are announced as before."}
+        flash = {"level": "success", "body": f"Resumed {name}: its items are watched as before."}
     else:
-        flash = {"level": "success", "body": f"Paused {name}: its items are announced paused."}
+        flash = {
+            "level": "success",
+            "body": f"Paused {name}: no item on it is checked or retrieved until it resumes.",
+        }
     response.headers["HX-Trigger"] = json.dumps({"showFlash": flash})
     return response
 

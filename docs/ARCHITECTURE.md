@@ -104,7 +104,7 @@ src/core/                      Domain logic
                                — Replicator receives strings and never
                                interpolates. Do not write a second renderer.
   watch_spec_schema/           WatchSpec (cadence policy) v1 + validator. Cadence
-                               only — pause state is info_items.watch_active
+                               only — watched or not is info_items.watch_active
   changes/                     The background bus loops and their shared
                                pacing; each module, and why: docs/BUS_MODULES.md.
   services/                    Registry write paths shared by the HTTP surface

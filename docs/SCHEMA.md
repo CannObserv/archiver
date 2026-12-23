@@ -58,19 +58,20 @@ document; the dashboard's Registry badge reports the count
       list, its Other… field, floor and ceiling live in `src/dashboard/cadence.py`.
     - Server default `{"schema_version": 1}` — deliberately no interval, so the migration cannot
       fabricate a cadence for rows that never had one.
-  - **`watch_active`** is per-item pause state, written at create (`POST /info-items`
+  - **`watch_active`** is whether the item is watched, written at create (`POST /info-items`
     `watch_active`, archiver#661; the register wizard) and via `PUT /info-items/{id}/watch-active`.
-    `true` schedules, `false` is registered-but-paused (keep the item, stop scheduling), and
-    **`NULL` means the registry has no opinion yet** — not yet imported from Watcher. Defaulting
-    it `true` would announce every paused item as unpaused the moment the producer lands. Watcher
+    `true` schedules, `false` is registered but not watched (keep the item, never schedule it),
+    and **`NULL` means the registry has no opinion yet** — not yet imported from Watcher. Defaulting
+    it `true` would announce every unwatched item as watched the moment the producer lands. Watcher
     reads `NULL` on a *new* item as active, so an item meant never to be fetched on a schedule is
-    created with `false`, which its first announcement carries.
+    created with `false`, which its first announcement carries. It governs the schedule
+    only: a retrieval fetches either way (archiver#714, [RETRIEVAL.md](RETRIEVAL.md)).
   - **`archived_at`** (#361): watch archive, orthogonal to `watch_active`; announces
     `active=false`. Contract: `src/core/services/info_item_lifecycle.py`.
   - **Why not one column?** A policy document shared across items by the future reusable-policy
-    table could not carry per-item pause state — pausing one item would pause all of them. And
+    table could not carry per-item watch state — stopping one item would stop all of them. And
     co-core's `RegistryAnnouncementState` types `active` on the announcement envelope beside
-    `revoked`, giving the three-state distinction (revoked / paused / scheduled) a contract-level
+    `revoked`, giving the three-state distinction (revoked / unwatched / scheduled) a contract-level
     schema guarantee; nested in an untyped dict it had none. A nested `active` still *validates*
     on the wire while the envelope reports "no opinion" — `v1.json` rejecting the key is the only
     thing that catches it, which is why it is closed with `additionalProperties: false`.

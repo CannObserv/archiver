@@ -76,7 +76,7 @@ async def test_watcher_section_not_watching_when_unbound(client, session):
     r = await _section(client, item)
     assert r.status_code == 200
     assert "watcher-section" in r.text
-    assert "Not watching" in r.text
+    assert "Nothing to fetch" in r.text
     # The provisioning affordance is gone - watching is a consequence, not an action.
     assert "begin-watching" not in r.text
     # ...replaced by a statement of what would close the gap.
@@ -102,7 +102,7 @@ async def test_watcher_section_not_watching_when_bound_source_has_no_specs(
 
     r = await _section(client, item)
     assert r.status_code == 200
-    assert "Not watching" in r.text
+    assert "Nothing to fetch" in r.text
 
 
 # ---------------------------------------------------------------------------
@@ -132,34 +132,34 @@ async def test_watcher_section_watching_shows_details(client, session, bind_sour
     assert "check-now" not in r.text
     assert "resync-watcher" not in r.text
     assert "toggle-watch-active" in r.text
-    assert "Pause" in r.text
+    assert "Stop watching" in r.text
 
 
 @pytest.mark.asyncio
-async def test_watcher_section_paused_shows_resume(client, session, bind_source):
-    item = InfoItem(name="section-paused")
+async def test_watcher_section_unwatched_offers_start(client, session, bind_source):
+    item = InfoItem(name="section-unwatched")
     session.add(item)
     await session.flush()
-    await bind_source(session, item, slug="section-paused")
+    await bind_source(session, item, slug="section-unwatched")
     _seed_status(session, item, applied_active=False)
     await session.flush()
 
     r = await _section(client, item)
     assert r.status_code == 200
     assert "toggle-watch-active" in r.text
-    assert "Resume" in r.text
-    assert "Paused" in r.text
+    assert "Start watching" in r.text
+    assert "Not watched" in r.text
 
 
 @pytest.mark.asyncio
-async def test_pause_affordance_absent_without_an_announceable_source(client, session, bind_source):
-    """Announcing a pause for an unannounceable item burns a generation for
+async def test_toggle_absent_without_an_announceable_source(client, session, bind_source):
+    """Announcing a change for an unannounceable item burns a generation for
     nothing (CR round 1, finding 3) - so the control is withheld, not merely
     ineffective."""
-    item = InfoItem(name="section-pause-gated")
+    item = InfoItem(name="section-toggle-gated")
     session.add(item)
     await session.flush()
-    await bind_source(session, item, slug="section-pause-gated", specs=[])
+    await bind_source(session, item, slug="section-toggle-gated", specs=[])
     _seed_status(session, item)
     await session.flush()
 
@@ -186,8 +186,8 @@ async def test_watcher_section_no_status_yet(client, session, bind_source):
     r = await _section(client, item)
     assert r.status_code == 200
     assert "NO STATUS YET" in r.text
-    assert "Paused" not in r.text
-    assert "Not watching" not in r.text
+    assert "Not watched" not in r.text
+    assert "Nothing to fetch" not in r.text
 
 
 async def _no_status(
@@ -210,12 +210,12 @@ def _header(html: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_a_registered_paused_item_offers_resume_before_any_report(
+async def test_an_item_registered_unwatched_offers_start_before_any_report(
     client, session, bind_source
 ):
     """archiver#613: the wizard's redirect renders before Watcher's first frame. A
     paused registration was a dead end - no toggle, and Check now said to resume."""
-    item = await _no_status(session, bind_source, "nostatus-paused", watch_active=False)
+    item = await _no_status(session, bind_source, "nostatus-unwatched", watch_active=False)
 
     r = await _section(client, item)
 
@@ -223,19 +223,17 @@ async def test_a_registered_paused_item_offers_resume_before_any_report(
     header = _header(r.text)
     assert "toggle-watch-active" in header
     assert 'name="active" value="true"' in header
-    assert ">Resume<" in header
+    assert ">Start watching<" in header
 
 
 @pytest.mark.asyncio
-async def test_an_announced_active_item_offers_pause_before_any_report(
-    client, session, bind_source
-):
+async def test_a_watched_item_offers_stop_before_any_report(client, session, bind_source):
     item = await _no_status(session, bind_source, "nostatus-active", watch_active=True)
 
     header = _header((await _section(client, item)).text)
 
     assert 'name="active" value="false"' in header
-    assert ">Pause<" in header
+    assert ">Stop watching<" in header
 
 
 @pytest.mark.asyncio
@@ -342,7 +340,7 @@ async def test_the_report_poll_answers_the_section_once_watcher_reports(
     assert 'id="watcher-section"' in r.text
     assert "NO STATUS YET" not in r.text
     assert "watch-report-poll" not in r.text
-    assert ">Resume<" in _header(r.text)
+    assert ">Start watching<" in _header(r.text)
     # Not an outcome the operator asked for: the swap shows it, nothing toasts.
     assert "HX-Trigger" not in r.headers
 
@@ -492,7 +490,7 @@ async def test_watcher_section_carries_auto_refresh_trigger(client, session, bin
 
 
 # ---------------------------------------------------------------------------
-# HX-Trigger on the surviving control-plane action (pause/resume)
+# HX-Trigger on the surviving control-plane action (the watch toggle)
 # ---------------------------------------------------------------------------
 
 
@@ -676,7 +674,7 @@ async def test_cadence_editor_absent_when_not_watching(client, session):
 
     r = await _section(client, item)
     assert r.status_code == 200
-    assert "Not watching" in r.text
+    assert "Nothing to fetch" in r.text
     assert "watch-cadence" not in r.text
 
 
@@ -684,7 +682,7 @@ async def test_cadence_editor_absent_when_not_watching(client, session):
 # Panel layout - archiver#181
 #
 # The panel was one undifferentiated `.detail-grid` plus a trailing action
-# strip. It is now a header (pause, top right), two authored `.detail-row`
+# strip. It is now a header (the toggle, top right), two authored `.detail-row`
 # flex rows, and a block of one-per-row editable fields.
 # ---------------------------------------------------------------------------
 
@@ -754,13 +752,13 @@ async def test_row_two_is_provenance(client, session, bind_source):
 
 
 @pytest.mark.asyncio
-async def test_pause_sits_in_the_panel_header_above_both_rows(client, session, bind_source):
-    """Pause moved out of the trailing action strip to the panel's top right.
+async def test_the_toggle_sits_in_the_panel_header_above_both_rows(client, session, bind_source):
+    """The toggle moved out of the trailing action strip to the panel's top right.
 
     Asserted by document order rather than by geometry: the header precedes the
     first row, and the toggle is inside it.
     """
-    r = await _watching(client, session, bind_source, "pause-header")
+    r = await _watching(client, session, bind_source, "toggle-header")
     assert r.status_code == 200
     html = r.text
 
@@ -1131,14 +1129,14 @@ async def test_the_watcher_heading_is_a_focus_target(client, session, bind_sourc
 
 @pytest.mark.asyncio
 async def test_both_actions_move_focus_to_the_heading(client, session, bind_source):
-    """Pause and each Save destroy the button that was clicked: the cadence form,
+    """The toggle and each Save destroy the button that was clicked: the cadence form,
     and the Temporal profile form (archiver#365; its Delete only with a profile)."""
     r = await _watching(client, session, bind_source, "focus-actions")
     assert r.status_code == 200
 
     handlers = r.text.count("watcher-heading")
     assert handlers == 3, (
-        f"expected the pause, cadence and profile forms to move focus, found {handlers}"
+        f"expected the toggle, cadence and profile forms to move focus, found {handlers}"
     )
     assert "hx-on::after-request" in r.text
 
@@ -1167,13 +1165,13 @@ async def test_item_on_a_suspended_host_says_so_and_offers_no_toggle(client, ses
     assert f'href="/dashboard/domains/{host}"' in r.text
     assert "suspended" in r.text
     assert "toggle-watch-active" not in r.text
-    assert "Resume pending" not in r.text
+    assert "Start pending" not in r.text
 
 
 @pytest.mark.asyncio
 async def test_no_status_item_on_a_suspended_host_says_so_too(client, session, bind_source):
     partial = "watcher-section"
-    """Announced but never reported: still announced paused, so say why."""
+    """Announced but never reported: still announced inactive, so say why."""
     host = f"suspended-nostatus-{partial}.example.test"
     session.add(Domain(name=host, archived_at=_STATUS_TS))
     item = InfoItem(name="suspended-nostatus", watch_active=True)
@@ -1383,7 +1381,7 @@ async def test_unknown_health_reads_not_checked_yet_without_a_reason(client, ses
     assert "UNKNOWN" not in cell
     assert "badge--danger" not in cell
     assert "not reported" not in cell
-    assert "Paused" in cell
+    assert "Not watched" in cell
 
 
 # ---------------------------------------------------------------------------
@@ -1391,8 +1389,8 @@ async def test_unknown_health_reads_not_checked_yet_without_a_reason(client, ses
 # ---------------------------------------------------------------------------
 
 
-async def _pending_resume(session, bind_source, slug: str, *, announced_ago=timedelta(seconds=30)):
-    """Resume announced ``announced_ago``; Watcher still reports the item paused."""
+async def _pending_start(session, bind_source, slug: str, *, announced_ago=timedelta(seconds=30)):
+    """A start announced ``announced_ago``; Watcher still reports the item unwatched."""
     item = InfoItem(name=slug, watch_active=True)
     session.add(item)
     await session.flush()
@@ -1411,14 +1409,14 @@ async def _toggle_poll(client, item: InfoItem, pending: str):
 
 
 @pytest.mark.asyncio
-async def test_a_pending_resume_renders_a_poll_aimed_at_the_section(client, session, bind_source):
-    item = await _pending_resume(session, bind_source, "poll-rendered")
+async def test_a_pending_start_renders_a_poll_aimed_at_the_section(client, session, bind_source):
+    item = await _pending_start(session, bind_source, "poll-rendered")
 
     r = await _section(client, item)
 
-    assert "Resume pending" in r.text
+    assert "Start pending" in r.text
     poll = r.text.split('id="watch-toggle-poll"')[1].split(">")[0]
-    url = f"/dashboard/info-items/{item.info_item_id}/watcher-section?pending=resume"
+    url = f"/dashboard/info-items/{item.info_item_id}/watcher-section?pending=start"
     assert f'hx-get="{url}"' in poll
     assert 'hx-trigger="every ' in poll
     assert 'hx-target="#watcher-section"' in poll
@@ -1433,20 +1431,20 @@ async def test_no_poll_without_a_pending_toggle(client, session, bind_source):
 
 @pytest.mark.asyncio
 async def test_no_poll_once_the_drift_alert_has_taken_over(client, session, bind_source):
-    item = await _pending_resume(
+    item = await _pending_start(
         session, bind_source, "poll-stale", announced_ago=timedelta(minutes=20)
     )
     r = await _section(client, item)
-    assert "Resume pending" in r.text
+    assert "Start pending" in r.text
     assert "watch-toggle-poll" not in r.text
 
 
 @pytest.mark.asyncio
 async def test_the_poll_is_a_204_while_the_toggle_is_still_pending(client, session, bind_source):
     """No swap and no re-announcement of an unchanged panel (the #485 rung rule)."""
-    item = await _pending_resume(session, bind_source, "poll-still")
+    item = await _pending_start(session, bind_source, "poll-still")
 
-    r = await _toggle_poll(client, item, "resume")
+    r = await _toggle_poll(client, item, "start")
 
     assert r.status_code == 204
     assert r.text == ""
@@ -1454,38 +1452,38 @@ async def test_the_poll_is_a_204_while_the_toggle_is_still_pending(client, sessi
 
 @pytest.mark.asyncio
 async def test_the_poll_answers_the_section_once_watcher_applies(client, session, bind_source):
-    item = await _pending_resume(session, bind_source, "poll-landed")
+    item = await _pending_start(session, bind_source, "poll-landed")
     status = await session.get(WatchStatus, item.info_item_id)
     status.applied_active = True
     await session.flush()
 
-    r = await _toggle_poll(client, item, "resume")
+    r = await _toggle_poll(client, item, "start")
 
     assert r.status_code == 200
     assert 'id="watcher-section"' in r.text
-    assert "Resume pending" not in r.text
+    assert "Start pending" not in r.text
     assert "watch-toggle-poll" not in r.text
     # HTMX.md: a polled outcome toasts once, from the poll's response alone - the
     # swap replaces the section's live region, which isn't reliably announced.
     # The swap is the refresh: no watcherUpdated, or the section reads twice.
     assert read_flash(r) == {
-        "showFlash": {"level": "success", "body": "Watcher resumed this item."}
+        "showFlash": {"level": "success", "body": "Watcher started watching this item."}
     }
 
 
 @pytest.mark.asyncio
-async def test_the_poll_toasts_a_landed_pause(client, session, bind_source):
-    item = InfoItem(name="poll-paused", watch_active=False)
+async def test_the_poll_toasts_a_landed_stop(client, session, bind_source):
+    item = InfoItem(name="poll-stopped", watch_active=False)
     session.add(item)
     await session.flush()
-    await bind_source(session, item, slug="poll-paused")
+    await bind_source(session, item, slug="poll-stopped")
     item.announced_at = datetime.now(UTC)
     _seed_status(session, item, applied_active=False)
     await session.flush()
 
-    r = await _toggle_poll(client, item, "pause")
+    r = await _toggle_poll(client, item, "stop")
 
-    assert read_flash(r)["showFlash"]["body"] == "Watcher paused this item."
+    assert read_flash(r)["showFlash"]["body"] == "Watcher stopped watching this item."
 
 
 @pytest.mark.asyncio
@@ -1496,13 +1494,13 @@ async def test_a_plain_section_read_never_toasts(client, session, bind_source):
 
 
 @pytest.mark.asyncio
-async def test_a_resume_cleared_by_a_second_pause_does_not_toast(client, session, bind_source):
-    """Another tab paused again before Watcher resumed: nothing landed, so no toast."""
-    item = await _pending_resume(session, bind_source, "poll-undone")
+async def test_a_start_cleared_by_a_second_stop_does_not_toast(client, session, bind_source):
+    """Another tab stopped it again before Watcher started: nothing landed, so no toast."""
+    item = await _pending_start(session, bind_source, "poll-undone")
     item.watch_active = False
     await session.flush()
 
-    r = await _toggle_poll(client, item, "resume")
+    r = await _toggle_poll(client, item, "start")
 
     assert r.status_code == 200
     assert "HX-Trigger" not in r.headers
@@ -1512,13 +1510,13 @@ async def test_a_resume_cleared_by_a_second_pause_does_not_toast(client, session
 async def test_the_poll_answers_the_section_when_the_pending_direction_changed(
     client, session, bind_source
 ):
-    """Another tab paused again: the page shows a stale direction, so it re-renders."""
-    item = await _pending_resume(session, bind_source, "poll-flipped")
+    """Another tab stopped it again: the page shows a stale direction, so it re-renders."""
+    item = await _pending_start(session, bind_source, "poll-flipped")
 
-    r = await _toggle_poll(client, item, "pause")
+    r = await _toggle_poll(client, item, "stop")
 
     assert r.status_code == 200
-    assert "Resume pending" in r.text
+    assert "Start pending" in r.text
     assert "HX-Trigger" not in r.headers
 
 
@@ -1528,34 +1526,34 @@ async def test_the_poll_answers_the_section_when_the_pending_direction_changed(
 
 
 def _toggle_button(html: str) -> str:
-    """The Pause/Resume button, opening tag through its label."""
+    """The watch toggle, opening tag through its label."""
     form = html.split("toggle-watch-active")[1]
     return form.split("<button")[1].split("</button>")[0]
 
 
 @pytest.mark.asyncio
-async def test_a_pending_resume_reads_resume_pending_and_is_disabled(client, session, bind_source):
-    item = await _pending_resume(session, bind_source, "toggle-pending-resume")
+async def test_a_pending_start_reads_pending_and_is_disabled(client, session, bind_source):
+    item = await _pending_start(session, bind_source, "toggle-pending-start")
 
     button = _toggle_button((await _section(client, item)).text)
 
-    assert button.endswith(">Resume (pending)")
+    assert button.endswith(">Start watching (pending)")
     assert " disabled" in button
 
 
 @pytest.mark.asyncio
-async def test_a_pending_pause_reads_pause_pending_and_is_disabled(client, session, bind_source):
-    item = InfoItem(name="toggle-pending-pause", watch_active=False)
+async def test_a_pending_stop_reads_pending_and_is_disabled(client, session, bind_source):
+    item = InfoItem(name="toggle-pending-stop", watch_active=False)
     session.add(item)
     await session.flush()
-    await bind_source(session, item, slug="toggle-pending-pause")
+    await bind_source(session, item, slug="toggle-pending-stop")
     item.announced_at = datetime.now(UTC)
     _seed_status(session, item, applied_active=True)
     await session.flush()
 
     button = _toggle_button((await _section(client, item)).text)
 
-    assert button.endswith(">Pause (pending)")
+    assert button.endswith(">Stop watching (pending)")
     assert " disabled" in button
 
 
@@ -1563,16 +1561,16 @@ async def test_a_pending_pause_reads_pause_pending_and_is_disabled(client, sessi
 async def test_a_settled_item_offers_its_toggle_enabled(client, session, bind_source):
     r = await _watching_with(client, session, bind_source, "toggle-settled")
     button = _toggle_button(r.text)
-    assert button.endswith(">Pause")
+    assert button.endswith(">Stop watching")
     assert "disabled" not in button
 
 
 @pytest.mark.asyncio
 async def test_a_toggle_stuck_past_the_drift_alert_is_offered_again(client, session, bind_source):
     """No longer in flight: the drift line alerts, and the operator may retry or undo."""
-    item = await _pending_resume(
+    item = await _pending_start(
         session, bind_source, "toggle-stuck", announced_ago=timedelta(minutes=20)
     )
     button = _toggle_button((await _section(client, item)).text)
-    assert button.endswith(">Resume")
+    assert button.endswith(">Start watching")
     assert "disabled" not in button

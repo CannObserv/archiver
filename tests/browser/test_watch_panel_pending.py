@@ -1,11 +1,11 @@
-"""The Watcher panel's paused item in real Chromium (archiver#603, #604).
+"""The Watcher panel's unwatched item in real Chromium (archiver#603, #604).
 
 What the HTML tests can't see:
 
 - **A muted pill on the panel** (#603). ``.badge--muted`` and ``.watch-panel``
-  once shared ``--color-surface-alt``, so Paused and Resume pending read as bare
+  once shared ``--color-surface-alt``, so Not watched and Start pending read as bare
   grey text. Only computed styles show it, in both themes.
-- **Resume pending clearing by itself** (#604). The poll's 204s and its one
+- **Start pending clearing by itself** (#604). The poll's 204s and its one
   swap are pinned by ``tests/dashboard/test_watcher_section.py``; here, Watcher's
   applied state is seeded and the badge must go without a reload, with one
   toast, as the swapped-in live region may not be announced.
@@ -33,7 +33,7 @@ SETTLE_MS = 1_500
 
 @pytest.fixture
 async def item_id(test_engine) -> AsyncIterator[str]:
-    """A resume announced just now; Watcher still reports the item paused, unchecked."""
+    """A start announced just now; Watcher still reports the item unwatched, unchecked."""
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     async with factory() as s:
         item = InfoItem(name="browser-tier resume pending", watch_active=True)
@@ -73,21 +73,23 @@ async def test_a_muted_badge_stands_out_from_the_panel(
     open_page: OpenPage, item_id: str, scheme: str
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}", color_scheme=scheme)
-    await page.locator(f"{PANEL} .badge--muted", has_text="Paused").wait_for()
+    await page.locator(f"{PANEL} .badge--muted", has_text="Not watched").wait_for()
 
     panel = await _background(page, PANEL)
-    for label in ("NOT CHECKED YET", "Paused", "Resume pending"):
+    for label in ("NOT CHECKED YET", "Not watched", "Start pending"):
         badge = page.locator(f"{PANEL} .badge--muted", has_text=label)
         background = await badge.evaluate("(e) => getComputedStyle(e).backgroundColor")
         assert background != panel, f"{label!r} is the panel's own colour ({scheme})"
 
 
-async def test_resume_pending_clears_without_a_reload(
+async def test_start_pending_clears_without_a_reload(
     open_page: OpenPage, test_engine, item_id: str
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
-    await page.locator(f"{PANEL} .badge--muted", has_text="Resume pending").wait_for()
-    toggle = page.locator(f"{PANEL} .watch-panel__header button", has_text="Resume (pending)")
+    await page.locator(f"{PANEL} .badge--muted", has_text="Start pending").wait_for()
+    toggle = page.locator(
+        f"{PANEL} .watch-panel__header button", has_text="Start watching (pending)"
+    )
     assert await toggle.is_disabled()
     await page.evaluate(
         """() => {
@@ -109,17 +111,20 @@ async def test_resume_pending_clears_without_a_reload(
         )
 
     await page.wait_for_function(
-        f"!document.querySelector('{PANEL}').innerText.includes('Resume pending')",
+        f"!document.querySelector('{PANEL}').innerText.includes('Start pending')",
         timeout=OUTCOME_MS,
     )
-    assert await page.locator(f"{PANEL} .badge--muted", has_text="Paused").count() == 0
-    assert await page.locator(f"{PANEL} .watch-panel__header button", has_text="Pause").count() == 1
+    assert await page.locator(f"{PANEL} .badge--muted", has_text="Not watched").count() == 0
+    assert (
+        await page.locator(f"{PANEL} .watch-panel__header button", has_text="Stop watching").count()
+        == 1
+    )
     assert await page.locator("#watch-toggle-poll").count() == 0, "the poll outlived the pending"
     assert navigations == [], "the badge cleared by reloading the page"
     # The landing is announced once, by the poll's own answer (HTMX.md).
     await page.wait_for_timeout(SETTLE_MS)
     flashes = await page.evaluate("window.__flashes")
-    assert flashes == ["Watcher resumed this item."]
+    assert flashes == ["Watcher started watching this item."]
 
 
 async def test_an_open_editor_holds_the_poll_until_it_closes(
@@ -129,7 +134,7 @@ async def test_an_open_editor_holds_the_poll_until_it_closes(
     while either editor is open, so an unsaved choice isn't discarded under the
     operator; Cancel lets the next tick land it."""
     page = await open_page(f"/dashboard/info-items/{item_id}")
-    await page.locator(f"{PANEL} .badge--muted", has_text="Resume pending").wait_for()
+    await page.locator(f"{PANEL} .badge--muted", has_text="Start pending").wait_for()
     await page.get_by_role("button", name="Edit cadence").click()
     select = page.locator(f"{PANEL} select[name='interval']")
     await select.wait_for()
@@ -150,6 +155,6 @@ async def test_an_open_editor_holds_the_poll_until_it_closes(
 
     await select.locator("xpath=ancestor::form").get_by_role("button", name="Cancel").click()
     await page.wait_for_function(
-        f"!document.querySelector('{PANEL}').innerText.includes('Resume pending')",
+        f"!document.querySelector('{PANEL}').innerText.includes('Start pending')",
         timeout=OUTCOME_MS,
     )

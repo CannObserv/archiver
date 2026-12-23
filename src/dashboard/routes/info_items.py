@@ -2329,7 +2329,7 @@ def _format_spec_summary(source_specs: list) -> str:
 
 _POLICY_WRITE_FAILED_FLASH = "Couldn't update the watch state — the change was not saved."
 # The routes' own announceability gate (archiver#167); the copy names what
-# closes the gap, as the not-watching panel does.
+# closes the gap, as the nothing-to-fetch panel does.
 _UNANNOUNCEABLE_FLASH = (
     "Not saved — this item has no active source with extraction specs, "
     "so there is no watch policy to announce."
@@ -2353,7 +2353,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
     # `has_active_source` is announceability — `announceable_specs_clause`, the
     # SQL form of the one rule `_collect_full_set` and the announce service
     # apply (archiver#167): an active binding whose source carries non-empty
-    # specs. Pause/resume and the cadence editor are both gated on it (CR round
+    # specs. The watch toggle and the cadence editor are both gated on it (CR round
     # 1 finding 3, round 2 finding 9), and since archiver#167 so are their
     # routes: mutating policy on an item that cannot announce *live* used to
     # emit a **tombstone** and burn a generation. (That once read as drift on
@@ -2392,7 +2392,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
     last_changed_at = aggregate.last_changed_at
     has_active_source = aggregate.has_active_source
     # The announcing source's host, judged by the rules the announcement uses:
-    # a suspended host announces the item paused (archiver#360), and its default
+    # a suspended host announces the item inactive (archiver#360), and its default
     # cadence is the interval an item without its own inherits (archiver#364).
     host = (
         await session.execute(
@@ -2518,8 +2518,8 @@ async def watcher_section(
     Only this answer toasts the landing, once (docs/HTMX.md: a polled outcome
     toasts from the poll's response alone): the swap replaces the section's
     live region, which a screen reader may not announce. Landed means Watcher's
-    applied state is the one the page waited on - a resume undone by a second
-    pause clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
+    applied state is the one the page waited on - a start undone by a second
+    stop clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
     the swap is the refresh.
 
     ``awaiting=report`` is ``no_status``'s poll for Watcher's first report
@@ -2554,13 +2554,13 @@ async def watcher_section(
 #: The toggle poll's landing toast, by the direction it waited on (archiver#604):
 #: the applied state that means it landed, and what the toast says.
 _TOGGLE_LANDED: dict[str, tuple[bool, str]] = {
-    "resume": (True, "Watcher resumed this item."),
-    "pause": (False, "Watcher paused this item."),
+    "start": (True, "Watcher started watching this item."),
+    "stop": (False, "Watcher stopped watching this item."),
 }
 
 
 # ---------------------------------------------------------------------------
-# POST /{item_id}/toggle-watch-active  (pause / resume)
+# POST /{item_id}/toggle-watch-active  (start / stop watching)
 # ---------------------------------------------------------------------------
 
 
@@ -2571,10 +2571,13 @@ async def toggle_watch_active(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """Pause or resume by writing ``watch_active`` locally and announcing it.
+    """Start or stop watching: write ``watch_active`` locally and announce it.
 
-    ``active`` is the desired target state ("true" → resume, anything else →
-    pause); the button submits the opposite of the current *applied* state.
+    It moves the schedule only (archiver#714): an unwatched item can still be
+    retrieved, and checked.
+
+    ``active`` is the desired target state ("true" → start, anything else →
+    stop); the button submits the opposite of the current *applied* state.
 
     **The control plane is local as of archiver#158.** This was a
     ``patch_watched_item`` over the SDK; it is now an ``UPDATE`` plus an
@@ -2735,7 +2738,7 @@ async def restore_info_item(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> RedirectResponse:
-    """Restore the item's watch to its own pause state; redirect to detail."""
+    """Restore the item's watch to its own watch state; redirect to detail."""
     item = await _resolve_item(item_id, session)
     await info_item_lifecycle.restore_info_item(session, item.info_item_id)
     await session.commit()
@@ -2844,7 +2847,7 @@ async def set_watch_cadence(
     """
     item = await _resolve_item(item_id, session)
 
-    # Same server-side refusal as pause/resume, and likewise advisory: the
+    # Same server-side refusal as the watch toggle, and likewise advisory: the
     # service re-checks under the row lock (archiver#167).
     if not await is_announceable(session, item.info_item_id):
         return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))

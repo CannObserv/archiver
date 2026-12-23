@@ -6,8 +6,8 @@ level", so Watcher emits nothing per failed check. A lifespan timer (every
 15 min, the replication reaper's shape) does it:
 
 - **Which items:** ``watch_status.health == "error"``, and Watcher still checks
-  the item: not archived, not paused, host not suspended
-  (``registry_announcement.resolved_active``). Unlike Watcher, a paused or
+  the item: not archived, not unwatched, host not suspended
+  (``registry_announcement.resolved_active``). Unlike Watcher, an unwatched or
   archived item in error isn't reminded; Watcher couldn't remind it either,
   because nothing checks it.
 - **The episode** is the item's newest ``watch_error`` row with no newer

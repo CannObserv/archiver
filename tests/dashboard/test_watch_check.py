@@ -585,7 +585,7 @@ async def test_not_offered_outside_the_announced_set(client, session, check_on):
 
     r = await _section(client, item)
 
-    assert "Not watching" in r.text
+    assert "Nothing to fetch" in r.text
     assert 'id="watch-check"' not in r.text
 
 

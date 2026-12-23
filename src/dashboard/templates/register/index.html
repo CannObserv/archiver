@@ -262,11 +262,12 @@
 
             <label class="form-label" style="display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-3);cursor:pointer;">
               <input type="checkbox" id="reg-watch-active" name="watch_active" value="on" x-model="watchActive" x-ref="watchActiveInput"{% if watch_active_value|default(true) %} checked{% endif %}>
-              Watch active immediately
+              Watch for changes
             </label>
             <p class="text-sm text-muted" style="margin-top:var(--space-1);">
-              Leave checked to start fetching now, or uncheck to register paused
-              (resume later from the item's Watcher panel).
+              Checked, Watcher checks the source on the cadence above. Unchecked, it
+              doesn't, until you start watching from the item's Watcher panel. Either
+              way, one retrieval of the source is queued now.
             </p>
           </div>
         </details>

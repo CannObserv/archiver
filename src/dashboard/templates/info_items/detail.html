@@ -154,7 +154,7 @@
        destroys the control that was clicked, and this heading sits outside
        #watcher-section so it survives the swap (archiver#181). #}
     <h2 class="section-heading" id="watcher-heading" tabindex="-1">Watcher</h2>
-    {# Loaded async; self-refreshes on watcherUpdated events from pause/resume + cadence #}
+    {# Loaded async; self-refreshes on watcherUpdated events from the watch toggle + cadence #}
     <div id="watcher-section"
          hx-get="/dashboard/info-items/{{ item.info_item_id }}/watcher-section"
          hx-trigger="load"

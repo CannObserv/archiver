@@ -100,7 +100,7 @@ class TestStates:
         assert ctx["state"] == "not_watching"
 
     def test_no_status_is_the_fourth_state(self):
-        """Announced but Watcher has never reported: not paused, not healthy."""
+        """Announced but Watcher has never reported: not unwatched, not healthy."""
         ctx = build_watch_context(
             host=None,
             profile=None,
@@ -157,7 +157,7 @@ class TestHealthRule:
             assert ctx["health_ok"] is False, value
             assert ctx["health"] == value  # renders verbatim
 
-    def test_paused_is_a_state_not_absence(self):
+    def test_unwatched_is_a_state_not_absence(self):
         ctx = build_watch_context(
             host=None,
             profile=None,
@@ -305,6 +305,16 @@ class TestNextDue:
         )
         assert ctx["next_due"] is None
 
+    @pytest.mark.parametrize("watch_active", [True, False])
+    def test_an_unwatched_item_has_no_next_due(self, watch_active):
+        """One retrieval or check sets ``last_attempt_at``; no schedule follows it (#714)."""
+        ctx = _ctx(
+            item=make_item(watch_active=watch_active),
+            status=make_status(applied_active=False, applied_interval="1h"),
+        )
+        assert ctx["next_due"] is None
+        assert ctx["overdue"] is False
+
     def test_no_attempt_no_next_due(self):
         ctx = build_watch_context(
             host=None,
@@ -319,7 +329,7 @@ class TestNextDue:
 
 
 class TestPendingToggle:
-    def test_desired_pause_not_yet_applied(self):
+    def test_a_stop_not_yet_applied(self):
         ctx = build_watch_context(
             host=None,
             profile=None,
@@ -329,7 +339,7 @@ class TestPendingToggle:
             last_changed_at=None,
             now=NOW,
         )
-        assert ctx["pending_toggle"] == "pause"
+        assert ctx["pending_toggle"] == "stop"
 
     def test_no_hint_when_aligned_or_no_opinion(self):
         aligned = build_watch_context(
@@ -401,7 +411,7 @@ class TestCheckBlocked:
 class TestTogglePoll:
     """archiver#604: a pending toggle polls until applied, or until drift alerts."""
 
-    def test_a_pending_resume_polls(self):
+    def test_a_pending_start_polls(self):
         ctx = _ctx(item=make_item(watch_active=True), status=make_status(applied_active=False))
         assert ctx["toggle_polls"] is True
 
@@ -412,7 +422,7 @@ class TestTogglePoll:
         """The drift line turns alert at 15 min: the panel then says it is stuck."""
         item = make_item(watch_active=True, announced_at=NOW - timedelta(minutes=16))
         ctx = _ctx(item=item, status=make_status(applied_active=False))
-        assert ctx["pending_toggle"] == "resume"
+        assert ctx["pending_toggle"] == "start"
         assert ctx["toggle_polls"] is False
 
     def test_a_pending_toggle_just_inside_the_window_polls(self):
@@ -425,29 +435,29 @@ class TestTogglePoll:
 
 
 class TestToggleOffer:
-    """archiver#613: which way the Pause/Resume toggle writes, or None for no toggle.
+    """archiver#613: which way the watch toggle writes, or None for no toggle.
 
     ``watching`` names it by Watcher's applied state, as it always has. ``no_status``
     names it by the *announced* state: the toggle writes the desired state, so a
-    paused-at-registration item's Resume is not a guess (#151's rule held only
+    registered-unwatched item's Start is not a guess (#151's rule held only
     where nothing was announced either way).
     """
 
-    def test_no_status_announced_paused_offers_resume(self):
-        assert _ctx(item=make_item(watch_active=False), status=None)["toggle_offer"] == "resume"
+    def test_no_status_announced_unwatched_offers_start(self):
+        assert _ctx(item=make_item(watch_active=False), status=None)["toggle_offer"] == "start"
 
-    def test_no_status_announced_active_offers_pause(self):
-        assert _ctx(item=make_item(watch_active=True), status=None)["toggle_offer"] == "pause"
+    def test_no_status_announced_watched_offers_stop(self):
+        assert _ctx(item=make_item(watch_active=True), status=None)["toggle_offer"] == "stop"
 
     def test_no_status_with_no_opinion_offers_nothing(self):
         """#151's rule, where it still holds: neither label could name its effect."""
         assert _ctx(item=make_item(watch_active=None), status=None)["toggle_offer"] is None
 
-    def test_watching_running_offers_pause(self):
-        assert _ctx(status=make_status(applied_active=True))["toggle_offer"] == "pause"
+    def test_a_watched_item_offers_stop(self):
+        assert _ctx(status=make_status(applied_active=True))["toggle_offer"] == "stop"
 
-    def test_watching_paused_offers_resume(self):
-        assert _ctx(status=make_status(applied_active=False))["toggle_offer"] == "resume"
+    def test_an_unwatched_item_offers_start(self):
+        assert _ctx(status=make_status(applied_active=False))["toggle_offer"] == "start"
 
     @pytest.mark.parametrize("status", [None, make_status(applied_active=False)])
     def test_archived_offers_nothing(self, status):
@@ -744,10 +754,10 @@ class TestPathologicalInterval:
 
 
 class TestHostSuspension:
-    """archiver#360: a suspended host announces every item paused.
+    """archiver#360: a suspended host announces every item inactive.
 
     The panel's desired state is the *announced* one, so an item whose host is
-    suspended reads as intentionally paused, never as a resume that Watcher
+    suspended reads as intended, never as a start that Watcher
     failed to apply.
     """
 
@@ -763,33 +773,33 @@ class TestHostSuspension:
             now=NOW,
         )
 
-    def test_applied_pause_on_a_suspended_host_is_not_a_pending_resume(self):
+    def test_an_applied_stop_on_a_suspended_host_is_not_a_pending_start(self):
         ctx = self._ctx(watch_active=True, applied_active=False, suspended_by="off.example")
         assert ctx["pending_toggle"] is None
         assert ctx["desired_active"] is False
         assert ctx["suspended_by"] == "off.example"
 
-    def test_suspension_not_yet_applied_is_a_pending_pause(self):
+    def test_suspension_not_yet_applied_is_a_pending_stop(self):
         ctx = self._ctx(watch_active=True, applied_active=True, suspended_by="off.example")
-        assert ctx["pending_toggle"] == "pause"
+        assert ctx["pending_toggle"] == "stop"
 
     def test_an_active_host_keeps_the_items_own_desired_state(self):
         ctx = self._ctx(watch_active=True, applied_active=False, suspended_by=None)
-        assert ctx["pending_toggle"] == "resume"
+        assert ctx["pending_toggle"] == "start"
         assert ctx["desired_active"] is True
         assert ctx["suspended_by"] is None
 
-    def test_unknown_desired_state_on_a_suspended_host_resolves_paused(self):
+    def test_unknown_desired_state_on_a_suspended_host_resolves_inactive(self):
         ctx = self._ctx(watch_active=None, applied_active=True, suspended_by="off.example")
         assert ctx["desired_active"] is False
-        assert ctx["pending_toggle"] == "pause"
+        assert ctx["pending_toggle"] == "stop"
 
 
 class TestArchived:
     """archiver#361: an archived item announces ``active=false``.
 
-    Desired is the announced state, so Watcher's applied pause reads as settled,
-    never as a resume pending forever; the item's own ``watch_active`` is kept.
+    Desired is the announced state, so Watcher's applied stop reads as settled,
+    never as a start pending forever; the item's own ``watch_active`` is kept.
     """
 
     def _ctx(self, *, watch_active, applied_active, archived=True, status=True):
@@ -804,15 +814,15 @@ class TestArchived:
         )
 
     @pytest.mark.parametrize("watch_active", [True, False, None])
-    def test_an_applied_pause_on_an_archived_item_is_not_pending(self, watch_active):
+    def test_an_applied_stop_on_an_archived_item_is_not_pending(self, watch_active):
         ctx = self._ctx(watch_active=watch_active, applied_active=False)
         assert ctx["archived"] is True
         assert ctx["desired_active"] is False
         assert ctx["pending_toggle"] is None
 
-    def test_an_archive_not_yet_applied_is_a_pending_pause(self):
+    def test_an_archive_not_yet_applied_is_a_pending_stop(self):
         ctx = self._ctx(watch_active=True, applied_active=True)
-        assert ctx["pending_toggle"] == "pause"
+        assert ctx["pending_toggle"] == "stop"
 
     def test_an_unarchived_item_says_so(self):
         ctx = self._ctx(watch_active=True, applied_active=True, archived=False)
