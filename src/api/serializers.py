@@ -20,7 +20,7 @@ from src.api.schemas.processing_request import (
     ProcessInputOut,
 )
 from src.api.schemas.rep_spec import RepSpecOut
-from src.api.schemas.source_revision import SourceRevisionOut
+from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
 from src.core.models import (
     FetchDiscontinuityRow,
     IdentifierType,
@@ -37,6 +37,7 @@ from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
 from src.core.services.media_preservation import PreservationView
 from src.core.services.processing_requests import RequestView
+from src.core.services.revision_file import RevisionFile
 
 
 def identifier_type_to_out(t: IdentifierType) -> IdentifierTypeOut:
@@ -178,8 +179,19 @@ def fetch_discontinuity_to_out(row: FetchDiscontinuityRow) -> FetchDiscontinuity
     )
 
 
-def source_revision_to_out(rev: SourceRevision) -> SourceRevisionOut:
-    """Serialise a SourceRevision ORM row."""
+def kept_file_to_out(file: RevisionFile) -> KeptFileOut:
+    """Serialise the raw file kept for a revision (archiver#714)."""
+    return KeptFileOut(
+        content_fingerprint=file.content_fingerprint,
+        uri=file.uri,
+        size_bytes=file.size_bytes,
+        media_type=file.media_type,
+        media_type_mismatch=file.media_type_mismatch,
+    )
+
+
+def source_revision_to_out(rev: SourceRevision, file: RevisionFile | None) -> SourceRevisionOut:
+    """Serialise a SourceRevision ORM row and its kept file, if any."""
     return SourceRevisionOut(
         source_revision_id=str(rev.source_revision_id),
         info_source_id=str(rev.info_source_id),
@@ -194,6 +206,7 @@ def source_revision_to_out(rev: SourceRevision) -> SourceRevisionOut:
         spec_match=rev.spec_match,
         spec_position=rev.spec_position,
         command_id=rev.command_id,
+        file=None if file is None else kept_file_to_out(file),
     )
 
 

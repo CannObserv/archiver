@@ -97,6 +97,12 @@ which calls the same core functions without these routes.
 | Record a SourceRevision (idempotent) | `POST /source-revisions` | `post_source_revision(...)` |
 | Clear cache fields | `PATCH /source-revisions/{id}` | `patch_source_revision_cache(id, content_cache_uri=None, content_cache_expires_at=None)` |
 
+Both SourceRevision routes return **`file`** (archiver#714, SDK 5.30.0): the raw file the revision was
+extracted from, or null until it is in the permanent store. `content_fingerprint` (raw bytes, bare
+hex), `uri`, `size_bytes`, `media_type`, and `media_type_mismatch`, which names both types when the
+URL's extension implies one kind of file and the origin served another. The revision's own
+`content_*` fields describe the extracted text. No route reads a revision without writing.
+
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.
 
 `PATCH /info-sources/{id}/capture-policy` (archiver#380) and `PATCH /info-sources/{id}/render`

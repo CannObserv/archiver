@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 from dateutil.parser import isoparse
 
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.kept_file_out import KeptFileOut
+
 
 T = TypeVar("T", bound="SourceRevisionOut")
 
@@ -31,6 +35,8 @@ class SourceRevisionOut:
         source_revision_id (str): ULID identifying this SourceRevision.
         command_id (None | str | Unset): Correlation id of the content.fetch command behind these bytes. Null on rows
             written through this API.
+        file (KeptFileOut | None | Unset): The raw file this revision was extracted from, once it is in the permanent
+            store. Null until then, and on a revision only ever written through this API, which records no raw digest.
         source_media_type (None | str | Unset): MIME type the origin served, as against content_media_type, which
             describes the extracted content. Null on rows written through this API — only the content.revisions consumer
             observes it.
@@ -56,6 +62,7 @@ class SourceRevisionOut:
     info_source_id: str
     source_revision_id: str
     command_id: None | str | Unset = UNSET
+    file: KeptFileOut | None | Unset = UNSET
     source_media_type: None | str | Unset = UNSET
     spec_fingerprint: None | str | Unset = UNSET
     spec_match: None | str | Unset = UNSET
@@ -63,6 +70,8 @@ class SourceRevisionOut:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.kept_file_out import KeptFileOut
+
         captured_at = self.captured_at.isoformat()
 
         content_cache_expires_at: None | str
@@ -91,6 +100,14 @@ class SourceRevisionOut:
             command_id = UNSET
         else:
             command_id = self.command_id
+
+        file: dict[str, Any] | None | Unset
+        if isinstance(self.file, Unset):
+            file = UNSET
+        elif isinstance(self.file, KeptFileOut):
+            file = self.file.to_dict()
+        else:
+            file = self.file
 
         source_media_type: None | str | Unset
         if isinstance(self.source_media_type, Unset):
@@ -132,6 +149,8 @@ class SourceRevisionOut:
         )
         if command_id is not UNSET:
             field_dict["command_id"] = command_id
+        if file is not UNSET:
+            field_dict["file"] = file
         if source_media_type is not UNSET:
             field_dict["source_media_type"] = source_media_type
         if spec_fingerprint is not UNSET:
@@ -145,6 +164,8 @@ class SourceRevisionOut:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.kept_file_out import KeptFileOut
+
         d = dict(src_dict)
         captured_at = isoparse(d.pop("captured_at"))
 
@@ -201,6 +222,23 @@ class SourceRevisionOut:
 
         command_id = _parse_command_id(d.pop("command_id", UNSET))
 
+        def _parse_file(data: object) -> KeptFileOut | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                file_type_0 = KeptFileOut.from_dict(data)
+
+                return file_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(KeptFileOut | None | Unset, data)
+
+        file = _parse_file(d.pop("file", UNSET))
+
         def _parse_source_media_type(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -247,6 +285,7 @@ class SourceRevisionOut:
             info_source_id=info_source_id,
             source_revision_id=source_revision_id,
             command_id=command_id,
+            file=file,
             source_media_type=source_media_type,
             spec_fingerprint=spec_fingerprint,
             spec_match=spec_match,

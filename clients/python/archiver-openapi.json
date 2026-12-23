@@ -2098,6 +2098,66 @@
         "title": "InfoSourceRenderPatch",
         "type": "object"
       },
+      "KeptFileOut": {
+        "description": "The raw file behind a revision, in the permanent store.",
+        "properties": {
+          "content_fingerprint": {
+            "description": "sha256 of the raw file, bare hex with no `sha256:` prefix. Not the revision's own `content_fingerprint`, which is of the extracted text.",
+            "title": "Content Fingerprint",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MIME type the origin served it as, if recorded.",
+            "title": "Media Type"
+          },
+          "media_type_mismatch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the served type contradicts the source URL's extension, naming both, e.g. a `.pdf` URL that answered `text/html`. A flag only: the file is kept either way. Null when they agree, or when either one names no kind of file.",
+            "title": "Media Type Mismatch"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size of the raw file, as the permanent store reported it, if recorded.",
+            "title": "Size Bytes"
+          },
+          "uri": {
+            "description": "Where the permanent copy is: `gs://<bucket>/blobs/<sha256>.bin`.",
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_fingerprint",
+          "uri",
+          "size_bytes",
+          "media_type",
+          "media_type_mismatch"
+        ],
+        "title": "KeptFileOut",
+        "type": "object"
+      },
       "MediaOutputOut": {
         "description": "One requested output; every field but ``output`` is null until a fact reports it.",
         "properties": {
@@ -4140,6 +4200,17 @@
             "description": "Size of the fetched content in bytes, if recorded.",
             "title": "Content Size Bytes"
           },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptFileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The raw file this revision was extracted from, once it is in the permanent store. Null until then, and on a revision only ever written through this API, which records no raw digest."
+          },
           "info_source_id": {
             "description": "ULID of the InfoSource this revision was captured from.",
             "title": "Info Source Id",
@@ -4637,7 +4708,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.66.1"
+    "version": "4.67.0"
   },
   "openapi": "3.1.0",
   "paths": {

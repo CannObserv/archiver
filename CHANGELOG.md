@@ -20,6 +20,14 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.67.0 (2026-12-23)
+
+[both] **A revision response shows the file behind it** (archiver#714 slice A, D4 and D5). A `SourceRevision`'s `content_*` fields describe the extracted text; nothing in the API said whether the original bytes were kept, where, or under which digest. No migration: `file` is derived on read, so every revision already kept has one. **SDK 5.30.0** (tag `sdk-v5.30.0` after merge). Contract: [docs/API.md](docs/API.md).
+
+- **API:** `POST` and `PATCH /source-revisions` return `file`: null until the bytes are in the permanent store, then `content_fingerprint` (raw bytes, bare hex), `uri`, `size_bytes`, `media_type` and `media_type_mismatch`.
+- **`media_type_mismatch`** names both types when the URL's extension implies one kind of file and the origin served another, e.g. a `.pdf` URL that answered `text/html`. A flag only: nothing is refused. No production revision is flagged today.
+- **SDK:** `SourceRevisionOut.file` (a new `KeptFileOut`), optional, so a 4.66 server's response still parses.
+
 ## v4.66.1 (2026-12-22)
 
 [service] **`processing_requests` is indexed by `info_source_id`** (archiver#690, from #687's review). InfoItem detail's Media section filters on that column on every render, and deleting an `info_sources` row cascades by it; both scanned the whole table. **Migration `924ad7aa8c33`** (expand-only: `ix_processing_requests_info_source`, one plain index). No API or behaviour change. **SDK unchanged** (5.29.0): the snapshot's `info.version` is the only `clients/python/` diff.

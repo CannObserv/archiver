@@ -28,6 +28,7 @@ from archiver_client.generated.models.info_item_out import InfoItemOut
 from archiver_client.generated.models.info_item_rep_spec_out import InfoItemRepSpecOut
 from archiver_client.generated.models.info_item_source_out import InfoItemSourceOut
 from archiver_client.generated.models.info_source_out import InfoSourceOut
+from archiver_client.generated.models.kept_file_out import KeptFileOut
 from archiver_client.generated.models.media_output_out import MediaOutputOut
 from archiver_client.generated.models.media_preservation_out import MediaPreservationOut
 from archiver_client.generated.models.page_identifier_type_out import PageIdentifierTypeOut
@@ -61,6 +62,7 @@ __all__ = [
     "InfoItemSourceOut",
     "InfoSourceOut",
     "InformationError",
+    "KeptFileOut",
     "MediaOutputOut",
     "MediaPreservationOut",
     "NotFound",
