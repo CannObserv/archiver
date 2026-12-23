@@ -1,9 +1,10 @@
-"""``POST`` (idempotent) and ``PATCH /api/v1/source-revisions``: rows, outbox, cache, kept file."""
+"""``/api/v1/source-revisions``: POST (idempotent), GET, PATCH; rows, outbox, kept file."""
 
 from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
+from ulid import ULID
 
 from src.api.main import app
 from src.core.models import (
@@ -941,6 +942,35 @@ async def test_a_patch_shows_the_kept_file(client, kept_revision):
 
     assert response.status_code == 200
     _assert_kept_file(response.json()["file"])
+
+
+@pytest.mark.asyncio
+async def test_a_read_shows_the_revision_and_its_kept_file(client, kept_revision):
+    """The one route that reads a revision without writing (archiver#714 slice C)."""
+    revision_id = str(kept_revision.source_revision_id)
+
+    response = await client.get(f"/api/v1/source-revisions/{revision_id}", headers=HEADERS)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source_revision_id"] == revision_id
+    assert body["content_fingerprint"] == kept_revision.content_fingerprint
+    assert body["file"]["content_fingerprint"] == kept_revision.blob_fingerprint
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_a_missing_revision_is_a_404(client):
+    response = await client.get(f"/api/v1/source-revisions/{ULID()}", headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["kind"] == "lookup"
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_a_malformed_id_is_a_422(client):
+    response = await client.get("/api/v1/source-revisions/nope", headers=HEADERS)
+
+    assert response.status_code == 422
 
 
 def test_the_repeat_posts_200_is_declared():

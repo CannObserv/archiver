@@ -6,7 +6,11 @@ import pytest
 
 from src.core.models import InfoSource, PersistCommand, SourceRevision
 from src.core.services import revision_file
-from src.core.services.revision_file import load_revision_file, media_type_mismatch
+from src.core.services.revision_file import (
+    load_revision_file,
+    load_revision_files,
+    media_type_mismatch,
+)
 
 DIGEST = "d" * 64
 PERSISTED_AT = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -69,6 +73,24 @@ async def test_a_kept_revision_names_the_raw_file_not_the_extracted_text(session
     assert file.size_bytes == 2048  # the revision's own 11 is the extracted text's
     assert file.media_type == "application/pdf"
     assert file.media_type_mismatch is None
+
+
+@pytest.mark.asyncio
+async def test_many_revisions_load_as_each_would_alone(session):
+    kept = await _revision(session, fp="1")
+    await _persist_command(session, kept)
+    unsized = await _revision(session, fp="2", digest="e" * 64, served="text/html")
+    unkept = await _revision(session, fp="3", digest="f" * 64, persisted_at=None)
+    ids = [r.source_revision_id for r in (kept, unsized, unkept)]
+
+    files = await load_revision_files(session, [*ids, ids[0]])
+
+    assert files == {
+        kept.source_revision_id: await load_revision_file(session, kept),
+        unsized.source_revision_id: await load_revision_file(session, unsized),
+    }
+    assert files[unsized.source_revision_id].media_type_mismatch
+    assert await load_revision_files(session, []) == {}
 
 
 @pytest.mark.asyncio
