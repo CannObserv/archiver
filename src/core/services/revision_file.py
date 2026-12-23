@@ -10,13 +10,15 @@ persist contract: record the digest, never a URL). The size is the persist
 command's, because ``source_revisions`` only holds the extracted text's.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from co_core.pure.extract import AMBIGUOUS_MEDIA_TYPES, extension_media_type
 from co_core.pure.extract.dispatch import EXTRACTOR_BY_ESSENCE
 from co_core.pure.util.media_type import media_type_essence_of
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from ulid import ULID
 
 from src.core.models import InfoSource, PersistCommand, SourceRevision
 from src.core.replication.permanent_store import permanent_blob_uri
@@ -41,29 +43,68 @@ async def load_revision_file(
     if digest is None or revision.persisted_at is None:
         return None
     source = await session.get_one(InfoSource, revision.info_source_id)
+    sizes = await _kept_sizes(session, [digest])
+    return _file(digest, source.url, revision.source_media_type, sizes.get(digest))
+
+
+async def load_revision_files(
+    session: AsyncSession, revision_ids: Collection[ULID]
+) -> dict[ULID, RevisionFile]:
+    """:func:`load_revision_file` for many, in two queries. One with no kept file is absent."""
+    if not revision_ids:
+        return {}
+    rows = (
+        (
+            await session.execute(
+                select(
+                    SourceRevision.source_revision_id,
+                    SourceRevision.blob_fingerprint,
+                    InfoSource.url,
+                    SourceRevision.source_media_type,
+                )
+                .join(InfoSource, InfoSource.info_source_id == SourceRevision.info_source_id)
+                .where(
+                    SourceRevision.source_revision_id.in_(set(revision_ids)),
+                    SourceRevision.blob_fingerprint.is_not(None),
+                    SourceRevision.persisted_at.is_not(None),
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+    sizes = await _kept_sizes(session, {digest for _, digest, _, _ in rows})
+    return {
+        revision_id: _file(digest, url, served, sizes.get(digest))
+        for revision_id, digest, url, served in rows
+    }
+
+
+def _file(digest: str, url: str, served: str | None, size_bytes: int | None) -> RevisionFile:
     return RevisionFile(
         content_fingerprint=digest,
         uri=permanent_blob_uri(digest),
-        size_bytes=await _kept_size(session, digest),
-        media_type=revision.source_media_type,
-        media_type_mismatch=media_type_mismatch(source.url, revision.source_media_type),
+        size_bytes=size_bytes,
+        media_type=served,
+        media_type_mismatch=media_type_mismatch(url, served),
     )
 
 
-async def _kept_size(session: AsyncSession, digest: str) -> int | None:
-    """The size any success reported for ``digest``.
+async def _kept_sizes(session: AsyncSession, digests: Collection[str]) -> dict[str, int]:
+    """The size a success reported for each digest; one never reported is absent.
 
     By digest, not by revision: bytes already kept issue no second command, so a
     revision that adopted ``persisted_at`` has none of its own.
     """
-    return await session.scalar(
-        select(PersistCommand.size_bytes)
+    rows = await session.execute(
+        select(PersistCommand.content_fingerprint, func.max(PersistCommand.size_bytes))
         .where(
-            PersistCommand.content_fingerprint == digest,
+            PersistCommand.content_fingerprint.in_(digests),
             PersistCommand.size_bytes.is_not(None),
         )
-        .limit(1)
+        .group_by(PersistCommand.content_fingerprint)
     )
+    return dict(rows.tuples().all())
 
 
 def media_type_mismatch(url: str, served: str | None) -> str | None:

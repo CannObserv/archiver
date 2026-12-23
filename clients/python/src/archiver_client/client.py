@@ -170,8 +170,20 @@ from archiver_client.generated.api.rep_specs import (
 from archiver_client.generated.api.rep_specs import (
     patch_rep_spec_api_v1_rep_specs_rep_spec_id_patch as _patch_rep_spec,
 )
+from archiver_client.generated.api.retrievals import (
+    get_retrieval_api_v1_info_items_info_item_id_retrievals_retrieval_id_get as _get_retrieval,
+)
+from archiver_client.generated.api.retrievals import (
+    list_retrievals_api_v1_info_items_info_item_id_retrievals_get as _list_retrievals,
+)
+from archiver_client.generated.api.retrievals import (
+    request_retrieval_api_v1_info_items_info_item_id_retrievals_post as _request_retrieval,
+)
 from archiver_client.generated.api.source_revisions import (
     create_source_revision_api_v1_source_revisions_post as _create_source_revision,
+)
+from archiver_client.generated.api.source_revisions import (
+    get_source_revision_api_v1_source_revisions_source_revision_id_get as _get_source_revision,
 )
 from archiver_client.generated.api.source_revisions import (
     patch_source_revision_api_v1_source_revisions_source_revision_id_patch as _patch_source_revision,
@@ -261,6 +273,7 @@ from archiver_client.generated.models.page_notification_subscription_out import 
     PageNotificationSubscriptionOut,
 )
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
+from archiver_client.generated.models.page_retrieval_out import PageRetrievalOut
 from archiver_client.generated.models.processing_request_create import ProcessingRequestCreate
 from archiver_client.generated.models.processing_request_create_processor import (
     ProcessingRequestCreateProcessor,
@@ -277,6 +290,8 @@ from archiver_client.generated.models.rep_spec_patch import RepSpecPatch
 from archiver_client.generated.models.rep_spec_patch_document_type_0 import (
     RepSpecPatchDocumentType0,
 )
+from archiver_client.generated.models.retrieval_create import RetrievalCreate
+from archiver_client.generated.models.retrieval_out import RetrievalOut
 from archiver_client.generated.models.source_revision_cache_patch import SourceRevisionCachePatch
 from archiver_client.generated.models.source_revision_create import SourceRevisionCreate
 from archiver_client.generated.models.source_revision_out import SourceRevisionOut
@@ -514,6 +529,52 @@ class ArchiverClient:
             client=self._gen_client, info_item_id=info_item_id, identifier_id=identifier_id
         )
         _unwrap_no_content(response)
+
+    async def request_retrieval(self, info_item_id: str, *, refresh: bool = False) -> RetrievalOut:
+        """Ask for an InfoItem's active source to be fetched and its file kept (archiver#714, 5.31.0).
+
+        Watched or not. Registering an item asks already, so this is for asking
+        again. Returns a ``kept`` retrieval with the source's newest kept file,
+        whoever fetched it; with none kept yet, the unfinished retrieval or a new one.
+        ``refresh`` fetches again, unless one is already open. Poll :meth:`get_retrieval` for the outcome. Raises ``ValidationError`` for a
+        refusal (``errors[0]["code"]``: ``no_source``, ``not_extracted``,
+        ``item_archived``, ``domain_suspended``), ``NotFound`` for no item.
+        """
+        response = await _request_retrieval.asyncio_detailed(
+            client=self._gen_client,
+            info_item_id=info_item_id,
+            body=RetrievalCreate(refresh=refresh),
+        )
+        return _unwrap(response)
+
+    async def get_retrieval(self, info_item_id: str, retrieval_id: str) -> RetrievalOut:
+        """Read one of an InfoItem's retrievals (archiver#714, 5.31.0).
+
+        ``state`` runs ``queued``, ``requested``, ``retrieved``, ``kept``, or ends at
+        ``failed`` (``reason`` and ``http_status`` say why), ``abandoned`` or
+        ``superseded``. ``file`` is the raw file, null until ``kept``. ``NotFound``
+        when absent.
+        """
+        response = await _get_retrieval.asyncio_detailed(
+            client=self._gen_client, info_item_id=info_item_id, retrieval_id=retrieval_id
+        )
+        return _unwrap(response)
+
+    async def list_retrievals(
+        self, info_item_id: str, *, limit: int | None = None, offset: int | None = None
+    ) -> PageRetrievalOut:
+        """List an InfoItem's retrievals, newest first (archiver#714, 5.31.0).
+
+        Every source it has had. ``limit`` and ``offset`` default to the server's
+        (100, 0; at most 500). ``NotFound`` for no item.
+        """
+        response = await _list_retrievals.asyncio_detailed(
+            client=self._gen_client,
+            info_item_id=info_item_id,
+            limit=UNSET if limit is None else limit,
+            offset=UNSET if offset is None else offset,
+        )
+        return _unwrap(response)
 
     async def request_media_preservation(
         self,
@@ -1203,6 +1264,16 @@ class ArchiverClient:
         )
         response = await _create_source_revision.asyncio_detailed(
             client=self._gen_client, body=body
+        )
+        return _unwrap(response)
+
+    async def get_source_revision(self, source_revision_id: str) -> SourceRevisionOut:
+        """Read one SourceRevision, with its kept ``file`` (archiver#714, 5.31.0).
+
+        ``NotFound`` when absent.
+        """
+        response = await _get_source_revision.asyncio_detailed(
+            client=self._gen_client, source_revision_id=source_revision_id
         )
         return _unwrap(response)
 

@@ -7,7 +7,8 @@ Real rows, two sessions from one factory:
 - two dispatches serialize on that lock, so together they stay under the limit;
 - two writers that both find a source newly fetchable leave one open row;
 - a spec edit that makes a source fetchable waits for a swap away from it, and
-  leaves nothing open for the source the item left.
+  leaves nothing open for the source the item left;
+- a request over the API waits for a swap, and asks for the source the item has now.
 """
 
 from __future__ import annotations
@@ -167,3 +168,46 @@ async def test_a_spec_edit_waits_for_a_swap_away_from_its_source(session_factory
     async with session_factory() as s:
         asked = (await s.execute(select(Retrieval.info_source_id))).scalars().all()
     assert asked == ([new.info_source_id] if new_specs else [])
+
+
+async def test_a_request_waits_for_a_swap_and_asks_for_the_new_source(session_factory):
+    [item] = await _seed(session_factory, 1, state=None)
+    async with session_factory() as s:
+        new = InfoSource(
+            url="https://new.example/a.pdf", domain_name="new.example", source_specs=[SPEC]
+        )
+        s.add(new)
+        await s.commit()
+
+    async def _ask() -> tuple:
+        async with session_factory() as s:
+            row, queued = await rt.request_retrieval(s, item.info_item_id)
+            await s.commit()
+            return row.info_source_id, queued
+
+    async with session_factory() as swapper:
+        await lock_info_item(swapper, item.info_item_id)
+        ask = asyncio.create_task(_ask())
+        await asyncio.sleep(0.3)  # the request reaches the item's lock
+        await swap_primary_source(
+            swapper, info_item_id=item.info_item_id, info_source_id=new.info_source_id
+        )
+        await swapper.commit()
+
+    assert await asyncio.wait_for(ask, timeout=10) == (new.info_source_id, False)
+
+
+async def test_two_requests_at_once_queue_one(session_factory):
+    [item] = await _seed(session_factory, 1, state=None)
+
+    async def _ask() -> bool:
+        async with session_factory() as s:
+            _, queued = await rt.request_retrieval(s, item.info_item_id)
+            await asyncio.sleep(0.2)
+            await s.commit()
+            return queued
+
+    answers = await asyncio.wait_for(asyncio.gather(_ask(), _ask()), timeout=10)
+
+    assert sorted(answers) == [False, True]
+    assert await _count(session_factory, "queued") == 1

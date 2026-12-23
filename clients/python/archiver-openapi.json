@@ -3164,6 +3164,37 @@
         "title": "Page[RepSpecOut]",
         "type": "object"
       },
+      "Page_RetrievalOut_": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievalOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "has_more",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[RetrievalOut]",
+        "type": "object"
+      },
       "PreviewExtractionRequest": {
         "description": "Request body for POST /api/v1/tools/preview-extraction.",
         "properties": {
@@ -3972,6 +4003,202 @@
         "title": "ResolveRepFieldsResponse",
         "type": "object"
       },
+      "RetrievalCreate": {
+        "additionalProperties": false,
+        "description": "Optional request body for ``POST /info-items/{id}/retrievals``.",
+        "properties": {
+          "refresh": {
+            "default": false,
+            "description": "Fetch again even when the source is already kept. An open retrieval is still returned: it is fetching anyway.",
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "title": "RetrievalCreate",
+        "type": "object"
+      },
+      "RetrievalOut": {
+        "description": "One fetch of an item's active source, and what became of it.",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC timestamp when it was kept, failed, abandoned or superseded.",
+            "title": "Closed At"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest check command sent for it. Null until sent, and when a scheduled check answered first.",
+            "title": "Command Id"
+          },
+          "created_at": {
+            "description": "UTC timestamp of the request.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "More about `reason`, in words, if there is more.",
+            "title": "Detail"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptFileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The raw file it kept. Null until `kept`."
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The status the origin answered with, when a failed fetch had one.",
+            "title": "Http Status"
+          },
+          "info_item_id": {
+            "description": "ULID of the InfoItem it is for.",
+            "title": "Info Item Id",
+            "type": "string"
+          },
+          "info_source_id": {
+            "description": "ULID of the source that was active when it was asked for.",
+            "title": "Info Source Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC timestamp when it was last sent.",
+            "title": "Issued At"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A refused one is not sent again before this UTC timestamp.",
+            "title": "Next Attempt At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed or was abandoned. On a `queued` one, why Watcher last refused it. An open vocabulary: show it, don't branch on every value.",
+            "title": "Reason"
+          },
+          "retrieval_id": {
+            "description": "ULID of this retrieval.",
+            "title": "Retrieval Id",
+            "type": "string"
+          },
+          "retrieved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC timestamp when its revision was recorded.",
+            "title": "Retrieved At"
+          },
+          "source_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision that answered it: `GET /source-revisions/{id}` reads it.",
+            "title": "Source Revision Id"
+          },
+          "state": {
+            "description": "`queued` waits to be sent; `requested` is sent; `retrieved` has its revision, and its bytes are on their way to the permanent store; `kept` is done. `failed` says why in `reason`; `abandoned` got no answer in time; `superseded` means the item left the source first.",
+            "enum": [
+              "queued",
+              "requested",
+              "retrieved",
+              "kept",
+              "failed",
+              "abandoned",
+              "superseded"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "retrieval_id",
+          "info_item_id",
+          "info_source_id",
+          "state",
+          "reason",
+          "detail",
+          "http_status",
+          "command_id",
+          "created_at",
+          "issued_at",
+          "next_attempt_at",
+          "retrieved_at",
+          "closed_at",
+          "source_revision_id",
+          "file"
+        ],
+        "title": "RetrievalOut",
+        "type": "object"
+      },
       "SelectorCandidateOut": {
         "description": "One ranked selector candidate.",
         "properties": {
@@ -4708,7 +4935,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.68.0"
+    "version": "4.69.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7818,6 +8045,391 @@
         "x-api-key-scope": "create"
       }
     },
+    "/api/v1/info-items/{info_item_id}/retrievals": {
+      "get": {
+        "description": "List an InfoItem's retrievals, newest first, of every source it has had.\n\n**404** when there is no such InfoItem.",
+        "operationId": "list_retrievals_api_v1_info_items__info_item_id__retrievals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RetrievalOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List Retrievals",
+        "tags": [
+          "retrievals"
+        ],
+        "x-api-key-scope": "read"
+      },
+      "post": {
+        "description": "Ask for an InfoItem's active source to be fetched and its file kept (archiver#714).\n\nWatched or not. The body is optional.\n\n- **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.\n- **200**: no fetch is needed. ``kept``, with the source's newest kept file,\n  whether a retrieval or a scheduled check fetched it; with none kept yet, the\n  unfinished retrieval of this source. With ``refresh``, only an open one.\n- **404**: no such InfoItem.\n- **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has\n  no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept\n  file answers even where a new fetch would be refused.\n\nPoll ``GET \u2026/retrievals/{retrieval_id}`` for the outcome.",
+        "operationId": "request_retrieval_api_v1_info_items__info_item_id__retrievals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RetrievalCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrievalOut"
+                }
+              }
+            },
+            "description": "Already answered"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrievalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Request Retrieval",
+        "tags": [
+          "retrievals"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/retrievals/{retrieval_id}": {
+      "get": {
+        "description": "Read one of an InfoItem's retrievals.\n\n**404** when there is no such retrieval, or it is another item's.",
+        "operationId": "get_retrieval_api_v1_info_items__info_item_id__retrievals__retrieval_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "retrieval_id",
+            "required": true,
+            "schema": {
+              "title": "Retrieval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrievalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Retrieval",
+        "tags": [
+          "retrievals"
+        ],
+        "x-api-key-scope": "read"
+      }
+    },
     "/api/v1/info-items/{info_item_id}/tags": {
       "put": {
         "description": "Replace an InfoItem's tags (archiver#362).\n\nThe whole set, so ``[]`` clears it and two writers race to last-writer-wins,\nby design; the dashboard's add and remove lock instead. A tag breaking the\nrule (``info_item_tags.normalize_tags``) is a 422 naming each by its path,\nand nothing is stored. Allowed on an archived item: archive is watch-only.\nAnnounces nothing - tags never go on the bus.",
@@ -10819,6 +11431,113 @@
       }
     },
     "/api/v1/source-revisions/{source_revision_id}": {
+      "get": {
+        "description": "Read one SourceRevision, with its kept ``file`` (archiver#714).\n\n**404** when there is no such SourceRevision.",
+        "operationId": "get_source_revision_api_v1_source_revisions__source_revision_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_revision_id",
+            "required": true,
+            "schema": {
+              "title": "Source Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRevisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Source Revision",
+        "tags": [
+          "source-revisions"
+        ],
+        "x-api-key-scope": "read"
+      },
       "patch": {
         "description": "Partially update cache fields on an existing SourceRevision.\n\nOnly fields present in the request body are applied; omitted fields are\nleft untouched.  Sending ``null`` explicitly clears the field.\n\nRaises:\n    404: ``source_revision_id`` does not reference a known SourceRevision.\n    422: ``source_revision_id`` is not a valid ULID.",
         "operationId": "patch_source_revision_api_v1_source_revisions__source_revision_id__patch",

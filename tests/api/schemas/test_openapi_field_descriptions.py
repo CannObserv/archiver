@@ -7,6 +7,7 @@ Tests inspect model_json_schema() directly — no HTTP or DB required.
 from src.api.schemas.info_item import InfoItemOut
 from src.api.schemas.info_source import InfoSourceOut
 from src.api.schemas.rep_spec import RepSpecOut
+from src.api.schemas.retrieval import RetrievalCreate, RetrievalOut
 from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
 
 
@@ -42,3 +43,9 @@ def test_source_revision_out_all_fields_have_descriptions():
 def test_kept_file_out_all_fields_have_descriptions():
     missing = _fields_without_description(KeptFileOut)
     assert missing == [], f"Fields missing descriptions in KeptFileOut: {missing}"
+
+
+def test_retrieval_schemas_all_fields_have_descriptions():
+    for model in (RetrievalCreate, RetrievalOut):
+        missing = _fields_without_description(model)
+        assert missing == [], f"Fields missing descriptions in {model.__name__}: {missing}"

@@ -8,9 +8,11 @@ whether Watcher checks on a schedule. Design:
 **What queues a row.** An item's active source becoming fetchable for the first
 time: a new binding, or ``[]`` specs becoming real ones. Both are asked for inside
 the one tool that does it (``bind_info_source``, ``update_info_source_specs``), so
-no path can forget. A spec edit alone queues nothing. An ask is answered by the
-item's open or kept retrieval of that source, or, for a source kept before this
-existed, by a row that is ``kept`` from the start; neither fetches.
+no path can forget. A spec edit alone queues nothing. A caller can also ask
+(:func:`request_retrieval`, the API), and ``refresh`` asks past a kept answer. An ask
+is answered by the source's newest kept file, whoever fetched it, through a row that is
+``kept`` from the start if the item has none for it; else by the item's unfinished
+retrieval of that source. Neither fetches.
 
 **What sends it** (:func:`dispatch`). One ``info.watch-check`` command, the one an
 operator's Check now sends, under the same one-open-command-per-item rule. At most
@@ -54,8 +56,9 @@ that records something else (a revision, a persist, a status, a rejection), so e
 is contained in a savepoint: an error is logged and that write stands. The dispatch
 that follows has its own (:func:`_fill_slots`), so failing to send the next row never
 undoes the answer; the reaper sends it. The reaper also catches up a missed persist,
-but not a missed answer: that row is abandoned at the horizon. Queueing is not
-contained: a registration that silently kept nothing is the defect this exists to
+but not a missed answer: that row is abandoned at the horizon. A request's dispatch is
+contained the same way: it sends any item's rows, so a failure may not be the caller's.
+Queueing is not contained: a registration that silently kept nothing is the defect this exists to
 remove.
 
 **Locks.** Facts lock their rows in id order, then :func:`dispatch` takes the advisory
@@ -68,7 +71,8 @@ from __future__ import annotations
 
 import functools
 import os
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from co_core.pure.models.changes import CheckRejectedEvent, WatchStatusState
@@ -95,6 +99,7 @@ from src.core.services.registry_announcement import (
     source_is_announceable,
     suspended_clause,
 )
+from src.core.services.revision_file import RevisionFile, load_revision_files
 from src.core.services.watch_check import check_timeout, current_state, issue_check
 
 logger = get_logger(__name__)
@@ -203,60 +208,100 @@ def retry_delay(requeues: int) -> timedelta:
     return min(timedelta(minutes=2 ** (requeues - 1)), _MAX_RETRY_DELAY)
 
 
+class RetrievalRefused(Exception):
+    """A request that would need a fetch nothing will make. ``code`` is the API's."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 # --- queueing ---
+
+
+async def request_retrieval(
+    session: AsyncSession,
+    info_item_id: ULID,
+    *,
+    refresh: bool = False,
+    environ: Mapping[str, str] = os.environ,
+) -> tuple[Retrieval, bool]:
+    """A caller's ask for the item's active source. Caller commits.
+
+    Returns ``(retrieval, queued)``. ``queued`` is ``False`` when no new fetch is
+    needed: :func:`queue_retrieval`'s answers, except that ``refresh`` takes only an
+    open one, which is fetching anyway. An answer comes before any refusal: a file
+    already kept is readable whatever has stopped fetching since.
+
+    Raises:
+        LookupError: no such item.
+        RetrievalRefused: ``no_source``, ``not_extracted``, ``item_archived`` or
+            ``domain_suspended``; nothing is written.
+    """
+    item = (
+        await session.execute(
+            select(InfoItem)
+            .where(InfoItem.info_item_id == info_item_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if item is None:
+        raise LookupError(f"no InfoItem {info_item_id}")
+    source = await _active_source(session, info_item_id)
+    if source is None:
+        raise RetrievalRefused("no_source", "the item has no active source to retrieve")
+
+    answer = await _answer(session, info_item_id, source.info_source_id, refresh=refresh)
+    if answer is not None:
+        return answer, False
+    await _refuse_unfetchable(session, item, source)
+
+    row = Retrieval(
+        info_item_id=info_item_id, info_source_id=source.info_source_id, state=STATE_QUEUED
+    )
+    session.add(row)
+    await session.flush()
+    logger.info("Retrieval queued", extra={**_ids(row), "refresh": refresh})
+    await _fill_slots(session, environ=environ)
+    await session.refresh(row)  # a contained failure expires what it had changed
+    return row, True
+
+
+async def _refuse_unfetchable(session: AsyncSession, item: InfoItem, source: InfoSource) -> None:
+    """Raise :class:`RetrievalRefused` if a row queued now would only wait."""
+    if not source_is_announceable(source):
+        raise RetrievalRefused(
+            "not_extracted",
+            "the active source has no source_specs, so Watcher never fetches it; "
+            "for audio or video, ask for a media preservation",
+        )
+    if item.archived_at is not None:
+        raise RetrievalRefused("item_archived", "the item is archived: restore it to retrieve it")
+    host = await session.scalar(
+        select(Domain.name).where(Domain.name == source.domain_name, suspended_clause())
+    )
+    if host is not None:
+        raise RetrievalRefused(
+            "domain_suspended",
+            f"{host} is paused or archived: resume the domain to retrieve from it",
+        )
 
 
 async def queue_retrieval(session: AsyncSession, info_item_id: ULID) -> Retrieval | None:
     """Ask for the item's active source. Queues only; :func:`dispatch` sends it.
 
-    Returns the retrieval that answers the ask: the item's unfinished or kept one
-    for that source, a new ``kept`` one when the source already has a kept revision,
-    or a new ``queued`` one. ``None`` when there is nothing to fetch: no active
-    source, or ``[]`` specs. Does not commit.
+    Returns the retrieval that answers the ask: a ``kept`` one for the source's newest
+    kept file, the item's unfinished one, or a new ``queued`` one. ``None`` when there
+    is nothing to fetch: no active source, or ``[]`` specs. Does not commit.
     """
-    source = (
-        await session.execute(
-            select(InfoSource)
-            .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
-            .where(
-                InfoItemSource.info_item_id == info_item_id,
-                InfoItemSource.deactivated_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
+    source = await _active_source(session, info_item_id)
     if not source_is_announceable(source):
         return None
     info_source_id = source.info_source_id
-    answering = _answering_query(info_item_id, info_source_id)
-    existing = (await session.execute(answering)).scalar_one_or_none()
-    if existing is not None:
-        return existing
-
-    kept = (
-        await session.execute(
-            select(SourceRevision.source_revision_id)
-            .where(
-                SourceRevision.info_source_id == info_source_id,
-                SourceRevision.blob_fingerprint.is_not(None),
-                SourceRevision.persisted_at.is_not(None),
-            )
-            .order_by(SourceRevision.captured_at.desc(), SourceRevision.source_revision_id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if kept is not None:
-        now = datetime.now(UTC)
-        row = Retrieval(
-            info_item_id=info_item_id,
-            info_source_id=info_source_id,
-            state=STATE_KEPT,
-            source_revision_id=kept,
-            retrieved_at=now,
-            closed_at=now,
-        )
-        session.add(row)
-        await session.flush()
-        return row
+    answer = await _answer(session, info_item_id, info_source_id)
+    if answer is not None:
+        return answer
 
     # Both callers lock the item first. The index decides for one that does not.
     inserted = (
@@ -271,28 +316,82 @@ async def queue_retrieval(session: AsyncSession, info_item_id: ULID) -> Retrieva
         )
     ).scalar_one_or_none()
     if inserted is None:
-        return (await session.execute(answering)).scalar_one_or_none()
-    logger.info(
-        "Retrieval queued",
-        extra={
-            "retrieval_id": str(inserted.retrieval_id),
-            "info_item_id": str(info_item_id),
-            "info_source_id": str(info_source_id),
-        },
-    )
+        return await _answer(session, info_item_id, info_source_id)
+    logger.info("Retrieval queued", extra=_ids(inserted))
     return inserted
 
 
-def _answering_query(info_item_id: ULID, info_source_id: ULID) -> Select:
-    """The item's newest retrieval of the source that is unfinished or kept."""
+async def _active_source(session: AsyncSession, info_item_id: ULID) -> InfoSource | None:
     return (
-        select(Retrieval)
-        .where(
-            Retrieval.info_item_id == info_item_id,
-            Retrieval.info_source_id == info_source_id,
-            Retrieval.state.in_([*OPEN_STATES, STATE_RETRIEVED, STATE_KEPT]),
+        await session.execute(
+            select(InfoSource)
+            .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
+            .where(
+                InfoItemSource.info_item_id == info_item_id,
+                InfoItemSource.deactivated_at.is_(None),
+            )
         )
+    ).scalar_one_or_none()
+
+
+async def _answer(
+    session: AsyncSession, info_item_id: ULID, info_source_id: ULID, *, refresh: bool = False
+) -> Retrieval | None:
+    """What answers an ask with no new fetch.
+
+    The source's newest kept file, if it has one: the item's ``kept`` row for that
+    revision, written now if a scheduled check kept it or it predates retrievals.
+    Else the item's unfinished row. ``refresh`` takes only an open row.
+    """
+    mine = (
+        select(Retrieval)
+        .where(Retrieval.info_item_id == info_item_id, Retrieval.info_source_id == info_source_id)
         .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
+        .limit(1)
+    )
+    newest = None if refresh else await _newest_kept(session, info_source_id)
+    if newest is None:
+        states = OPEN_STATES if refresh else (*OPEN_STATES, STATE_RETRIEVED)
+        return await session.scalar(mine.where(Retrieval.state.in_(states)))
+
+    existing = await session.scalar(
+        mine.where(Retrieval.state == STATE_KEPT, Retrieval.source_revision_id == newest)
+    )
+    if existing is not None:
+        return existing
+    now = datetime.now(UTC)
+    row = Retrieval(
+        info_item_id=info_item_id,
+        info_source_id=info_source_id,
+        state=STATE_KEPT,
+        source_revision_id=newest,
+        retrieved_at=now,
+        closed_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def _newest_kept(session: AsyncSession, info_source_id: ULID) -> ULID | None:
+    """The source's kept revision that was fetched last.
+
+    By the blob's expiry, which every full fetch moves forward. ``captured_at`` stays
+    the first capture's, so a file that changed and changed back would lose to the
+    version in between. It decides only between revisions with no expiry.
+    """
+    return await session.scalar(
+        select(SourceRevision.source_revision_id)
+        .where(
+            SourceRevision.info_source_id == info_source_id,
+            SourceRevision.blob_fingerprint.is_not(None),
+            SourceRevision.persisted_at.is_not(None),
+        )
+        .order_by(
+            SourceRevision.content_cache_expires_at.desc().nulls_last(),
+            SourceRevision.captured_at.desc(),
+            SourceRevision.source_revision_id.desc(),
+        )
         .limit(1)
     )
 
@@ -347,6 +446,61 @@ async def supersede_open(session: AsyncSession, info_item_id: ULID) -> None:
     if row is not None:
         _close(row, STATE_SUPERSEDED)
         await session.flush()
+
+
+# --- reading back ---
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievalView:
+    """A retrieval and, once ``kept``, the file it kept."""
+
+    retrieval: Retrieval
+    file: RevisionFile | None
+
+
+async def views(session: AsyncSession, rows: Sequence[Retrieval]) -> list[RetrievalView]:
+    """Each row with its file. Read-only."""
+    files = await load_revision_files(
+        session,
+        [r.source_revision_id for r in rows if r.state == STATE_KEPT and r.source_revision_id],
+    )
+    return [
+        RetrievalView(r, files.get(r.source_revision_id) if r.state == STATE_KEPT else None)
+        for r in rows
+    ]
+
+
+async def find_retrieval(
+    session: AsyncSession, info_item_id: ULID, retrieval_id: ULID
+) -> Retrieval | None:
+    """The item's retrieval ``retrieval_id``, or ``None`` (absent or another item's)."""
+    row = await session.get(Retrieval, retrieval_id)
+    return row if row is not None and row.info_item_id == info_item_id else None
+
+
+async def list_retrievals(
+    session: AsyncSession, info_item_id: ULID, *, limit: int, offset: int
+) -> tuple[list[Retrieval], bool]:
+    """One page of the item's retrievals, newest first, and whether more follow.
+
+    Raises:
+        LookupError: no such item.
+    """
+    if await session.get(InfoItem, info_item_id) is None:
+        raise LookupError(f"no InfoItem {info_item_id}")
+    rows = list(
+        (
+            await session.execute(
+                select(Retrieval)
+                .where(Retrieval.info_item_id == info_item_id)
+                .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
+                .offset(offset)
+                .limit(limit + 1)
+            )
+        ).scalars()
+    )
+    return rows[:limit], len(rows) > limit
 
 
 # --- dispatch ---
@@ -511,9 +665,9 @@ def _contained[**P](
 
 
 @_contained
-async def _fill_slots(session: AsyncSession) -> None:
-    """:func:`dispatch` after a fact, contained apart from what the fact recorded."""
-    await dispatch(session)
+async def _fill_slots(session: AsyncSession, *, environ: Mapping[str, str] = os.environ) -> None:
+    """:func:`dispatch` after a fact or a request, contained apart from what that wrote."""
+    await dispatch(session, environ=environ)
 
 
 @_contained

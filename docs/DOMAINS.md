@@ -21,6 +21,9 @@ Routes and the SDK: [API.md](API.md). The dashboard screens: [DOMAIN_PAGES.md](D
 - **Media preservation honours it too** (#697), Archiver-side only: Replicator has no notion of
   suspension and yt-dlp is unpaced. A request on a suspended host is refused `domain_suspended`, and
   a queued or re-issued command waits for the host to resume ([MEDIA.md](MEDIA.md)).
+- **Retrievals honour it** (#714): a request that needs a fetch is refused `domain_suspended`, one a
+  kept file answers is not, and a queued one waits for the host to resume
+  ([RETRIEVAL.md](RETRIEVAL.md)).
 - **`storage.googleapis.com` is a shared host.** Every GCS-hosted source names it, Archiver's own
   `co-gcs-replication` objects included (cli#1562 registered one). Suspending it suspends them all,
   media requests included.

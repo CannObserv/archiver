@@ -35,9 +35,11 @@ from archiver_client.generated.models.page_identifier_type_out import PageIdenti
 from archiver_client.generated.models.page_info_item_out import PageInfoItemOut
 from archiver_client.generated.models.page_info_source_out import PageInfoSourceOut
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
+from archiver_client.generated.models.page_retrieval_out import PageRetrievalOut
 from archiver_client.generated.models.processing_output_out import ProcessingOutputOut
 from archiver_client.generated.models.processing_request_out import ProcessingRequestOut
 from archiver_client.generated.models.rep_spec_out import RepSpecOut
+from archiver_client.generated.models.retrieval_out import RetrievalOut
 from archiver_client.generated.models.source_revision_out import SourceRevisionOut
 from archiver_client.tools import ValidationResult
 
@@ -70,9 +72,11 @@ __all__ = [
     "PageInfoItemOut",
     "PageInfoSourceOut",
     "PageRepSpecOut",
+    "PageRetrievalOut",
     "ProcessingOutputOut",
     "ProcessingRequestOut",
     "RepSpecOut",
+    "RetrievalOut",
     "ServerError",
     "SourceRevisionOut",
     "ValidationError",
