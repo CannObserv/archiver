@@ -55,8 +55,9 @@ that records something else (a revision, a persist, a status, a rejection), so e
 is contained in a savepoint: an error is logged and that write stands. The dispatch
 that follows has its own (:func:`_fill_slots`), so failing to send the next row never
 undoes the answer; the reaper sends it. The reaper also catches up a missed persist,
-but not a missed answer: that row is abandoned at the horizon. Queueing is not
-contained: a registration that silently kept nothing is the defect this exists to
+but not a missed answer: that row is abandoned at the horizon. A request's dispatch is
+contained the same way: it sends any item's rows, so a failure may not be the caller's.
+Queueing is not contained: a registration that silently kept nothing is the defect this exists to
 remove.
 
 **Locks.** Facts lock their rows in id order, then :func:`dispatch` takes the advisory
@@ -261,7 +262,8 @@ async def request_retrieval(
     session.add(row)
     await session.flush()
     logger.info("Retrieval queued", extra={**_ids(row), "refresh": refresh})
-    await dispatch(session, environ=environ)
+    await _fill_slots(session, environ=environ)
+    await session.refresh(row)  # a contained failure expires what it had changed
     return row, True
 
 
@@ -653,9 +655,9 @@ def _contained[**P](
 
 
 @_contained
-async def _fill_slots(session: AsyncSession) -> None:
-    """:func:`dispatch` after a fact, contained apart from what the fact recorded."""
-    await dispatch(session)
+async def _fill_slots(session: AsyncSession, *, environ: Mapping[str, str] = os.environ) -> None:
+    """:func:`dispatch` after a fact or a request, contained apart from what that wrote."""
+    await dispatch(session, environ=environ)
 
 
 @_contained

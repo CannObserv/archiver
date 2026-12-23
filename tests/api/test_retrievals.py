@@ -173,6 +173,25 @@ async def test_with_the_switch_on_a_request_is_sent_at_once(client, session, mon
     assert await _checks_sent(session) == 1
 
 
+async def test_a_failed_send_does_not_cost_the_request(client, session, monkeypatch):
+    """The send takes any item's rows, so its defect may not be this caller's at all."""
+
+    async def _sends_then_breaks(db, *, environ=None):
+        row = (await db.execute(select(Retrieval))).scalar_one()
+        row.state = "requested"
+        await db.flush()
+        raise RuntimeError("a defect in sending")
+
+    monkeypatch.setattr(rt, "dispatch", _sends_then_breaks)
+    item, _ = await _item(session)
+
+    resp = await _post(client, item)
+
+    assert resp.status_code == 202, resp.text
+    assert resp.json()["state"] == "queued"
+    assert await _count(session, item) == 1
+
+
 async def test_an_unwatched_item_is_retrieved_like_any_other(client, session):
     item, _ = await _item(session, watch_active=False)
 
