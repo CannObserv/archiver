@@ -367,40 +367,26 @@ def _ctx(*, item=None, status=None, host=None, is_announceable=True):
 
 
 class TestCheckBlocked:
-    """archiver#603: Check now is blocked, with a reason, when Watcher can only refuse it."""
+    """Check now is blocked, with a reason, only where every fetch is stopped (archiver#714 D2).
 
-    def test_a_running_item_is_not_blocked(self):
-        assert _ctx(status=make_status())["check_blocked"] is None
+    Watching governs the schedule alone. Watcher runs a check on an unwatched item
+    since CannObserv/watcher#540; before that it refused, and #603 blocked it here.
+    """
 
-    def test_an_item_watcher_has_never_reported_is_not_blocked(self):
-        """no_status: a check is how a first report is had (#485)."""
-        assert _ctx(status=None)["check_blocked"] is None
-
-    @pytest.mark.parametrize(
-        ("watch_active", "applied_active", "want"),
-        [
-            # Paused and applied: Watcher refuses `paused`.
-            (False, False, "Paused"),
-            # Pause announced, not yet applied: the operator just paused.
-            (False, True, "Paused"),
-            # Resume announced, not yet applied: Watcher still refuses.
-            (True, False, "Resume pending"),
-            # No opinion here, but Watcher reports paused: it still refuses.
-            (None, False, "Paused"),
-        ],
-    )
-    def test_a_paused_or_pending_item_is_blocked(self, watch_active, applied_active, want):
+    @pytest.mark.parametrize("watch_active", [True, False, None])
+    @pytest.mark.parametrize("applied_active", [True, False])
+    def test_watching_has_no_say(self, watch_active, applied_active):
         ctx = _ctx(
             item=make_item(watch_active=watch_active),
             status=make_status(applied_active=applied_active),
         )
-        assert ctx["check_blocked"] is not None
-        assert ctx["check_blocked"].startswith(want)
+        assert ctx["check_blocked"] is None
 
-    def test_a_registered_paused_item_is_blocked_before_any_report(self):
-        """Registered with "Watch active immediately" off: no status yet, announced paused."""
-        ctx = _ctx(item=make_item(watch_active=False), status=None)
-        assert ctx["check_blocked"].startswith("Paused")
+    @pytest.mark.parametrize("watch_active", [True, False])
+    def test_nor_has_the_first_report(self, watch_active):
+        """no_status: a check is how a first report is had (#485)."""
+        ctx = _ctx(item=make_item(watch_active=watch_active), status=None)
+        assert ctx["check_blocked"] is None
 
     def test_an_archived_item_says_restore(self):
         ctx = _ctx(item=make_item(archived_at=NOW), status=make_status(applied_active=False))

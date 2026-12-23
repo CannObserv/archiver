@@ -6,9 +6,10 @@ Covers:
 3. The state ladder, each rung against fixtures, in its order (D2)
 4. Issuance: a command row and an outbox row in one transaction, requested_at
    stamped at the outbox write; refused while the switch is off (D6)
-5. One open command per item: refused while pending, allowed after each
+5. Refused where every fetch is stopped: archived, or a suspended host (#714)
+6. One open command per item: refused while pending, allowed after each
    terminal rung (D4)
-6. The rejection write: recorded, idempotent first-write-wins, unknown id (D3)
+7. The rejection write: recorded, idempotent first-write-wins, unknown id (D3)
 """
 
 from __future__ import annotations
@@ -21,8 +22,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.core.models import ChangesOutboxRow, InfoItem, WatchStatus
+from src.core.models import (
+    ChangesOutboxRow,
+    InfoItem,
+    InfoItemSource,
+    InfoSource,
+    WatchStatus,
+)
 from src.core.models import WatchCheckCommand as CommandRow
+from src.core.models.domain import Domain
 from src.core.services import watch_check
 from src.core.services.watch_check import (
     DEFAULT_TIMEOUT,
@@ -31,6 +39,7 @@ from src.core.services.watch_check import (
     WATCH_CHECK_TOPIC,
     CheckAlreadyOpen,
     CheckNowDisabled,
+    CheckStopped,
     check_enabled,
     check_state,
     check_timeout,
@@ -219,6 +228,44 @@ class TestRequest:
 
         assert (await session.execute(select(func.count(CommandRow.command_id)))).scalar() == 0
         assert (await session.execute(select(func.count(ChangesOutboxRow.id)))).scalar() == 0
+
+    async def test_an_unwatched_item_is_checked_like_any_other(self, session: AsyncSession):
+        item = await _item(session)
+        item.watch_active = False
+
+        assert await request_check(session, item.info_item_id, requested_by=None, environ=ON)
+
+    @pytest.mark.parametrize(
+        ("archived", "host", "names"),
+        [
+            (True, None, (True, None)),
+            (False, {"is_active": False}, (False, "stopped.example")),
+            (False, {"archived_at": T0}, (False, "stopped.example")),
+        ],
+    )
+    async def test_refused_where_every_fetch_is_stopped(
+        self, session: AsyncSession, archived, host, names
+    ):
+        """Watcher sees only an inactive item, which no longer stops a check (watcher#540)."""
+        item = await _item(session)
+        source = InfoSource(
+            url="https://stopped.example/a", domain_name="stopped.example", source_specs=[]
+        )
+        session.add(source)
+        if host is not None:
+            session.add(Domain(name="stopped.example", **host))
+        item.archived_at = T0 if archived else None
+        await session.flush()
+        session.add(
+            InfoItemSource(info_item_id=item.info_item_id, info_source_id=source.info_source_id)
+        )
+        await session.flush()
+
+        with pytest.raises(CheckStopped) as caught:
+            await request_check(session, item.info_item_id, requested_by=None, environ=ON)
+
+        assert (caught.value.archived, caught.value.suspended_by) == names
+        assert (await session.execute(select(func.count(CommandRow.command_id)))).scalar() == 0
 
     async def test_refused_while_one_is_pending(self, session: AsyncSession):
         item = await _item(session)

@@ -77,6 +77,7 @@ from src.core.services.temporal_evaluation import utc_today
 from src.core.services.watch_check import (
     CheckAlreadyOpen,
     CheckNowDisabled,
+    CheckStopped,
     check_enabled,
     check_timeout,
     current_state,
@@ -165,6 +166,7 @@ from src.dashboard.watch_panel import (
     TOGGLE_POLL_SECONDS,
     WatchPanelContext,
     build_watch_context,
+    check_block_reason,
 )
 
 router = APIRouter(prefix="/dashboard/info-items")
@@ -2437,7 +2439,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         # The Temporal profile row (archiver#365), on the cadence editor's gate.
         "profile": profile_view(profile),
         # The check-now control (archiver#370, #485), on the same gate plus the F4
-        # switch, and the Health cell's pending badge; blocked while paused (#603).
+        # switch, and the Health cell's pending badge.
         **await _check_context(session, item, now=now, watch=watch),
     }
 
@@ -2449,7 +2451,7 @@ async def _check_context(
 
     Every render site of the section and of the control's poll reads these from
     here: a site without ``check`` would render a control that never polls, and
-    one without ``check_blocked`` would re-enable a check Watcher can only
+    one without ``check_blocked`` would re-enable a check the POST can only
     refuse (archiver#603).
     """
     enabled = check_enabled()
@@ -2676,19 +2678,19 @@ async def check_now(
     click while the item's latest command is pending writes nothing (D4). Not
     gated on announceability: Watcher's pre-flight is the authority on what it
     will run, and its ``check_rejected`` reason is the toast the poll fires.
-    The one exception is a pause (archiver#603), a refusal known before asking:
-    ``check_blocked`` writes nothing and toasts its reason.
+    An archived item or a suspended host is refused here, with the reason as the
+    toast (archiver#714): Watcher can't tell either from an unwatched item, which
+    it checks.
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
-    # archiver#603: the control is disabled where Watcher can only refuse; a
-    # stale tab or a script gets the same reason, and no command is written.
-    blocked = (await _watch_template_context(session, item))["check_blocked"]
-    if blocked is not None:
-        return _watcher_response(("warning", blocked))
     try:
         await request_check(session, item.info_item_id, requested_by=user.id)
         await session.commit()
+    except CheckStopped as e:
+        await session.rollback()
+        reason = check_block_reason(archived=e.archived, suspended_by=e.suspended_by)
+        flash = ("warning", reason)
     except CheckAlreadyOpen:
         await session.rollback()
         flash = ("warning", _CHECK_OPEN_FLASH)

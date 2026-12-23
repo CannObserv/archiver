@@ -48,8 +48,8 @@ wire: it moves every cycle and would have made the stream activity-rate-scaled.
 ``DRIFT_ALERT_THRESHOLD``. Past it the drift line is an alert, which says the
 path is stuck better than a timer re-asking would.
 
-**Check now is blocked** (archiver#603) wherever Watcher can only refuse it as
-``paused``: ``check_blocked`` names why, else None (``check_block_reason``).
+**Check now is blocked** only where every fetch is stopped, archived or on a
+suspended host (archiver#714): ``check_blocked`` names why, else None.
 
 **The toggle's direction** (archiver#613): ``toggle_offer`` is ``"pause"``,
 ``"resume"`` or None for no toggle (``_toggle_offer``). ``watching`` names it by
@@ -284,31 +284,16 @@ def _toggle_offer(*, archived: bool, suspended_by: str | None, active: bool | No
     return "pause" if active else "resume"
 
 
-def check_block_reason(
-    *,
-    archived: bool,
-    suspended_by: str | None,
-    desired_active: bool | None,
-    applied_active: bool | None,
-) -> str | None:
-    """Why Check now can't succeed, or None when it can (archiver#603).
+def check_block_reason(*, archived: bool, suspended_by: str | None) -> str | None:
+    """Why Check now is refused, or None when it isn't (archiver#603, #714 D2).
 
-    Watcher refuses a check on an item it holds paused. Announced paused
-    (archived, a suspended host, or the item's own pause) blocks, a pause
-    still in flight included. Applied paused blocks too, while a resume is
-    in flight. ``None`` either side is no opinion: an item Watcher has never
-    reported on stays checkable, as a check is how a first report is had.
+    The two facts that stop every fetch, as ``watch_check.request_check`` enforces
+    them. Watching has no say: a check is one fetch, on the schedule or off it.
     """
     if archived:
         return "Archived: restore the item to check it."
     if suspended_by is not None:
         return "Host suspended: resume the host to check it."
-    if desired_active is False:
-        return "Paused: resume watching to check it."
-    if applied_active is False:
-        if desired_active is True:
-            return "Resume pending: Watcher hasn't applied it yet."
-        return "Paused: resume watching to check it."
     return None
 
 
@@ -427,8 +412,6 @@ def build_watch_context(
             check_blocked=check_block_reason(
                 archived=archived,
                 suspended_by=suspended_by,
-                desired_active=desired_active,
-                applied_active=None,
             ),
             cadence=cadence,
             cadence_tier=resolved.tier,
@@ -493,8 +476,6 @@ def build_watch_context(
         check_blocked=check_block_reason(
             archived=archived,
             suspended_by=suspended_by,
-            desired_active=desired_active,
-            applied_active=status.applied_active,
         ),
         cadence=cadence,
         cadence_tier=resolved.tier,

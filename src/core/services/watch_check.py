@@ -32,6 +32,11 @@ is pending is refused here, rather than sent for Watcher to reject as
 ``fetch_open``. After done, rejected or no answer, a click mints a fresh
 ``command_id`` and ``requested_at``.
 
+**Refused where every fetch is stopped** (archiver#714 D2): an archived item, or a
+suspended host. Watcher can't refuse either. Both reach it as ``active: false``, which
+since CannObserv/watcher#540 stops only the schedule, so ``watch_active`` has no say
+here. Read under the item's lock, which archiving and suspending also take.
+
 **Off unless switched on** (D6). ``ARCHIVER_WATCH_CHECK_ENABLED`` is set since flip F4
 (#482), only in ``deploy/archiver.service``, never in an env file. Off, nothing is
 enqueued; the dashboard hides the button and its routes 404.
@@ -58,7 +63,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.logging import get_logger
-from src.core.models import ChangesOutboxRow, InfoItem, WatchCheckCommand, WatchStatus
+from src.core.models import (
+    ChangesOutboxRow,
+    Domain,
+    InfoItem,
+    InfoItemSource,
+    InfoSource,
+    WatchCheckCommand,
+    WatchStatus,
+)
+from src.core.services.registry_announcement import suspended_clause
 
 logger = get_logger(__name__)
 
@@ -78,6 +92,15 @@ RejectionDisposition = Literal["recorded", "duplicate", "unknown_command"]
 
 class CheckNowDisabled(RuntimeError):
     """The F4 switch is off: nothing may be enqueued."""
+
+
+class CheckStopped(RuntimeError):
+    """Nothing may fetch the item: it is archived, or its host is suspended."""
+
+    def __init__(self, *, archived: bool, suspended_by: str | None) -> None:
+        super().__init__("archived" if archived else f"host {suspended_by} is suspended")
+        self.archived = archived
+        self.suspended_by = suspended_by
 
 
 class CheckAlreadyOpen(RuntimeError):
@@ -188,20 +211,38 @@ async def request_check(
     """Outbox one ``WatchCheckCommand`` for the item. Caller commits.
 
     Locks the item row so two concurrent clicks cannot both pass the
-    one-open-command check. Raises :class:`CheckNowDisabled` with the switch off
-    and :class:`CheckAlreadyOpen` while the latest command is pending; neither
-    writes anything.
+    one-open-command check. Raises :class:`CheckNowDisabled` with the switch off,
+    :class:`CheckStopped` on an archived item or a suspended host, and
+    :class:`CheckAlreadyOpen` while the latest command is pending; none writes
+    anything.
     """
     if not check_enabled(environ):
         raise CheckNowDisabled(f"{ENABLED_ENV} is not set")
-    await session.execute(
-        select(InfoItem.info_item_id).where(InfoItem.info_item_id == info_item_id).with_for_update()
+    archived_at = await session.scalar(
+        select(InfoItem.archived_at).where(InfoItem.info_item_id == info_item_id).with_for_update()
     )
+    suspended_by = await _suspending_host(session, info_item_id)
+    if archived_at is not None or suspended_by is not None:
+        raise CheckStopped(archived=archived_at is not None, suspended_by=suspended_by)
     now = datetime.now(UTC)
     state = await current_state(session, info_item_id, now=now, timeout=check_timeout(environ))
     if state is not None and state.open:
         raise CheckAlreadyOpen(f"check {state.command_id} is still pending")
     return issue_check(session, info_item_id, requested_by=requested_by, now=now)
+
+
+async def _suspending_host(session: AsyncSession, info_item_id: ULID) -> str | None:
+    """The active source's host, if it is suspended."""
+    return await session.scalar(
+        select(Domain.name)
+        .join(InfoSource, InfoSource.domain_name == Domain.name)
+        .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
+        .where(
+            InfoItemSource.info_item_id == info_item_id,
+            InfoItemSource.deactivated_at.is_(None),
+            suspended_clause(),
+        )
+    )
 
 
 def issue_check(
