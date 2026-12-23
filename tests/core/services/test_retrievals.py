@@ -407,6 +407,15 @@ async def test_an_archived_item_waits(session):
     assert await rt.dispatch(session, environ=ON) == []
 
 
+async def test_a_source_whose_specs_were_emptied_waits(session):
+    item, source = await _bound(session)
+    source.source_specs = []
+    await session.flush()
+
+    assert await rt.dispatch(session, environ=ON) == []
+    assert (await _row(session, item)).state == "queued"
+
+
 async def test_an_open_check_now_holds_the_row(session):
     item, _ = await _bound(session)
     session.add(
@@ -754,6 +763,49 @@ async def test_a_retrieval_defect_never_costs_the_revision(session, monkeypatch)
     assert inserted is True
     assert await session.get(SourceRevision, revision.source_revision_id) is not None
     assert (await _row(session, item)).state == "requested"
+
+
+async def test_a_retrieval_defect_never_costs_the_persist(session, monkeypatch):
+    item, source, _ = await _requested(session, monkeypatch)
+    monkeypatch.setenv("ARCHIVER_PERSIST_ISSUANCE", "1")
+    await record_revision(session, _facts(source, fetched=_now()))
+    persist = (await session.execute(select(PersistCommand))).scalar_one()
+    monkeypatch.setattr(rt, "_locked", _broken)
+
+    command = await apply_persisted(
+        session,
+        command_id=persist.command_id,
+        content_fingerprint=DIGEST,
+        size_bytes=10,
+        occurred_at=_now(),
+    )
+    await session.commit()
+
+    assert command.state == "persisted"
+    assert (await _row(session, item)).state == "retrieved"
+
+
+async def test_a_retrieval_defect_never_costs_the_status(session, monkeypatch):
+    item, _, _ = await _requested(session, monkeypatch)
+    monkeypatch.setattr(rt, "_locked", _broken)
+
+    assert await apply_watch_status(session, _status(item, last_attempt_at=_now())) == "applied"
+    await session.commit()
+
+    status = await session.get(WatchStatus, item.info_item_id, populate_existing=True)
+    assert status.health == "error"
+
+
+async def test_a_retrieval_defect_never_costs_the_rejection(session, monkeypatch):
+    _, _, row = await _requested(session, monkeypatch)
+    command_id = row.command_id
+    monkeypatch.setattr(rt, "_locked", _broken)
+
+    await _reject(session, row, "fetch_open")
+    await session.commit()
+
+    command = await session.get(WatchCheckCommand, command_id, populate_existing=True)
+    assert command.rejected_reason == "fetch_open"
 
 
 async def test_a_failed_dispatch_never_costs_the_answer(session, monkeypatch):
