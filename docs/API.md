@@ -32,7 +32,11 @@ The Archiver exposes authoring helpers under `/api/v1/tools/*` and mutating sub-
 | Archive a Domain | `POST /domains/{name}/archive` | `archive_domain(name)` |
 | Restore a Domain | `POST /domains/{name}/restore` | `restore_domain(name)` |
 
-**Suspension (archiver#360):** `is_active=false` on `PATCH`, or `archive`, suspends the host. Every item announced on it goes out on `info.registry` with `active=false`, in the write's transaction. `restore`, or `is_active=true`, resumes it, unless the other state still suspends it. A write that flips nothing announces nothing. `min_interval_seconds` (finite, `>= 0`, default `1.0`; `null` is a 422) is the host's `content.fetch-policy` frame (live since F1, #366/#438); `default_watch_spec` (WatchSpec v1 with `interval`, or `null` to clear) is the domain tier of the announced cadence (live since #364). An omitted field is left as it is. `PATCH` refuses a non-canonical name (uppercase, port, userinfo) with a 422. The contract: [DOMAINS.md](DOMAINS.md).
+**Suspension and the two policy fields** (archiver#360): [DOMAINS.md](DOMAINS.md). `is_active=false`
+on `PATCH`, or `archive`, suspends the host; `is_active=true`, or `restore`, resumes it unless the
+other state still suspends it. `PATCH` leaves an omitted field as it is. `default_watch_spec: null`
+clears it; `min_interval_seconds: null` is a 422, as is a non-canonical name (uppercase, port,
+userinfo).
 
 `InfoSourceOut` gains `domain_name: str | None` (hostname auto-set from URL at create time).
 `GET /info-sources` gains `?domain_name=` filter.
@@ -250,6 +254,10 @@ announced cadence, announced when it moved. Shape errors and a window that has a
 write re-arms `fired_at`) are 422 envelopes with paths; a missing item, or a missing profile on
 `GET`/`DELETE`, is a 404. The daily boundary and the post-actions: [SCHEMA.md](SCHEMA.md).
 
-**Pagination:** `GET /info-items`, `GET /info-sources`, `GET /rep-specs` and `GET /identifier-types` return a `Page` envelope — `{items, has_more, limit, offset}`. All accept `limit` (default 100, max 500) and `offset` (default 0) query params. Ordering is stable: `(created_at, id)`, except the identifier-type catalog, by `slug`. `has_more` is computed via a `limit+1` probe — no total count. SDK methods `list_info_items` / `list_info_sources` / `list_rep_specs` return `PageInfoItemOut` / `PageInfoSourceOut` / `PageRepSpecOut`; pass `limit`/`offset` to forward to the server.
+**Pagination:** a paged list route returns `{items, has_more, limit, offset}` and takes `limit`
+(default 100, max 500) and `offset` (default 0). Ordering is stable: `(created_at, id)`, except
+identifier types (by `slug`), and retrievals and fetch discontinuities (newest first). `has_more`
+is computed via a `limit+1` probe - no total count. The SDK's `list_*` methods return the matching
+`Page…Out`.
 
 **SDK version history:** see [CHANGELOG.md](../CHANGELOG.md).
