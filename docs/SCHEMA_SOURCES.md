@@ -155,10 +155,12 @@ and here.
     sends the two together, and Replicator refuses a digest that does not name the URI's bytes; a
     changed URI without a digest clears it, the same URI keeps it - and is **frozen** once
     persisted: the persisted bytes stand for the revision.
-    The API's `file` (archiver#714) is derived from the two on read, never stored
+    **`file`** on both `/source-revisions` responses (archiver#714, SDK 5.30.0) is the raw file:
+    null until `persisted_at`, then `content_fingerprint` (this raw digest, not the revision's
+    own), `uri`, `size_bytes`, `media_type`, `media_type_mismatch`. Derived on read, never stored
     (`src/core/services/revision_file.py`). `size_bytes` comes from `persist_commands` by digest,
     since `content_size_bytes` is the extracted text's and a revision of bytes already kept has no
-    command of its own. `media_type_mismatch` compares `source_media_type` with the source URL's
+    command of its own. `media_type_mismatch` names both types when they disagree: it compares `source_media_type` with the source URL's
     extension: two types one co-core extractor reads are one kind, and `application/octet-stream`,
     `text/plain` or no type contradict nothing.
   `content_cache_uri` / `content_cache_expires_at` are a **cache, not durable storage** — on the bus

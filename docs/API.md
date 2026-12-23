@@ -94,14 +94,8 @@ which calls the same core functions without these routes.
 | Create or replace it | `PUT /info-items/{id}/temporal-profile` | `set_temporal_profile(info_item_id, profile)` (SDK 5.15.0) |
 | Delete it | `DELETE /info-items/{id}/temporal-profile` | `delete_temporal_profile(info_item_id)` (SDK 5.15.0) |
 | Notification subscriptions | `GET`/`POST /notification-subscriptions`, `GET`/`PATCH`/`DELETE …/{id}` | `*_notification_subscription(s)` (SDK 5.16.0, archiver#363): [NOTIFICATIONS.md](NOTIFICATIONS.md) |
-| Record a SourceRevision (idempotent) | `POST /source-revisions` | `post_source_revision(...)` |
+| Record a SourceRevision (idempotent); returns the kept `file` ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)) | `POST /source-revisions` | `post_source_revision(...)` |
 | Clear cache fields | `PATCH /source-revisions/{id}` | `patch_source_revision_cache(id, content_cache_uri=None, content_cache_expires_at=None)` |
-
-Both SourceRevision routes return **`file`** (archiver#714, SDK 5.30.0): the raw file the revision was
-extracted from, or null until it is in the permanent store. `content_fingerprint` (raw bytes, bare
-hex), `uri`, `size_bytes`, `media_type`, and `media_type_mismatch`, which names both types when the
-URL's extension implies one kind of file and the origin served another. The revision's own
-`content_*` fields describe the extracted text. No route reads a revision without writing.
 
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.
 

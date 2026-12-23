@@ -22,7 +22,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 
 ## v4.67.0 (2026-12-23)
 
-[both] **A revision response shows the file behind it** (archiver#714 slice A, D4 and D5). A `SourceRevision`'s `content_*` fields describe the extracted text; nothing in the API said whether the original bytes were kept, where, or under which digest. No migration: `file` is derived on read, so every revision already kept has one. **SDK 5.30.0** (tag `sdk-v5.30.0` after merge). Contract: [docs/API.md](docs/API.md).
+[both] **A revision response shows the file behind it** (archiver#714 slice A, D4 and D5). A `SourceRevision`'s `content_*` fields describe the extracted text; nothing in the API said whether the original bytes were kept, where, or under which digest. No migration: `file` is derived on read, so every revision already kept has one. **SDK 5.30.0** (tag `sdk-v5.30.0` after merge). Contract: [docs/SCHEMA_SOURCES.md](docs/SCHEMA_SOURCES.md), `SourceRevision`.
 
 - **API:** `POST` and `PATCH /source-revisions` return `file`: null until the bytes are in the permanent store, then `content_fingerprint` (raw bytes, bare hex), `uri`, `size_bytes`, `media_type` and `media_type_mismatch`.
 - **`media_type_mismatch`** names both types when the URL's extension implies one kind of file and the origin served another, e.g. a `.pdf` URL that answered `text/html`. A flag only: nothing is refused. No production revision is flagged today.
