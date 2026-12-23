@@ -138,6 +138,7 @@ the 23 without specs are never announced [measured].
 | `POST /info-items/{id}/retrievals` | `create` | `{refresh?}`. **202** with a new retrieval; **200** with one that is open, or `kept` for the same source unless `refresh`. |
 | `GET /info-items/{id}/retrievals` | `read` | The Item's, newest first, `{items, has_more, limit, offset}`. |
 | `GET /info-items/{id}/retrievals/{rid}` | `read` | One. |
+| `GET /source-revisions/{id}` | `read` | One revision, with its `file`. Added by the operator on 2026-12-23, after slice A: no route read a revision without writing. |
 
 - **A source kept before this shipped** answers a plain POST with a retrieval that is already
   `kept`, pointing at its newest kept revision. No fetch.
@@ -189,7 +190,7 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 |---|---|---|
 | A | `file` on `SourceRevisionOut`, with `media_type_mismatch`; SDK, docs | nothing |
 | B | The table, queue, throttle, answer rule and reaper; the registration hooks; dark | nothing |
-| C | The three routes, SDK wrappers, `docs/RETRIEVAL.md`, API and schema docs | A, B |
+| C | The three retrieval routes and `GET /source-revisions/{id}`, SDK wrappers, `docs/RETRIEVAL.md`, API and schema docs | A, B |
 | D | Dashboard: say "watching", not "paused", where that is meant; the Item's retrieval state; Check now on an unwatched Item, refused when archived | B; Check now needs Watcher live |
 | E | `raw_bytes` in the source-spec schema, its list rule, preview and docs; the co-core pin | Processor live |
 | F | Switch on, and the acceptance run below | C, E, Watcher live |
