@@ -60,7 +60,8 @@ remove.
 
 **Locks.** Facts lock their rows in id order, then :func:`dispatch` takes the advisory
 lock last and waits on nothing after it: rows and items another transaction holds
-are skipped until the next pass. The caller always commits.
+are skipped until the next pass. Queueing holds the item's lock, taken in id order
+when a source backs several. The caller always commits.
 """
 
 from __future__ import annotations
@@ -257,7 +258,7 @@ async def queue_retrieval(session: AsyncSession, info_item_id: ULID) -> Retrieva
         await session.flush()
         return row
 
-    # Two spec edits can race here with no lock on the item: the index decides.
+    # Both callers lock the item first. The index decides for one that does not.
     inserted = (
         await session.execute(
             pg_insert(Retrieval)
@@ -297,15 +298,22 @@ def _answering_query(info_item_id: ULID, info_source_id: ULID) -> Select:
 
 
 async def queue_for_source(session: AsyncSession, info_source_id: ULID) -> int:
-    """:func:`queue_retrieval` for every item the source actively backs; how many asked."""
+    """:func:`queue_retrieval` for every item the source actively backs; how many asked.
+
+    Locks the items first, in id order. A swap holds its item's lock and queues too:
+    unlocked, the two deadlock on ``uq_retrievals_open``, or leave a row open for the
+    source the item just left. Each item's active source is read under the lock.
+    """
     item_ids = (
         await session.execute(
-            select(InfoItemSource.info_item_id)
+            select(InfoItem.info_item_id)
+            .join(InfoItemSource, InfoItemSource.info_item_id == InfoItem.info_item_id)
             .where(
                 InfoItemSource.info_source_id == info_source_id,
                 InfoItemSource.deactivated_at.is_(None),
             )
-            .order_by(InfoItemSource.info_item_id)
+            .order_by(InfoItem.info_item_id)
+            .with_for_update(of=InfoItem, key_share=True)
         )
     ).scalars()
     asked = 0

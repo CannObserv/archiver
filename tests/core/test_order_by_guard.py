@@ -41,9 +41,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/core/services/source_revision.py", "order_by(InfoItemSource.info_item_id)"): (
         "filtered to active bindings, where uq_info_item_sources_active makes info_item_id unique"
     ),
-    ("src/core/services/retrievals.py", "order_by(InfoItemSource.info_item_id)"): (
-        "filtered to active bindings, where uq_info_item_sources_active makes info_item_id unique"
-    ),
     (
         "src/core/services/retrievals.py",
         "order_by(ready.c.created_at, ready.c.retrieval_id)",
