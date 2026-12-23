@@ -10,8 +10,9 @@ time: a new binding, or ``[]`` specs becoming real ones. Both are asked for insi
 the one tool that does it (``bind_info_source``, ``update_info_source_specs``), so
 no path can forget. A spec edit alone queues nothing. A caller can also ask
 (:func:`request_retrieval`, the API), and ``refresh`` asks past a kept answer. An ask
-is answered by the item's open or kept retrieval of that source, or, for a source kept
-before this existed, by a row that is ``kept`` from the start; neither fetches.
+is answered by the source's newest kept file, whoever fetched it, through a row that is
+``kept`` from the start if the item has none for it; else by the item's unfinished
+retrieval of that source. Neither fetches.
 
 **What sends it** (:func:`dispatch`). One ``info.watch-check`` command, the one an
 operator's Check now sends, under the same one-open-command-per-item rule. At most
@@ -290,10 +291,9 @@ async def _refuse_unfetchable(session: AsyncSession, item: InfoItem, source: Inf
 async def queue_retrieval(session: AsyncSession, info_item_id: ULID) -> Retrieval | None:
     """Ask for the item's active source. Queues only; :func:`dispatch` sends it.
 
-    Returns the retrieval that answers the ask: the item's unfinished or kept one
-    for that source, a new ``kept`` one when the source already has a kept revision,
-    or a new ``queued`` one. ``None`` when there is nothing to fetch: no active
-    source, or ``[]`` specs. Does not commit.
+    Returns the retrieval that answers the ask: a ``kept`` one for the source's newest
+    kept file, the item's unfinished one, or a new ``queued`` one. ``None`` when there
+    is nothing to fetch: no active source, or ``[]`` specs. Does not commit.
     """
     source = await _active_source(session, info_item_id)
     if not source_is_announceable(source):
@@ -337,53 +337,63 @@ async def _active_source(session: AsyncSession, info_item_id: ULID) -> InfoSourc
 async def _answer(
     session: AsyncSession, info_item_id: ULID, info_source_id: ULID, *, refresh: bool = False
 ) -> Retrieval | None:
-    """What answers an ask with no new fetch: a retrieval, or a revision already kept.
+    """What answers an ask with no new fetch.
 
-    A kept revision with no retrieval gets a ``kept`` row. ``refresh`` takes only an
-    open row.
+    The source's newest kept file, if it has one: the item's ``kept`` row for that
+    revision, written now if a scheduled check kept it or it predates retrievals.
+    Else the item's unfinished row. ``refresh`` takes only an open row.
     """
-    states = OPEN_STATES if refresh else (*OPEN_STATES, STATE_RETRIEVED, STATE_KEPT)
-    existing = (
-        await session.execute(
-            select(Retrieval)
-            .where(
-                Retrieval.info_item_id == info_item_id,
-                Retrieval.info_source_id == info_source_id,
-                Retrieval.state.in_(states),
-            )
-            .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if existing is not None or refresh:
-        return existing
+    mine = (
+        select(Retrieval)
+        .where(Retrieval.info_item_id == info_item_id, Retrieval.info_source_id == info_source_id)
+        .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
+        .limit(1)
+    )
+    newest = None if refresh else await _newest_kept(session, info_source_id)
+    if newest is None:
+        states = OPEN_STATES if refresh else (*OPEN_STATES, STATE_RETRIEVED)
+        return await session.scalar(mine.where(Retrieval.state.in_(states)))
 
-    kept = (
-        await session.execute(
-            select(SourceRevision.source_revision_id)
-            .where(
-                SourceRevision.info_source_id == info_source_id,
-                SourceRevision.blob_fingerprint.is_not(None),
-                SourceRevision.persisted_at.is_not(None),
-            )
-            .order_by(SourceRevision.captured_at.desc(), SourceRevision.source_revision_id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if kept is None:
-        return None
+    existing = await session.scalar(
+        mine.where(Retrieval.state == STATE_KEPT, Retrieval.source_revision_id == newest)
+    )
+    if existing is not None:
+        return existing
     now = datetime.now(UTC)
     row = Retrieval(
         info_item_id=info_item_id,
         info_source_id=info_source_id,
         state=STATE_KEPT,
-        source_revision_id=kept,
+        source_revision_id=newest,
         retrieved_at=now,
         closed_at=now,
     )
     session.add(row)
     await session.flush()
     return row
+
+
+async def _newest_kept(session: AsyncSession, info_source_id: ULID) -> ULID | None:
+    """The source's kept revision that was fetched last.
+
+    By the blob's expiry, which every full fetch moves forward. ``captured_at`` stays
+    the first capture's, so a file that changed and changed back would lose to the
+    version in between. It decides only between revisions with no expiry.
+    """
+    return await session.scalar(
+        select(SourceRevision.source_revision_id)
+        .where(
+            SourceRevision.info_source_id == info_source_id,
+            SourceRevision.blob_fingerprint.is_not(None),
+            SourceRevision.persisted_at.is_not(None),
+        )
+        .order_by(
+            SourceRevision.content_cache_expires_at.desc().nulls_last(),
+            SourceRevision.captured_at.desc(),
+            SourceRevision.source_revision_id.desc(),
+        )
+        .limit(1)
+    )
 
 
 async def queue_for_source(session: AsyncSession, info_source_id: ULID) -> int:

@@ -153,6 +153,8 @@ the 23 without specs are never announced [measured].
   `kept`, pointing at its newest kept revision. No fetch, so a 200 (slice C).
 - **An answer comes before a refusal** (slice C, as `media-preservations` does): a kept file
   answers 200 even on an archived item. `retrieved` answers a plain POST too, not a `refresh`.
+- **A plain POST always answers with the newest kept file** (the operator, 2026-12-23, in slice C's
+  review), not the item's last retrieval: a scheduled check may have kept a newer one since.
 - **Fields:** state, reason, detail, HTTP status, timestamps, `source_revision_id`, and `file`:
   `content_fingerprint` (the raw bytes' digest, bare hex), `uri`, `size_bytes`, `media_type`,
   `media_type_mismatch`. `file` is null until `kept`.

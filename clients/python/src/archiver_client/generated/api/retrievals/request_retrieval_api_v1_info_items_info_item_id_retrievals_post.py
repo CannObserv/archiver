@@ -115,10 +115,9 @@ def sync_detailed(
     Watched or not. The body is optional.
 
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
-    - **200**: no fetch is needed. An open retrieval of this source, or one already
-      fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one. The file can be older than the latest
-      scheduled check's: ``refresh`` fetches the current one.
+    - **200**: no fetch is needed. ``kept``, with the source's newest kept file,
+      whether a retrieval or a scheduled check fetched it; with none kept yet, the
+      unfinished retrieval of this source. With ``refresh``, only an open one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -163,10 +162,9 @@ def sync(
     Watched or not. The body is optional.
 
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
-    - **200**: no fetch is needed. An open retrieval of this source, or one already
-      fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one. The file can be older than the latest
-      scheduled check's: ``refresh`` fetches the current one.
+    - **200**: no fetch is needed. ``kept``, with the source's newest kept file,
+      whether a retrieval or a scheduled check fetched it; with none kept yet, the
+      unfinished retrieval of this source. With ``refresh``, only an open one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -206,10 +204,9 @@ async def asyncio_detailed(
     Watched or not. The body is optional.
 
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
-    - **200**: no fetch is needed. An open retrieval of this source, or one already
-      fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one. The file can be older than the latest
-      scheduled check's: ``refresh`` fetches the current one.
+    - **200**: no fetch is needed. ``kept``, with the source's newest kept file,
+      whether a retrieval or a scheduled check fetched it; with none kept yet, the
+      unfinished retrieval of this source. With ``refresh``, only an open one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -252,10 +249,9 @@ async def asyncio(
     Watched or not. The body is optional.
 
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
-    - **200**: no fetch is needed. An open retrieval of this source, or one already
-      fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one. The file can be older than the latest
-      scheduled check's: ``refresh`` fetches the current one.
+    - **200**: no fetch is needed. ``kept``, with the source's newest kept file,
+      whether a retrieval or a scheduled check fetched it; with none kept yet, the
+      unfinished retrieval of this source. With ``refresh``, only an open one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept

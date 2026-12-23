@@ -534,10 +534,9 @@ class ArchiverClient:
         """Ask for an InfoItem's active source to be fetched and its file kept (archiver#714, 5.31.0).
 
         Watched or not. Registering an item asks already, so this is for asking
-        again. Returns a new retrieval, or the one that already answers: open,
-        fetched or kept (with ``refresh``, only an open one). A kept one's file can be
-        older than the latest scheduled check's; ``refresh`` fetches the current one.
-        Poll :meth:`get_retrieval` for the outcome. Raises ``ValidationError`` for a
+        again. Returns a ``kept`` retrieval with the source's newest kept file,
+        whoever fetched it; with none kept yet, the unfinished retrieval or a new one.
+        ``refresh`` fetches again, unless one is already open. Poll :meth:`get_retrieval` for the outcome. Raises ``ValidationError`` for a
         refusal (``errors[0]["code"]``: ``no_source``, ``not_extracted``,
         ``item_archived``, ``domain_suspended``), ``NotFound`` for no item.
         """

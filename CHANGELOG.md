@@ -24,7 +24,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 
 [both] **Retrievals over the API, and a read for one revision** (archiver#714 slice C, D4). A caller can ask for an item's source to be fetched and its raw file kept, and read what came back. Still dark: a retrieval waits `queued` until `ARCHIVER_RETRIEVAL_ISSUANCE` is set (slice F). No migration. **SDK 5.31.0** (tag `sdk-v5.31.0` after merge). Contract: [docs/RETRIEVAL.md](docs/RETRIEVAL.md).
 
-- **`POST /info-items/{id}/retrievals`** (`create`), body optional, `refresh` to fetch again. **202** when a fetch was queued; **200** when an open, fetched or kept retrieval answers, or the source was already kept. 422 codes `no_source`, `not_extracted`, `item_archived`, `domain_suspended`.
+- **`POST /info-items/{id}/retrievals`** (`create`), body optional, `refresh` to fetch again. **202** when a fetch was queued; **200** with the source's newest kept file, whoever fetched it, or, with none kept yet, the unfinished retrieval. 422 codes `no_source`, `not_extracted`, `item_archived`, `domain_suspended`.
 - **`GET /info-items/{id}/retrievals`** and **`GET …/retrievals/{retrieval_id}`** (`read`): state, why it failed, the revision, and the kept `file`.
 - **`GET /source-revisions/{id}`** (`read`): one revision with its `file`. No route read a revision without writing before.
 - **SDK:** `request_retrieval`, `list_retrievals`, `get_retrieval`, `get_source_revision`; `RetrievalOut` and `PageRetrievalOut` are exported.

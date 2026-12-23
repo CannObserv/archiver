@@ -26,7 +26,7 @@ again even when the source is already kept.
 | Answer | When |
 |---|---|
 | **202** | a new retrieval, `queued`, or `requested` if it could be sent at once |
-| **200** | no new fetch is needed: this item and source have one that is open (`queued`, `requested`), `retrieved` or `kept`. A source kept before retrievals existed gets a `kept` one, for its newest kept revision |
+| **200** | no new fetch is needed. `kept`, with the source's **newest kept file**, whether a retrieval or a scheduled check fetched it. With no file kept yet, the unfinished retrieval: open (`queued`, `requested`) or `retrieved` |
 | **200** with `refresh` | only an open one, which is fetching anyway |
 | **404** | no such item |
 | **422** | refused, below |
@@ -43,8 +43,11 @@ Refusals are `kind: "domain"`, with the code in `errors[].code`; nothing is writ
 - **An answer comes before a refusal.** A kept file still answers 200 on an archived item, and an
   open retrieval is returned even while something holds it.
 - **Registration is never refused.** On a suspended host its retrieval waits.
-- **A 200 may carry an older file.** It is the item's last retrieval, not the source's newest
-  revision: a scheduled check may have kept a newer file since. `refresh` fetches the current one.
+- **Newest means fetched last.** A file that changed and then changed back is the newest again. A
+  fetch still on its way isn't kept yet: until it is, the file before it answers. A new kept file
+  gets its own `kept` retrieval the first time it answers, so each one names one file for good.
+- **Once a file is kept, only `refresh` asks the site again.** On an unwatched item the newest kept file is as old as its last
+  retrieval.
 - **Only the active source.** For a dead link, replace the primary source
   (`PUT /info-items/{id}/primary-source`); that queues a retrieval of the new one.
 
@@ -58,7 +61,7 @@ had, in the usual page envelope. `GET …/retrievals/{retrieval_id}` reads one; 
 |---|---|
 | `queued` | waiting to be sent. If Watcher refused it, `reason` says why and `next_attempt_at` is the earliest retry |
 | `requested` | sent to Watcher as `command_id` |
-| `retrieved` | fetched. `source_revision_id` names the revision; its file is on the way to the permanent store, normally within about a minute. If it never gets there, this fails as `bytes_expired` once the temporary copy expires (about 7 days), and answers a plain request until then |
+| `retrieved` | fetched. `source_revision_id` names the revision; its file is on the way to the permanent store, normally within about a minute. If it never gets there, this fails as `bytes_expired` once the temporary copy expires (about 7 days), and answers a plain request until then if no file is kept |
 | `kept` | done: `file` is set |
 | `failed` | `reason`, `detail` and `http_status` say why |
 | `abandoned` | no answer within 3 h |

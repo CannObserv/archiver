@@ -50,7 +50,9 @@ async def _item(session, *, specs: list | None = None, bound: bool = True, **val
     return item, source
 
 
-async def _kept_revision(session, source, *, digest: str = DIGEST, captured=T0) -> SourceRevision:
+async def _kept_revision(
+    session, source, *, digest: str = DIGEST, captured=T0, last_fetched=None
+) -> SourceRevision:
     revision = SourceRevision(
         info_source_id=source.info_source_id,
         content_fingerprint=f"sha256:{digest}",
@@ -58,6 +60,7 @@ async def _kept_revision(session, source, *, digest: str = DIGEST, captured=T0) 
         blob_fingerprint=digest,
         source_media_type="application/pdf",
         persisted_at=captured,
+        content_cache_expires_at=(last_fetched or captured) + timedelta(days=7),
     )
     session.add(revision)
     await session.flush()
@@ -212,8 +215,8 @@ async def test_a_closed_unanswered_retrieval_does_not_answer(client, session, st
 # --- POST: already answered ---
 
 
-@pytest.mark.parametrize("state", ["queued", "requested", "retrieved", "kept"])
-async def test_an_unfinished_or_kept_retrieval_answers(client, session, state):
+@pytest.mark.parametrize("state", ["queued", "requested", "retrieved"])
+async def test_with_no_file_yet_an_unfinished_retrieval_answers(client, session, state):
     item, source = await _item(session)
     row = await _retrieval(session, item, source, state)
 
@@ -242,6 +245,55 @@ async def test_a_source_kept_before_retrievals_existed_answers_with_its_newest_f
     assert await _count(session, item) == 1
     again = await _post(client, item)
     assert again.json()["retrieval_id"] == out["retrieval_id"]
+
+
+async def test_a_file_a_scheduled_check_kept_since_is_the_answer(client, session):
+    """A PDF replaced at its own URL: the last retrieval's file is no longer the newest."""
+    item, source = await _item(session, watch_active=True)
+    first = await _kept_revision(session, source, digest="1" * 64)
+    old = await _retrieval(
+        session, item, source, "kept", source_revision_id=first.source_revision_id
+    )
+    newest = await _kept_revision(session, source, captured=T0 + timedelta(days=9))
+
+    out = (await _post(client, item)).json()
+
+    assert out["retrieval_id"] != str(old.retrieval_id)
+    assert out["source_revision_id"] == str(newest.source_revision_id)
+    assert out["file"]["content_fingerprint"] == DIGEST
+    assert (await _post(client, item)).json()["retrieval_id"] == out["retrieval_id"]
+    assert await _count(session, item) == 2
+
+
+async def test_a_file_changed_back_is_the_newest_again(client, session):
+    """The revision keeps its first ``captured_at``; its last fetch is the newer one."""
+    item, source = await _item(session, watch_active=True)
+    back = await _kept_revision(session, source, last_fetched=T0 + timedelta(days=9))
+    await _kept_revision(session, source, digest="2" * 64, captured=T0 + timedelta(days=5))
+
+    out = (await _post(client, item)).json()
+
+    assert out["source_revision_id"] == str(back.source_revision_id)
+
+
+@pytest.mark.parametrize("state", ["queued", "requested", "retrieved"])
+async def test_a_kept_file_answers_while_a_refresh_is_unfinished(client, session, state):
+    item, source = await _item(session)
+    await _kept_revision(session, source)
+    unfinished = await _retrieval(session, item, source, state)
+
+    resp = await _post(client, item)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["retrieval_id"] != str(unfinished.retrieval_id)
+    assert resp.json()["file"]["content_fingerprint"] == DIGEST
+
+
+async def test_a_kept_retrieval_whose_revision_is_gone_does_not_answer(client, session):
+    item, source = await _item(session)
+    await _retrieval(session, item, source, "kept")
+
+    assert (await _post(client, item)).status_code == 202
 
 
 # --- POST: refresh ---
