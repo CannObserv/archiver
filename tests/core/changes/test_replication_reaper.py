@@ -50,24 +50,26 @@ def session_factory(test_engine):
 
 @pytest.fixture(autouse=True)
 async def clean_tables(test_engine):
-    statements = (
-        "TRUNCATE TABLE information.capture_commands CASCADE",
-        "TRUNCATE TABLE information.replication_commands CASCADE",
-        "TRUNCATE TABLE information.persist_commands CASCADE",
-        "TRUNCATE TABLE information.changes_outbox CASCADE",
-        "TRUNCATE TABLE information.info_item_rep_specs CASCADE",
-        "TRUNCATE TABLE information.source_revisions CASCADE",
-        "TRUNCATE TABLE information.info_items CASCADE",
-        "TRUNCATE TABLE information.rep_specs CASCADE",
-        "TRUNCATE TABLE information.info_sources CASCADE",
+    # One statement, not one per table: each CASCADE re-truncated the same tables, at
+    # about 4 s a pass.
+    truncate = text(
+        "TRUNCATE TABLE "
+        "information.capture_commands, "
+        "information.replication_commands, "
+        "information.persist_commands, "
+        "information.changes_outbox, "
+        "information.info_item_rep_specs, "
+        "information.source_revisions, "
+        "information.info_items, "
+        "information.rep_specs, "
+        "information.info_sources "
+        "CASCADE"
     )
     async with test_engine.begin() as conn:
-        for statement in statements:
-            await conn.execute(text(statement))
+        await conn.execute(truncate)
     yield
     async with test_engine.begin() as conn:
-        for statement in statements:
-            await conn.execute(text(statement))
+        await conn.execute(truncate)
 
 
 async def _open_command(session_factory, *, age: timedelta) -> str:
