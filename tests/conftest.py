@@ -167,6 +167,8 @@ os.environ.pop("ARCHIVER_PERSIST_ISSUANCE", None)
 os.environ.pop("ARCHIVER_MEDIA_ISSUANCE", None)
 # And processing issuance (archiver#662 slice C), for content.process.
 os.environ.pop("ARCHIVER_PROCESSING_ISSUANCE", None)
+# And retrieval issuance (archiver#714), for info.watch-check.
+os.environ.pop("ARCHIVER_RETRIEVAL_ISSUANCE", None)
 # Same for the content.fetch-policy producer (archiver#366): set in a shell, every
 # domain write a test makes would also queue an outbox row. Tests that need it
 # set it.

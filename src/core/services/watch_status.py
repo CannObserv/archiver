@@ -35,6 +35,7 @@ from ulid import ULID
 
 from src.core.logging import get_logger
 from src.core.models import BusTailCursor, InfoItem, InfoItemSource, InfoSource, WatchStatus
+from src.core.services.retrievals import on_status
 
 logger = get_logger(__name__)
 
@@ -100,6 +101,12 @@ async def apply_watch_status(session: AsyncSession, state: WatchStatusState) -> 
     if exists is None:
         return "unknown_item"
 
+    applied_before = (
+        await session.execute(
+            select(WatchStatus.applied_generation).where(WatchStatus.info_item_id == item_id)
+        )
+    ).scalar_one_or_none()
+
     values = {
         "applied_generation": state.applied_generation,
         "applied_active": state.applied_active,
@@ -121,6 +128,12 @@ async def apply_watch_status(session: AsyncSession, state: WatchStatusState) -> 
 
     if state.last_observed_at is not None:
         await _stamp_source_observed(session, item_id, state.last_observed_at)
+    await on_status(
+        session,
+        item_id,
+        state,
+        newly_applied=applied_before is None or state.applied_generation > applied_before,
+    )
     return "applied"
 
 

@@ -140,6 +140,9 @@ src/core/                      Domain logic
                                their cache, the content.process throttle,
                                facts, re-issue and reaper half (#662 C,
                                docs/PROCESSING.md).
+                               retrievals.py: one fetch per registered
+                               source, its throttle, answers and reaper
+                               half (#714 B).
                                cadence_resolution.py (resolve_interval) is the
                                announced interval: the profile's stored result
                                (#365), item, domain default (#364).

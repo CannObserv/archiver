@@ -274,6 +274,6 @@ document; the dashboard's Registry badge reports the count
   hashed keys. `api_keys.scope` is `read`, `create` or `admin` (`ck_api_keys_scope`,
   default `read`, #381), fixed at minting: [API_KEYS.md](API_KEYS.md#the-column).
 - **Bus-state tables** — `revoked_info_items`, `fetch_policy_tombstones`, `replication_commands`, `persist_commands`,
-  `changes_outbox`, `watch_status`, `watch_check_commands`, `capture_commands`, `bus_tail_cursors`: [SCHEMA_BUS.md](SCHEMA_BUS.md).
+  `changes_outbox`, `watch_status`, `watch_check_commands`, `capture_commands`, `retrievals`, `bus_tail_cursors`: [SCHEMA_BUS.md](SCHEMA_BUS.md).
 
 The Phase 1–3a `InfoSpec` model has been retired. Avoid any new references to `info_spec*` outside historical alembic migration files. The "Archiver" rename was service-name-only; `info_*` table prefix and `information` schema preserved per design decision.

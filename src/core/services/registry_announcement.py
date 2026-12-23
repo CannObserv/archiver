@@ -125,6 +125,11 @@ def domain_suspended(domain: Domain | None) -> bool:
     return domain is not None and (domain.archived_at is not None or not domain.is_active)
 
 
+def suspended_clause() -> ColumnElement[bool]:
+    """``domain_suspended`` in SQL, over an outer-joined ``Domain`` (no row: not suspended)."""
+    return Domain.name.is_not(None) & (Domain.archived_at.is_not(None) | ~Domain.is_active)
+
+
 def resolved_active(
     watch_active: bool | None, *, archived: bool, host_suspended: bool
 ) -> bool | None:

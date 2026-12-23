@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.models import ChangesOutboxRow, InfoItemSource, InfoSource
+from src.core.services.retrievals import queue_retrieval, supersede_open
 from src.core.tools.rep_fields_gate import lock_info_item
 
 
@@ -73,6 +74,10 @@ async def bind_info_source(
     ingest for the source while the bind is open. With
     ``require_unbound_source``, a source any item actively holds is refused
     with ``InfoSourceAlreadyBoundError``; without it, sharing stays allowed.
+
+    Last, it queues a retrieval of the new primary and supersedes the old one's
+    open retrieval (archiver#714). Queued only: it is sent once Watcher has
+    applied the announcement the caller is about to make.
     """
     item = await lock_info_item(db, info_item_id)
     if item is None:
@@ -134,6 +139,10 @@ async def bind_info_source(
         old_info_source_id=previous.info_source_id if previous is not None else None,
         new_info_source_id=info_source_id,
     )
+    # Here, not in the callers: this is the one writer of a binding, so no bind path
+    # can forget to ask for the new primary's bytes (archiver#714 D3).
+    await supersede_open(db, info_item_id)
+    await queue_retrieval(db, info_item_id)
     return binding
 
 

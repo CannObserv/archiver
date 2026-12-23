@@ -29,6 +29,7 @@ from src.core.models import (
     ProcessingRequest,
     ReplicationCommand,
     RepSpec,
+    Retrieval,
     SourceRevision,
 )
 from src.core.services import (
@@ -36,6 +37,7 @@ from src.core.services import (
     media_preservation,
     persist_issuance,
     processing_requests,
+    retrievals,
 )
 from src.core.services.replication_issuance import STATE_REQUESTED
 from src.core.services.replication_writeback import STATE_ABANDONED
@@ -48,24 +50,26 @@ def session_factory(test_engine):
 
 @pytest.fixture(autouse=True)
 async def clean_tables(test_engine):
-    statements = (
-        "TRUNCATE TABLE information.capture_commands CASCADE",
-        "TRUNCATE TABLE information.replication_commands CASCADE",
-        "TRUNCATE TABLE information.persist_commands CASCADE",
-        "TRUNCATE TABLE information.changes_outbox CASCADE",
-        "TRUNCATE TABLE information.info_item_rep_specs CASCADE",
-        "TRUNCATE TABLE information.source_revisions CASCADE",
-        "TRUNCATE TABLE information.info_items CASCADE",
-        "TRUNCATE TABLE information.rep_specs CASCADE",
-        "TRUNCATE TABLE information.info_sources CASCADE",
+    # One statement, not one per table: each CASCADE re-truncated the same tables, at
+    # about 4 s a pass.
+    truncate = text(
+        "TRUNCATE TABLE "
+        "information.capture_commands, "
+        "information.replication_commands, "
+        "information.persist_commands, "
+        "information.changes_outbox, "
+        "information.info_item_rep_specs, "
+        "information.source_revisions, "
+        "information.info_items, "
+        "information.rep_specs, "
+        "information.info_sources "
+        "CASCADE"
     )
     async with test_engine.begin() as conn:
-        for statement in statements:
-            await conn.execute(text(statement))
+        await conn.execute(truncate)
     yield
     async with test_engine.begin() as conn:
-        for statement in statements:
-            await conn.execute(text(statement))
+        await conn.execute(truncate)
 
 
 async def _open_command(session_factory, *, age: timedelta) -> str:
@@ -547,3 +551,53 @@ async def test_the_sweep_leaves_a_processing_command_inside_its_day(session_fact
     async with session_factory() as s:
         command = await s.get(ProcessingCommand, command_id)
     assert command.state == processing_requests.STATE_REQUESTED
+
+
+# --- retrievals (archiver#714 slice B) ---
+
+
+async def _open_retrieval(session_factory, *, age: timedelta) -> Retrieval:
+    async with session_factory() as s:
+        source = InfoSource(url="https://example.com/retrieval-reaper.pdf", source_specs=[])
+        item = InfoItem(name="retrieval-reaper")
+        s.add_all([source, item])
+        await s.flush()
+        row = Retrieval(
+            info_item_id=item.info_item_id,
+            info_source_id=source.info_source_id,
+            state=retrievals.STATE_REQUESTED,
+            issued_at=datetime.now(UTC) - age,
+        )
+        s.add(row)
+        await s.commit()
+        return row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("hours", "state"),
+    [(4, retrievals.STATE_ABANDONED), (2, retrievals.STATE_REQUESTED)],
+)
+async def test_the_sweep_abandons_a_retrieval_past_its_horizon(session_factory, hours, state):
+    row = await _open_retrieval(session_factory, age=timedelta(hours=hours))
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        assert (await s.get(Retrieval, row.retrieval_id)).state == state
+
+
+@pytest.mark.asyncio
+async def test_a_retrieval_sweep_failure_leaves_the_others_alone(session_factory, monkeypatch):
+    command_id = await _open_processing(session_factory, age=timedelta(hours=25))
+
+    async def _broken(*_args, **_kwargs):
+        raise RuntimeError("defect")
+
+    monkeypatch.setattr(retrievals, "reap_open_retrievals", _broken)
+
+    await replication_reaper.sweep_once(session_factory, horizon=timedelta(hours=6))
+
+    async with session_factory() as s:
+        command = await s.get(ProcessingCommand, command_id)
+    assert command.state == processing_requests.STATE_ABANDONED

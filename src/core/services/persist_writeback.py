@@ -45,6 +45,7 @@ from src.core.replication.permanent_store import (
     stored_outside_captures_bucket,
 )
 from src.core.services.replication_writeback import UnknownCommandError
+from src.core.services.retrievals import on_persisted
 
 logger = get_logger(__name__)
 
@@ -123,6 +124,8 @@ async def apply_persisted(
             )
             .execution_options(synchronize_session="fetch")
         )
+    if not in_captures_store(command.blob_uri):
+        await on_persisted(session, content_fingerprint)
 
     # A success wins whatever its arrival order: the object exists once any fact
     # says so, and a failure stamped later cannot unmake it. The mirror of

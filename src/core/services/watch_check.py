@@ -201,7 +201,18 @@ async def request_check(
     state = await current_state(session, info_item_id, now=now, timeout=check_timeout(environ))
     if state is not None and state.open:
         raise CheckAlreadyOpen(f"check {state.command_id} is still pending")
+    return issue_check(session, info_item_id, requested_by=requested_by, now=now)
 
+
+def issue_check(
+    session: AsyncSession, info_item_id: ULID, *, requested_by: ULID | None, now: datetime
+) -> WatchCheckCommand:
+    """Add one command row and its outbox row. The caller decides, locks and commits.
+
+    Two issuers: an operator's click (``request_check``), and a retrieval's
+    dispatch (archiver#714), which names nobody in ``requested_by``. Each holds the
+    item's row lock and has seen no open command on it (D4).
+    """
     command_id = str(ULID())
     emit = WatchCheckCommandEmit(
         occurred_at=now,

@@ -84,6 +84,11 @@ _OUTBOUND_ENV_ALLOWLIST = {
         "bus payloads as text; no code path opens a connection to it, so "
         "inheriting production's value causes no side effect."
     ),
+    "ARCHIVER_RETRIEVAL_MAX_PER_HOST": (
+        "Not an address: a count, how many retrievals may be open on one host "
+        "(#714). The suffix is the only match. The switch beside it, "
+        "ARCHIVER_RETRIEVAL_ISSUANCE, is what sends, and conftest scrubs that."
+    ),
 }
 
 

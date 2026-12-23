@@ -30,7 +30,9 @@ annex to the layout tree in [ARCHITECTURE.md](ARCHITECTURE.md). The contracts ar
                                content.persist on receipt, archiver#276), and
                                abandons silent content.media commands on their
                                own horizon, and silent content.process commands
-                               past 24 h (archiver#662). publisher.py drains changes_outbox to
+                               past 24 h (archiver#662), and unanswered
+                               retrievals past 3 h (archiver#714).
+                               publisher.py drains changes_outbox to
                                info.changes; consumer.py ingests
                                source_revision_observed from content.revisions
                                (archiver#139) and is gated on

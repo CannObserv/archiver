@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.models import InfoSource
+from src.core.services.registry_announcement import source_is_announceable
+from src.core.services.retrievals import queue_for_source
 from src.core.source_spec_schema.families import families_of
 from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 
@@ -40,7 +42,9 @@ async def update_info_source_specs(
 
     Validates each spec and enforces same-family constraint. Caller commits.
     ``[]`` sets the "not extracted" state (archiver#696); the caller's announce
-    then revokes any item the source backed live.
+    then revokes any item the source backed live. The reverse, ``[]`` becoming real
+    specs, makes the source fetchable for the first time, so each item it backs
+    gets a retrieval queued (archiver#714); any other edit queues nothing.
     """
     src = await db.get(InfoSource, info_source_id)
     if src is None:
@@ -63,6 +67,9 @@ async def update_info_source_specs(
             f"source_specs mix content-kind families: {sorted(families)!r}"
         )
 
+    was_fetchable = source_is_announceable(src)
     src.source_specs = list(source_specs)
     await db.flush()
+    if not was_fetchable and source_is_announceable(src):
+        await queue_for_source(db, info_source_id)
     return src

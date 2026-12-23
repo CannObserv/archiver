@@ -22,6 +22,8 @@ with ``content.revisions`` and ``content.artifacts``. What is this stream's:
   notification. An unknown ``command_id`` is ack + WARNING, never a dead
   letter: only Archiver issues commands, so one is a fault worth seeing -
   unless its item was deleted after the click, since commands cascade with it.
+  The first rejection of a command a **retrieval** sent also moves that retrieval
+  (archiver#714), in the same transaction.
 - **Another decoded type is acked** with a WARNING, the ``content.artifacts``
   fall-through. A type co-core doesn't know never reaches here: the shared loop
   parks it as ``undecodable``, and it is reprocessed after a co-core upgrade.
@@ -60,6 +62,7 @@ from src.core.services.notification_dispatch import (
     UnknownInfoItemError,
     record_fact,
 )
+from src.core.services.retrievals import on_rejection
 from src.core.services.watch_check import record_rejection
 
 if TYPE_CHECKING:
@@ -173,6 +176,8 @@ async def _close_check(
     """Record a check-now rejection on its command (archiver#370 D3)."""
     async with session_factory() as session:
         disposition = await record_rejection(session, fact)
+        if disposition == "recorded":
+            await on_rejection(session, fact)
         await session.commit()
     extra = {
         "disposition": disposition,

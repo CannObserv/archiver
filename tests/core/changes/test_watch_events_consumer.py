@@ -32,7 +32,7 @@ from sqlalchemy import select
 
 from src.core.changes import watch_events_consumer
 from src.core.changes.watch_events_consumer import CONSUMER_GROUP, DispatchContext
-from src.core.models import NotificationDispatch, WatchCheckCommand
+from src.core.models import InfoSource, NotificationDispatch, Retrieval, WatchCheckCommand
 from tests.core.changes._fakeredis_xautoclaim import with_redis_cursor
 from tests.core.notifications.builders import make_event
 from tests.core.services._dispatch_seed import (
@@ -183,6 +183,40 @@ async def test_check_rejected_closes_its_command(fake_redis, session_factory):
     assert warning.call_args_list == []
     command = await _command(session_factory, command_id)
     assert command.rejected_reason == "paused"
+
+
+async def _seed_retrieval(session_factory, item, command_id: str) -> Retrieval:
+    async with session_factory() as session:
+        source = InfoSource(url="https://example.com/filing.pdf", source_specs=[])
+        session.add(source)
+        await session.flush()
+        row = Retrieval(
+            info_item_id=item.info_item_id,
+            info_source_id=source.info_source_id,
+            state="requested",
+            command_id=command_id,
+            issued_at=datetime.now(UTC),
+        )
+        session.add(row)
+        await session.commit()
+        return row
+
+
+async def test_check_rejected_reaches_the_retrieval_that_sent_it(fake_redis, session_factory):
+    """archiver#714: a retrieval's command is a check-now's, so its refusal is too."""
+    item = await seed_item(session_factory)
+    command_id = await _seed_command(session_factory, item)
+    row = await _seed_retrieval(session_factory, item, command_id)
+    fact = to_wire(_check_rejected(str(item.info_item_id), command_id))
+    await _publish(fake_redis, fact)
+    await _publish(fake_redis, fact)  # a redelivery changes nothing
+
+    assert await _consume(fake_redis, session_factory) == 1
+    assert await _consume(fake_redis, session_factory) == 1
+
+    async with session_factory() as session:
+        row = await session.get(Retrieval, row.retrieval_id)
+    assert (row.state, row.reason) == ("failed", "paused")
 
 
 async def test_a_second_rejection_for_one_command_is_a_no_op(fake_redis, session_factory):

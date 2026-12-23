@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.models import InfoItemSource
+from src.core.services.retrievals import supersede_open
 
 
 class BindingNotFoundError(Exception):
@@ -29,7 +30,7 @@ async def deactivate_info_item_source_binding(
     """Set ``deactivated_at`` on an active ``info_item_sources`` row.
 
     Raises ``BindingNotFoundError`` when no active binding exists for the pair.
-    Caller commits.
+    An open retrieval of the source is superseded (archiver#714). Caller commits.
     """
     result = await session.execute(
         select(InfoItemSource).where(
@@ -43,4 +44,5 @@ async def deactivate_info_item_source_binding(
         raise BindingNotFoundError(info_item_id=info_item_id, info_source_id=info_source_id)
     binding.deactivated_at = datetime.now(UTC)
     await session.flush()
+    await supersede_open(session, info_item_id)
     return binding
