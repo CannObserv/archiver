@@ -149,6 +149,20 @@ _CONTRACTS: dict[str, _Contract] = {
         behaviour=frozenset({"capture", "capture_enabled", "capture_source"}),
         optional={},
     ),
+    # archiver#714: without `retrieval_source` the block vanishes, without `retrieval`
+    # an item with one reads "No retrieval recorded", and without
+    # `retrieval_fetchable` every item without one reads "Not extracted".
+    "info_items/_retrieval_summary.html": _Contract(
+        builder=info_items_routes._item_retrieval_context,
+        empty_args=lambda: (
+            InfoItem(info_item_id=ULID(), name="contract probe", rep_fields={}),
+            InfoSource(info_source_id=ULID(), url="https://example.com/probe", source_specs=[]),
+        ),
+        behaviour=frozenset(
+            {"retrieval", "retrieval_fetchable", "retrieval_source", "retrieval_total"}
+        ),
+        optional={},
+    ),
     # archiver#380 slice C: without `policy_form` the editor posts empty fields
     # and every save is refused; without `policy` the card states no policy on a
     # source that has one.

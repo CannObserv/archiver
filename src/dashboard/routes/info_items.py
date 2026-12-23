@@ -44,6 +44,7 @@ from src.core.services import (
     media_preservation,
     notification_subscriptions,
     processing_requests,
+    retrievals,
 )
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
@@ -63,7 +64,9 @@ from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
     announceable_specs_clause,
+    domain_suspended,
     is_announceable,
+    source_is_announceable,
 )
 from src.core.services.replication_issuance import (
     ManualIssuanceError,
@@ -155,6 +158,7 @@ from src.dashboard.replication_actions import (
     live_poll,
     outcome_flash_header,
 )
+from src.dashboard.retrieval_view import retrieval_row
 from src.dashboard.routes.info_sources import capture_read_context
 from src.dashboard.specs_field import SpecsFieldError, parse_specs_field
 from src.dashboard.stored_documents import finding_views
@@ -464,6 +468,42 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
     }
 
 
+async def _item_retrieval_context(
+    item: InfoItem, source: InfoSource | None, session: AsyncSession
+) -> dict:
+    """Everything ``info_items/_retrieval_summary.html`` reads (archiver#714).
+
+    The block's one builder. ``source`` is the item's active binding's source, or
+    ``None`` without one - then no block, and no read. A previous primary's
+    retrievals are the API's to list.
+    """
+    context = {
+        "retrieval_source": source,
+        "retrieval_fetchable": source_is_announceable(source),
+        "retrieval": None,
+        "retrieval_total": 0,
+    }
+    if source is None:
+        return context
+    latest, context["retrieval_total"] = await retrievals.latest_for_source(
+        session, item.info_item_id, source.info_source_id
+    )
+    if latest is None:
+        return context
+    [view] = await retrievals.views(session, [latest])
+    host = await session.scalar(select(Domain).where(Domain.name == source.domain_name))
+    context["retrieval"] = retrieval_row(
+        view,
+        issuance_on=retrievals.issuance_enabled(),
+        archived=item.archived_at is not None,
+        suspended_by=host.name if domain_suspended(host) else None,
+        fetchable=context["retrieval_fetchable"],
+        horizon=retrievals.reap_horizon(),
+        now=datetime.now(UTC),
+    )
+    return context
+
+
 # Rows per Media block (archiver#687): a backfill puts hundreds of processing
 # requests on the services, and an item's few should never be a wall.
 MEDIA_CAP = 20
@@ -593,9 +633,9 @@ async def detail_info_item(
     assignments_ctx = await _rep_spec_assignments_context(item.info_item_id, session)
     org_ctx = await _org_row_context(item, power_map, session)
     identifiers_ctx = await _identifiers_row_context(item, session)
-    capture_ctx = await _item_capture_context(
-        sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
-    )
+    active_source = sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None
+    retrieval_ctx = await _item_retrieval_context(item, active_source, session)
+    capture_ctx = await _item_capture_context(active_source, session)
     fields_ctx = await _rep_fields_context(item, session)
     picker_ctx = await _rep_spec_picker_context(item, session)
 
@@ -656,6 +696,7 @@ async def detail_info_item(
             "spec_summary_by_source_id": spec_summary_by_source_id,
             **org_ctx,
             **identifiers_ctx,
+            **retrieval_ctx,
             **capture_ctx,
             **assignments_ctx,
             **fields_ctx,

@@ -85,6 +85,26 @@ Watcher has applied the item's latest announcement (15 minutes at most). The set
 **Any fetch of the source issued after the request answers it**, a scheduled check's included, so
 `command_id` can be null on a `kept` one.
 
+## On the dashboard
+
+InfoItem detail shows the **active source's latest retrieval** under Information Sources
+(`info_items/_retrieval_summary.html`, `#ii-retrieval`; builder `_item_retrieval_context`; readings
+`src/dashboard/retrieval_view.py`, pure). Read-only and static: no button, no poll. It counts that
+source's retrievals; the API lists every source's.
+
+| Reading | When |
+|---|---|
+| **queued**, sending is off | the switch is off. Shown before any hold: nothing is sent whatever holds it |
+| **held** | `queued`, and the item is archived, its host suspended (linked), or its specs emptied |
+| **queued**, refused | until `next_attempt_at`, with Watcher's `reason` |
+| **queued**, waiting | none of those: a slot, another check, or Watcher's ack comes next |
+| **in flight**, or **stalled** past the 3 h horizon | `requested` |
+| **retrieved**, **kept**, **failed**, **abandoned**, **superseded** | as recorded. `kept` shows the file's type, size and permanent URI, and a **type mismatch** warning when `media_type_mismatch` is set |
+
+With no retrieval it says "No retrieval recorded", which **doesn't mean nothing is kept**: items
+from before retrievals existed have none, and scheduled checks keep files too (Revision History). For the same reason a `kept` one isn't always the newest file. A source with `[]` specs reads
+"Not extracted" and links to the Media section.
+
 ## Known limits
 
 - **A replaced file with the same text is not a new revision.** `refresh` then answers with the

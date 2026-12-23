@@ -1,0 +1,70 @@
+{#
+  The active source's latest retrieval, on InfoItem detail (archiver#714): was
+  its raw file fetched and kept. Read-only: a retrieval is queued by registering
+  a source, and asked for through the API (docs/RETRIEVAL.md).
+
+  Requires `retrieval_source`, `retrieval`, `retrieval_total` and
+  `retrieval_fetchable`, all from `_item_retrieval_context`, the block's one
+  builder. `retrieval_source` is the item's active binding's source, or None:
+  then no block. `retrieval` is `src/dashboard/retrieval_view.py`'s row, or None
+  for a source with none, which says nothing about its files: a scheduled check
+  keeps them too, and items from before #714 have no row.
+
+  Static by design: no poll. Separate from watching, so it sits under the source
+  and not in the Watcher section.
+#}
+{% macro when(at) %}{{ at.strftime('%Y-%m-%d %H:%M UTC') }}{% endmacro %}
+{% if retrieval_source %}
+<div id="ii-retrieval" style="margin-top:var(--space-4);">
+  <h3 id="ii-retrieval-heading" style="margin-bottom:var(--space-2);font-size:1rem;">Retrieval</h3>
+  {% if retrieval is none %}
+  {% if retrieval_fetchable %}
+  <p class="text-muted" style="margin:0;">No retrieval recorded for this source. Files kept from its checks are in Revision History.</p>
+  {% else %}
+  <p class="text-muted" style="margin:0;">Not extracted: this source is never fetched as a page. Audio and video are under <a href="#media">Media</a>.</p>
+  {% endif %}
+  {% else %}
+  {% with r = retrieval.retrieval, reading = retrieval.reading %}
+  <p style="margin:0;" data-reading="{{ reading }}">
+    {%- if reading == "issuance_off" %}<span class="badge badge--muted">queued</span> Sending is off on this server. Any check of this source still answers it.
+    {%- elif reading == "held_archived" %}<span class="badge badge--muted">held</span> The item is archived: nothing is sent until you restore it.
+    {%- elif reading == "held_host" %}<span class="badge badge--muted">held</span> <a href="/dashboard/domains/{{ retrieval.suspended_by }}">{{ retrieval.suspended_by }}</a> is paused or archived: nothing is sent until the domain resumes.
+    {%- elif reading == "held_specs" %}<span class="badge badge--muted">held</span> The source has no extraction specs: nothing is sent until it has.
+    {%- elif reading == "refused" %}<span class="badge badge--warning">queued</span> Watcher refused it: <code>{{ r.reason }}</code>. Next attempt after {{ when(r.next_attempt_at) }}.
+    {%- elif reading == "waiting" %}<span class="badge badge--neutral">queued</span> Waiting for a free slot, another check of this item, or Watcher to apply its latest announcement.
+    {%- elif reading == "requested" %}<span class="badge badge--info">in flight</span> Sent to Watcher.
+    {%- elif reading == "stalled" %}<span class="badge badge--warning">stalled</span> No answer for over {{ retrieval.horizon_text }}: it is abandoned on the next sweep.
+    {%- elif reading == "retrieved" %}<span class="badge badge--info">retrieved</span> Fetched; its file is on its way to the permanent store.
+    {%- elif reading == "kept" %}<span class="badge badge--success">kept</span>
+    {%- elif reading == "failed" %}<span class="badge badge--danger">failed</span>
+    {%- elif reading == "superseded" %}<span class="badge badge--muted">superseded</span> The item left this source before it was fetched.
+    {%- else %}<span class="badge badge--muted">{{ reading }}</span>
+    {%- endif %}
+    {%- if reading in ("failed", "abandoned") %}
+    {%- if r.reason %} <code>{{ r.reason }}</code>{% endif %}
+    {%- if r.http_status %} <span class="text-sm text-muted">· HTTP {{ r.http_status }}</span>{% endif %}
+    {%- if r.detail %} <span class="text-sm text-muted">{{ r.detail }}</span>{% endif %}
+    {%- endif %}
+    {%- if retrieval.file %} {{ retrieval.file.media_type or "type not reported" }}
+    {%- if retrieval.file.size_bytes is not none %} <span class="text-sm text-muted">· {{ "{:,}".format(retrieval.file.size_bytes) }} bytes</span>{% endif %}
+    {%- endif %}
+  </p>
+  {% if retrieval.file %}
+  {% if retrieval.file.media_type_mismatch %}
+  <p style="margin:var(--space-1) 0 0;" data-type-mismatch><span class="badge badge--warning">type mismatch</span> {{ retrieval.file.media_type_mismatch }}.</p>
+  {% endif %}
+  <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;word-break:break-all;">permanent copy <code>{{ retrieval.file.uri }}</code></p>
+  {% endif %}
+  <p class="text-sm text-muted" style="margin:var(--space-1) 0 0;">
+    Requested {{ when(r.created_at) }}
+    {%- if r.issued_at %} · sent {{ when(r.issued_at) }}{% endif %}
+    {%- if r.retrieved_at %} · retrieved {{ when(r.retrieved_at) }}{% endif %}
+    {%- if r.closed_at %} · {{ r.state }} {{ when(r.closed_at) }}{% endif %}
+    {%- if r.source_revision_id %} · revision <a href="/dashboard/source-revisions/{{ r.source_revision_id }}">{{ r.source_revision_id }}</a>{% endif %}
+    · <code>{{ r.retrieval_id }}</code>
+    {%- if retrieval_total > 1 %} · Newest of {{ retrieval_total }} for this source.{% endif %}
+  </p>
+  {% endwith %}
+  {% endif %}
+<!-- /ii-retrieval --></div>
+{% endif %}
