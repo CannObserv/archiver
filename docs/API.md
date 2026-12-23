@@ -65,6 +65,7 @@ which calls the same core functions without these routes.
 | Identifiers (SDK 5.24.0, archiver#661): [IDENTIFIERS.md](IDENTIFIERS.md) | `GET /info-items?identifier_type=&identifier_value=`, `POST`/`DELETE /info-items/{id}/identifiers[/{identifier_id}]`, `GET`/`POST /identifier-types` | `find_info_item_by_identifier`, `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type` |
 | Media preservation (SDK 5.26.0, archiver#662; `kind_mismatch` 5.28.0, #699; `kept_uri` 5.29.0, #700): [MEDIA.md](MEDIA.md) | `POST /info-items/{id}/media-preservations`, `GET …/media-preservations/{preservation_id}` | `request_media_preservation(info_item_id, *, outputs, kind=None, info_source_id=None, refresh=False)`, `get_media_preservation(info_item_id, preservation_id)` |
 | Processing requests (SDK 5.27.0, archiver#662): [PROCESSING.md](PROCESSING.md) | `POST /processing-requests`, `GET /processing-requests/{request_id}` | `request_processing(processor, *, inputs, spec=None)`, `get_processing_request(request_id)` |
+| Retrievals (SDK 5.31.0, archiver#714): [RETRIEVAL.md](RETRIEVAL.md) | `POST /info-items/{id}/retrievals`, `GET …/retrievals?limit=&offset=`, `GET …/retrievals/{retrieval_id}` | `request_retrieval(info_item_id, *, refresh=False)`, `list_retrievals(info_item_id, limit=None, offset=None)`, `get_retrieval(info_item_id, retrieval_id)` |
 | Bind a Source to an Item | `POST /info-items/{id}/info-sources` | `add_info_source(info_item_id, info_source_id)` |
 | Deactivate a source binding | `DELETE /info-items/{id}/info-sources/{source_id}` | `deactivate_info_source_binding(info_item_id, info_source_id)` |
 | Replace an item's primary source (the swap) | `PUT /info-items/{id}/primary-source` | `replace_primary_source(info_item_id, info_source_id)` |
@@ -95,6 +96,7 @@ which calls the same core functions without these routes.
 | Delete it | `DELETE /info-items/{id}/temporal-profile` | `delete_temporal_profile(info_item_id)` (SDK 5.15.0) |
 | Notification subscriptions | `GET`/`POST /notification-subscriptions`, `GET`/`PATCH`/`DELETE …/{id}` | `*_notification_subscription(s)` (SDK 5.16.0, archiver#363): [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | Record a SourceRevision (idempotent); returns the kept `file` ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)) | `POST /source-revisions` | `post_source_revision(...)` |
+| Get a SourceRevision, with its kept `file` | `GET /source-revisions/{id}` | `get_source_revision(id)` (SDK 5.31.0, archiver#714) |
 | Clear cache fields | `PATCH /source-revisions/{id}` | `patch_source_revision_cache(id, content_cache_uri=None, content_cache_expires_at=None)` |
 
 `POST /info-sources` accepts `{url, source_specs}`. Multiple InfoSources at the same URL are valid. Returns 422 on invalid URL or spec validation failure.

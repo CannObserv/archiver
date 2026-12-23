@@ -154,8 +154,8 @@ keeps the registry tables; identifiers are verbatim there and here.
   **The answer is any observation whose fetch was issued at or after `created_at`**, by the
   observation's `command_id`, never `captured_at`. `reason`, `detail`, `http_status` say why it
   failed; on a `queued` row, `reason` is Watcher's last refusal and `next_attempt_at` the
-  earliest retry. Sent only with `ARCHIVER_RETRIEVAL_ISSUANCE` on. No API yet (slice C). Rules:
-  `src/core/services/retrievals.py`.
+  earliest retry. Sent only with `ARCHIVER_RETRIEVAL_ISSUANCE` on. Contract:
+  [RETRIEVAL.md](RETRIEVAL.md).
 - **`BusTailCursor`** (`bus_tail_cursors`) — resume point per tailed stream (archiver#151). A
   groupless tail reader has no server-side delivery cursor; this row makes a restart a delta
   from the last-applied stream id instead of a full `0-0` replay. Advanced in the same

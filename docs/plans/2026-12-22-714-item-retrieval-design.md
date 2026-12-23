@@ -150,7 +150,9 @@ the 23 without specs are never announced [measured].
 | `GET /source-revisions/{id}` | `read` | One revision, with its `file`. Added by the operator on 2026-12-23, after slice A: no route read a revision without writing. |
 
 - **A source kept before this shipped** answers a plain POST with a retrieval that is already
-  `kept`, pointing at its newest kept revision. No fetch.
+  `kept`, pointing at its newest kept revision. No fetch, so a 200 (slice C).
+- **An answer comes before a refusal** (slice C, as `media-preservations` does): a kept file
+  answers 200 even on an archived item. `retrieved` answers a plain POST too, not a `refresh`.
 - **Fields:** state, reason, detail, HTTP status, timestamps, `source_revision_id`, and `file`:
   `content_fingerprint` (the raw bytes' digest, bare hex), `uri`, `size_bytes`, `media_type`,
   `media_type_mismatch`. `file` is null until `kept`.

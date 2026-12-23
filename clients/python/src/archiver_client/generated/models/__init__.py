@@ -104,6 +104,7 @@ from .page_info_item_out import PageInfoItemOut
 from .page_info_source_out import PageInfoSourceOut
 from .page_notification_subscription_out import PageNotificationSubscriptionOut
 from .page_rep_spec_out import PageRepSpecOut
+from .page_retrieval_out import PageRetrievalOut
 from .preview_extraction_request import PreviewExtractionRequest
 from .preview_extraction_request_source_spec import PreviewExtractionRequestSourceSpec
 from .preview_extraction_result import PreviewExtractionResult
@@ -139,6 +140,9 @@ from .resolve_rep_fields_request import ResolveRepFieldsRequest
 from .resolve_rep_fields_request_bag import ResolveRepFieldsRequestBag
 from .resolve_rep_fields_response import ResolveRepFieldsResponse
 from .resolve_rep_fields_response_bag import ResolveRepFieldsResponseBag
+from .retrieval_create import RetrievalCreate
+from .retrieval_out import RetrievalOut
+from .retrieval_out_state import RetrievalOutState
 from .selector_candidate_out import SelectorCandidateOut
 from .selector_candidate_out_algorithm import SelectorCandidateOutAlgorithm
 from .source_revision_cache_patch import SourceRevisionCachePatch
@@ -262,6 +266,7 @@ __all__ = (
     "PageInfoSourceOut",
     "PageNotificationSubscriptionOut",
     "PageRepSpecOut",
+    "PageRetrievalOut",
     "PreviewExtractionRequest",
     "PreviewExtractionRequestSourceSpec",
     "PreviewExtractionResult",
@@ -295,6 +300,9 @@ __all__ = (
     "ResolveRepFieldsRequestBag",
     "ResolveRepFieldsResponse",
     "ResolveRepFieldsResponseBag",
+    "RetrievalCreate",
+    "RetrievalOut",
+    "RetrievalOutState",
     "SelectorCandidateOut",
     "SelectorCandidateOutAlgorithm",
     "SourceRevisionCachePatch",
