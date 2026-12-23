@@ -14,6 +14,7 @@ from src.api.schemas.source_revision import (
 from src.api.scopes import requires
 from src.api.serializers import source_revision_to_out
 from src.core.models import SourceRevision
+from src.core.services.revision_file import load_revision_file
 from src.core.services.source_revision import (
     RevisionFacts,
     SourceRevisionIdConflictError,
@@ -25,7 +26,11 @@ router = APIRouter(prefix="/source-revisions", tags=["source-revisions"])
 
 
 @router.post(
-    "", response_model=SourceRevisionOut, status_code=201, openapi_extra=requires("create")
+    "",
+    response_model=SourceRevisionOut,
+    status_code=201,
+    responses={200: {"model": SourceRevisionOut, "description": "Already recorded"}},
+    openapi_extra=requires("create"),
 )
 async def create_source_revision(
     body: SourceRevisionCreate,
@@ -108,8 +113,9 @@ async def create_source_revision(
         )
 
     response.status_code = status.HTTP_201_CREATED if inserted else status.HTTP_200_OK
+    file = await load_revision_file(session, row)
     await session.commit()
-    return source_revision_to_out(row)
+    return source_revision_to_out(row, file)
 
 
 @router.patch(
@@ -154,4 +160,4 @@ async def patch_source_revision(
 
     await session.commit()
     await session.refresh(rev)
-    return source_revision_to_out(rev)
+    return source_revision_to_out(rev, await load_revision_file(session, rev))

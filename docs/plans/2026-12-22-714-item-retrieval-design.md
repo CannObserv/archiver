@@ -73,7 +73,10 @@ so change detection, revisions and persistence all work unmodified:
   bytes;
 - for that to work on Word files, co-core must return *nothing* for known binary types under
   `full_page`, instead of HTML garbage (cannobserv#914). No production source is affected: all are
-  `text/html` or `text/xml` [measured];
+  `text/html` or `text/xml` [measured]. **Watcher needs this release too** (corrected
+  2026-12-23): it resolves each file's type from co-core's tables before Processor sees it, so
+  until it upgrades, a Word file served as `application/octet-stream` still goes to the HTML
+  extractor;
 - **`raw_bytes` may only follow `full_page`, or stand alone.** After a `css`, `xpath` or
   `jsonpath` spec it would hide a selector that has stopped matching.
 
@@ -138,6 +141,7 @@ the 23 without specs are never announced [measured].
 | `POST /info-items/{id}/retrievals` | `create` | `{refresh?}`. **202** with a new retrieval; **200** with one that is open, or `kept` for the same source unless `refresh`. |
 | `GET /info-items/{id}/retrievals` | `read` | The Item's, newest first, `{items, has_more, limit, offset}`. |
 | `GET /info-items/{id}/retrievals/{rid}` | `read` | One. |
+| `GET /source-revisions/{id}` | `read` | One revision, with its `file`. Added by the operator on 2026-12-23, after slice A: no route read a revision without writing. |
 
 - **A source kept before this shipped** answers a plain POST with a retrieval that is already
   `kept`, pointing at its newest kept revision. No fetch.
@@ -180,8 +184,10 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 2. **Watcher** drops the `paused` refusal (watcher#540). Independent of 1.
 3. **Processor** adopts the co-core release (processor#245). It must be live before Archiver accepts
    `raw_bytes`; otherwise such a check fails as `extraction_error`.
-4. **Archiver** ships its slices, then the switch.
-5. **The CLI's backfill** starts after the switch, and after broker's answer on size (draft below).
+4. **Watcher** adopts it as well (watcher#541), for the file types it adds (D1). Before the switch and the
+   backfill, not before `raw_bytes` is accepted.
+5. **Archiver** ships its slices, then the switch.
+6. **The CLI's backfill** starts after the switch, and after broker's answer on size (draft below).
 
 **Archiver's slices** (each its own PR; also on #714):
 
@@ -189,10 +195,10 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 |---|---|---|
 | A | `file` on `SourceRevisionOut`, with `media_type_mismatch`; SDK, docs | nothing |
 | B | The table, queue, throttle, answer rule and reaper; the registration hooks; dark | nothing |
-| C | The three routes, SDK wrappers, `docs/RETRIEVAL.md`, API and schema docs | A, B |
+| C | The three retrieval routes and `GET /source-revisions/{id}`, SDK wrappers, `docs/RETRIEVAL.md`, API and schema docs | A, B |
 | D | Dashboard: say "watching", not "paused", where that is meant; the Item's retrieval state; Check now on an unwatched Item, refused when archived | B; Check now needs Watcher live |
 | E | `raw_bytes` in the source-spec schema, its list rule, preview and docs; the co-core pin | Processor live |
-| F | Switch on, and the acceptance run below | C, E, Watcher live |
+| F | Switch on, and the acceptance run below | C, E, watcher#540 and watcher#541 live |
 
 **Acceptance (F), in production with the operator's go:** an unwatched PDF, a scan and a Word
 file each reach `kept`, and each digest is in `co-gcs-replicator`, which Processor reads; a repeat POST returns 200 with
@@ -204,7 +210,7 @@ schedule is unchanged. The PDF also discharges #490's first row.
 | Repo | Work |
 |---|---|
 | cannobserv | cannobserv#914 |
-| Watcher | watcher#540 |
+| Watcher | watcher#540; watcher#541 (adopt the co-core release) |
 | Processor | processor#245 |
 | Broker | No new stream, group or grant. The draft below asks about size only. |
 | Replicator | **None, so no draft.** Fetch and persist are used as they are. |

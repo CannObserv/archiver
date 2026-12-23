@@ -39,6 +39,29 @@ class SourceRevisionCreate(BaseModel):
         return v
 
 
+class KeptFileOut(BaseModel):
+    """The raw file behind a revision, in the permanent store."""
+
+    content_fingerprint: str = Field(
+        description=(
+            "sha256 of the raw file, bare hex with no `sha256:` prefix. Not the "
+            "revision's own `content_fingerprint`, which is of the extracted text."
+        )
+    )
+    uri: str = Field(description="Where the permanent copy is: `gs://<bucket>/blobs/<sha256>.bin`.")
+    size_bytes: int | None = Field(
+        description="Size of the raw file, as the permanent store reported it, if recorded."
+    )
+    media_type: str | None = Field(description="MIME type the origin served it as, if recorded.")
+    media_type_mismatch: str | None = Field(
+        description=(
+            "How the served type contradicts the source URL's extension, naming both, "
+            "e.g. a `.pdf` URL that answered `text/html`. A flag only: the file is kept "
+            "either way. Null when they agree, or when either one names no kind of file."
+        )
+    )
+
+
 class SourceRevisionOut(BaseModel):
     """Response body for source-revision endpoints."""
 
@@ -114,6 +137,14 @@ class SourceRevisionOut(BaseModel):
         description=(
             "Correlation id of the content.fetch command behind these bytes. Null "
             "on rows written through this API."
+        ),
+    )
+    file: KeptFileOut | None = Field(
+        default=None,
+        description=(
+            "The raw file this revision was extracted from, once it is in the "
+            "permanent store. Null until then, and on a revision only ever written "
+            "through this API, which records no raw digest."
         ),
     )
 

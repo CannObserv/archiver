@@ -68,6 +68,7 @@ from .info_source_patch import InfoSourcePatch
 from .info_source_patch_source_specs_item import InfoSourcePatchSourceSpecsItem
 from .info_source_render_patch import InfoSourceRenderPatch
 from .info_source_render_patch_render import InfoSourceRenderPatchRender
+from .kept_file_out import KeptFileOut
 from .list_notification_subscriptions_api_v1_notification_subscriptions_get_scope_type_0 import (
     ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0,
 )
@@ -231,6 +232,7 @@ __all__ = (
     "InfoSourcePatchSourceSpecsItem",
     "InfoSourceRenderPatch",
     "InfoSourceRenderPatchRender",
+    "KeptFileOut",
     "ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0",
     "MediaOutputOut",
     "MediaOutputOutStatusType0",

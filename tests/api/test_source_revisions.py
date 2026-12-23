@@ -1,43 +1,17 @@
-"""Tests for POST /api/v1/source-revisions (idempotent) and PATCH /{id}.
-
-POST covers:
-1. Happy insert → 201, fields round-trip
-2. Idempotent re-POST → 200, same source_revision_id
-3. Different fingerprint, same source → 201, new source_revision_id
-4. Bad fingerprint format (no sha256: prefix) → 422
-5. Bad fingerprint format (uppercase hex) → 422
-6. Unknown info_source_id → 404
-7. Missing X-API-Key → 403
-8. Cache fields populate → response carries them back
-9. Optional fields default to None
-
-PATCH covers:
-10. Clear both cache fields (explicit null) → 200, both NULL
-11. Clear only one field → 200, other field retained
-12. Update to a non-null value → 200, new value set
-13. Empty body {} → 200, no changes
-14. Unknown source_revision_id → 404
-15. Missing X-API-Key → 403
-
-Outbox covers:
-16. New revision → outbox row exists with correct payload shape
-17. Duplicate POST → no new outbox row
-18. bindings reflects active (info_item_id, role) pairs
-19. Deactivated bindings excluded from bindings
-20. No bindings → empty list, still emits
-21. Fragment role propagated in bindings
-"""
+"""``POST`` (idempotent) and ``PATCH /api/v1/source-revisions``: rows, outbox, cache, kept file."""
 
 from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
 
+from src.api.main import app
 from src.core.models import (
     ChangesOutboxRow,
     InfoItem,
     InfoItemSource,
     InfoSource,
+    PersistCommand,
     SourceRevision,
 )
 
@@ -874,3 +848,105 @@ async def test_provenance_fields_serialised_when_present(client, session, info_s
     assert body["source_media_type"] == "text/html"
     assert body["spec_fingerprint"] == "sha256:" + "e" * 64
     assert body["command_id"] == "cmd-42"
+
+
+# ---------------------------------------------------------------------------
+# `file`: the kept raw file behind the revision (archiver#714)
+# ---------------------------------------------------------------------------
+
+RAW_DIGEST = "e" * 64
+
+
+@pytest.fixture
+async def kept_revision(session) -> SourceRevision:
+    """A PDF URL that answered with HTML, whose bytes were kept."""
+    source = InfoSource(url="https://example.com/filing.pdf", source_specs=[])
+    session.add(source)
+    await session.flush()
+    revision = SourceRevision(
+        info_source_id=source.info_source_id,
+        content_fingerprint=FP_VALID,
+        captured_at=datetime(2026, 12, 23, 12, 0, tzinfo=UTC),
+        source_media_type="text/html",
+        blob_fingerprint=RAW_DIGEST,
+        persisted_at=datetime(2026, 12, 23, 12, 1, tzinfo=UTC),
+    )
+    session.add(revision)
+    await session.flush()
+    session.add(
+        PersistCommand(
+            command_id="persist-file-1",
+            source_revision_id=revision.source_revision_id,
+            content_fingerprint=RAW_DIGEST,
+            blob_uri=f"gs://co-gcs-blobs/blobs/{RAW_DIGEST}.bin",
+            media_type="text/html",
+            state="persisted",
+            size_bytes=2048,
+        )
+    )
+    await session.flush()
+    return revision
+
+
+def _assert_kept_file(file: dict) -> None:
+    mismatch = file.pop("media_type_mismatch")
+    assert "application/pdf" in mismatch and "text/html" in mismatch
+    assert file == {
+        "content_fingerprint": RAW_DIGEST,
+        "uri": f"gs://co-gcs-replicator/blobs/{RAW_DIGEST}.bin",
+        "size_bytes": 2048,
+        "media_type": "text/html",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_revision_has_no_file(client, info_source):
+    response = await client.post(
+        "/api/v1/source-revisions",
+        headers=HEADERS,
+        json={
+            "info_source_id": str(info_source.info_source_id),
+            "content_fingerprint": FP_VALID,
+            "captured_at": "2026-12-23T12:00:00.000000Z",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["file"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_repeat_post_shows_the_kept_file(client, kept_revision):
+    response = await client.post(
+        "/api/v1/source-revisions",
+        headers=HEADERS,
+        json={
+            "info_source_id": str(kept_revision.info_source_id),
+            "content_fingerprint": FP_VALID,
+            "captured_at": "2026-12-23T12:00:00.000000Z",
+        },
+    )
+
+    assert response.status_code == 200
+    _assert_kept_file(response.json()["file"])
+
+
+@pytest.mark.asyncio
+async def test_a_patch_shows_the_kept_file(client, kept_revision):
+    response = await client.patch(
+        f"/api/v1/source-revisions/{kept_revision.source_revision_id}",
+        headers=HEADERS,
+        json={"content_cache_uri": None},
+    )
+
+    assert response.status_code == 200
+    _assert_kept_file(response.json()["file"])
+
+
+def test_the_repeat_posts_200_is_declared():
+    """Undeclared, the generated client drops the body and the SDK returns ``None``."""
+    responses = app.openapi()["paths"]["/api/v1/source-revisions"]["post"]["responses"]
+
+    for code in ("200", "201"):
+        schema = responses[code]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/SourceRevisionOut"}

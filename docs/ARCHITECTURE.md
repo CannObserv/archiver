@@ -116,11 +116,13 @@ src/core/                      Domain logic
                                "row and event in one transaction" is the outbox
                                guarantee. source_revision.py is why the bus and
                                HTTP paths cannot emit divergent payloads.
-                               replication_status.py is the one read-only member:
+                               replication_status.py is a read-only member:
                                a projection of replication_commands for the
                                dashboard's assignment tables (archiver#171), so
                                a public_url with an automated writer can say
                                which occasion wrote it.
+                               revision_file.py is another: the raw file kept
+                               for a revision, and its type check (#714).
                                domain_policy.py (update_domain) is the one write
                                that can suspend or resume a host (#360) or change
                                its default cadence (#364): API
