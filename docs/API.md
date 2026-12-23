@@ -256,7 +256,8 @@ write re-arms `fired_at`) are 422 envelopes with paths; a missing item, or a mis
 
 **Pagination:** a paged list route returns `{items, has_more, limit, offset}` and takes `limit`
 (default 100, max 500) and `offset` (default 0). Ordering is stable: `(created_at, id)`, except
-identifier types (by `slug`), and retrievals and fetch discontinuities (newest first). `has_more`
+identifier types (by `slug`), retrievals and fetch discontinuities (newest first), and the bus
+triage lists (their own order). `has_more`
 is computed via a `limit+1` probe - no total count. The SDK's `list_*` methods return the matching
 `Page…Out`.
 
