@@ -756,6 +756,33 @@ async def test_a_retrieval_defect_never_costs_the_revision(session, monkeypatch)
     assert (await _row(session, item)).state == "requested"
 
 
+async def test_a_fetch_issued_in_the_asks_own_millisecond_answers_it(session):
+    """A command id keeps whole milliseconds, ``created_at`` microseconds."""
+    item, source = await _bound(session)
+    row = await _row(session, item)
+    row.created_at = row.created_at.replace(microsecond=500_900)
+    await session.flush()
+
+    await record_revision(
+        session, _facts(source, fetched=row.created_at + timedelta(microseconds=50))
+    )
+
+    assert (await _row(session, item)).state == "retrieved"
+
+
+async def test_a_fetch_issued_the_millisecond_before_does_not_answer(session):
+    item, source = await _bound(session)
+    row = await _row(session, item)
+    row.created_at = row.created_at.replace(microsecond=500_000)
+    await session.flush()
+
+    await record_revision(
+        session, _facts(source, fetched=row.created_at - timedelta(microseconds=50))
+    )
+
+    assert (await _row(session, item)).state == "queued"
+
+
 async def test_two_items_on_one_source_are_answered_by_one_fetch(session):
     first, source = await _bound(session)
     second = await _item(session)

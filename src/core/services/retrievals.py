@@ -133,6 +133,9 @@ _PASSING_REFUSALS = frozenset({"fetch_open", "unknown_item"})
 # pg_advisory_xact_lock's key for every write that reads the open count or the queue.
 _LOCK_KEY = 714_000_001
 
+# A command id carries its issue time cut to whole milliseconds; ``created_at`` keeps more.
+_COMMAND_ID_PRECISION = timedelta(milliseconds=1)
+
 # Queued rows one dispatch looks at. A row that can't go yet for a reason the query
 # doesn't see (its item locked, a check open) must not hide the ones behind it.
 _CANDIDATES = 100
@@ -150,35 +153,38 @@ def issuance_enabled(environ: Mapping[str, str] = os.environ) -> bool:
 
 def max_open(environ: Mapping[str, str] = os.environ) -> int:
     """Commands open at once; malformed or below 1 keeps the default."""
-    return _setting(environ, MAX_OPEN_ENV, DEFAULT_MAX_OPEN, minimum=1)
+    return _setting(MAX_OPEN_ENV, environ.get(MAX_OPEN_ENV), DEFAULT_MAX_OPEN, minimum=1)
 
 
 def max_per_host(environ: Mapping[str, str] = os.environ) -> int:
     """Commands open at once on one host; malformed or below 1 keeps the default."""
-    return _setting(environ, MAX_PER_HOST_ENV, DEFAULT_MAX_PER_HOST, minimum=1)
+    return _setting(
+        MAX_PER_HOST_ENV, environ.get(MAX_PER_HOST_ENV), DEFAULT_MAX_PER_HOST, minimum=1
+    )
 
 
 def reap_horizon(environ: Mapping[str, str] = os.environ) -> timedelta:
     """How long a sent row may stay silent (seconds); under two hours keeps the default."""
     seconds = _setting(
-        environ,
         HORIZON_ENV,
+        environ.get(HORIZON_ENV),
         int(DEFAULT_REAP_HORIZON.total_seconds()),
         minimum=int(MIN_REAP_HORIZON.total_seconds()),
     )
     return timedelta(seconds=seconds)
 
 
-def _setting(environ: Mapping[str, str], name: str, default: int, *, minimum: int) -> int:
-    raw = (environ.get(name) or "").strip()
+def _setting(name: str, value: str | None, default: int, *, minimum: int) -> int:
+    """``value`` as an integer. The caller reads it, so the env audit can name each read."""
+    raw = (value or "").strip()
     if not raw:
         return default
     try:
-        value = int(raw)
+        number = int(raw)
     except ValueError:
-        value = minimum - 1
-    if value >= minimum:
-        return value
+        number = minimum - 1
+    if number >= minimum:
+        return number
     if (name, raw) not in _REPORTED:
         _REPORTED.add((name, raw))
         logger.warning(
@@ -513,7 +519,7 @@ async def on_observation(
         session,
         select(Retrieval).where(
             Retrieval.info_source_id == revision.info_source_id,
-            Retrieval.created_at <= fetched_at,
+            Retrieval.created_at < fetched_at + _COMMAND_ID_PRECISION,
             or_(
                 Retrieval.state.in_(OPEN_STATES),
                 and_(
