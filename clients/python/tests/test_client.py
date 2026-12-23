@@ -686,6 +686,46 @@ async def test_post_source_revision_with_client_supplied_ulid(client):
 
 
 @pytest.mark.asyncio
+async def test_a_source_revision_reads_its_kept_file(client):
+    """The raw file behind the revision (archiver#714, SDK 5.30.0)."""
+    import datetime
+
+    from archiver_client import KeptFileOut
+
+    payload = _source_revision_payload()
+    payload["file"] = {
+        "content_fingerprint": "e" * 64,
+        "uri": f"gs://co-gcs-replicator/blobs/{'e' * 64}.bin",
+        "size_bytes": 2048,
+        "media_type": "application/pdf",
+        "media_type_mismatch": None,
+    }
+    with respx.mock:
+        respx.post(f"{BASE_URL}/api/v1/source-revisions").mock(
+            return_value=httpx.Response(200, json=payload)
+        )
+        out = await client.post_source_revision(
+            info_source_id="01HZZ00000000000000000000F",
+            content_fingerprint="sha256:abc",
+            captured_at=datetime.datetime(2026, 5, 4, tzinfo=datetime.UTC),
+        )
+    assert isinstance(out.file, KeptFileOut)
+    assert out.file.content_fingerprint == "e" * 64
+    assert out.file.size_bytes == 2048
+
+
+@pytest.mark.asyncio
+async def test_a_source_revision_from_a_server_without_file_still_reads(client):
+    """A 4.66 server sends no ``file``: optional, so the read still works."""
+    with respx.mock:
+        respx.patch(f"{BASE_URL}/api/v1/source-revisions/01HZZ00000000000000000000E").mock(
+            return_value=httpx.Response(200, json=_source_revision_payload())
+        )
+        out = await client.patch_source_revision_cache("01HZZ00000000000000000000E")
+    assert not out.file
+
+
+@pytest.mark.asyncio
 async def test_patch_source_revision_cache(client):
     payload = _source_revision_payload()
     payload["content_cache_uri"] = "s3://bucket/key"
