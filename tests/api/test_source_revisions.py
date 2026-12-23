@@ -1,32 +1,4 @@
-"""Tests for POST /api/v1/source-revisions (idempotent) and PATCH /{id}.
-
-POST covers:
-1. Happy insert → 201, fields round-trip
-2. Idempotent re-POST → 200, same source_revision_id
-3. Different fingerprint, same source → 201, new source_revision_id
-4. Bad fingerprint format (no sha256: prefix) → 422
-5. Bad fingerprint format (uppercase hex) → 422
-6. Unknown info_source_id → 404
-7. Missing X-API-Key → 403
-8. Cache fields populate → response carries them back
-9. Optional fields default to None
-
-PATCH covers:
-10. Clear both cache fields (explicit null) → 200, both NULL
-11. Clear only one field → 200, other field retained
-12. Update to a non-null value → 200, new value set
-13. Empty body {} → 200, no changes
-14. Unknown source_revision_id → 404
-15. Missing X-API-Key → 403
-
-Outbox covers:
-16. New revision → outbox row exists with correct payload shape
-17. Duplicate POST → no new outbox row
-18. bindings reflects active (info_item_id, role) pairs
-19. Deactivated bindings excluded from bindings
-20. No bindings → empty list, still emits
-21. Fragment role propagated in bindings
-"""
+"""``POST`` (idempotent) and ``PATCH /api/v1/source-revisions``: rows, outbox, cache, kept file."""
 
 from datetime import UTC, datetime
 
