@@ -58,7 +58,7 @@ had, in the usual page envelope. `GET …/retrievals/{retrieval_id}` reads one; 
 |---|---|
 | `queued` | waiting to be sent. If Watcher refused it, `reason` says why and `next_attempt_at` is the earliest retry |
 | `requested` | sent to Watcher as `command_id` |
-| `retrieved` | fetched. `source_revision_id` names the revision; its file is on the way to the permanent store, normally within about a minute |
+| `retrieved` | fetched. `source_revision_id` names the revision; its file is on the way to the permanent store, normally within about a minute. If it never gets there, this fails as `bytes_expired` once the temporary copy expires (about 7 days), and answers a plain request until then |
 | `kept` | done: `file` is set |
 | `failed` | `reason`, `detail` and `http_status` say why |
 | `abandoned` | no answer within 3 h |
