@@ -26,7 +26,11 @@ router = APIRouter(prefix="/source-revisions", tags=["source-revisions"])
 
 
 @router.post(
-    "", response_model=SourceRevisionOut, status_code=201, openapi_extra=requires("create")
+    "",
+    response_model=SourceRevisionOut,
+    status_code=201,
+    responses={200: {"model": SourceRevisionOut, "description": "Already recorded"}},
+    openapi_extra=requires("create"),
 )
 async def create_source_revision(
     body: SourceRevisionCreate,

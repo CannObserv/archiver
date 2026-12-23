@@ -27,6 +27,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **API:** `POST` and `PATCH /source-revisions` return `file`: null until the bytes are in the permanent store, then `content_fingerprint` (raw bytes, bare hex), `uri`, `size_bytes`, `media_type` and `media_type_mismatch`.
 - **`media_type_mismatch`** names both types when the URL's extension implies one kind of file and the origin served another, e.g. a `.pdf` URL that answered `text/html`. A flag only: nothing is refused. No production revision is flagged today.
 - **SDK:** `SourceRevisionOut.file` (a new `KeptFileOut`), optional, so a 4.66 server's response still parses.
+- **SDK fix:** `post_source_revision` returned `None` for a revision already recorded. The route answers a repeat with 200 but only declared 201, so the generated client dropped the body. Both are declared now, and it returns the existing revision.
 
 ## v4.66.1 (2026-12-22)
 

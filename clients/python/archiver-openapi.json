@@ -10715,6 +10715,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRevisionOut"
+                }
+              }
+            },
+            "description": "Already recorded"
+          },
           "201": {
             "content": {
               "application/json": {

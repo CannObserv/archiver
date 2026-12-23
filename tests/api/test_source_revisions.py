@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import func, select
 
+from src.api.main import app
 from src.core.models import (
     ChangesOutboxRow,
     InfoItem,
@@ -968,3 +969,12 @@ async def test_a_patch_shows_the_kept_file(client, kept_revision):
 
     assert response.status_code == 200
     _assert_kept_file(response.json()["file"])
+
+
+def test_the_repeat_posts_200_is_declared():
+    """Undeclared, the generated client drops the body and the SDK returns ``None``."""
+    responses = app.openapi()["paths"]["/api/v1/source-revisions"]["post"]["responses"]
+
+    for code in ("200", "201"):
+        schema = responses[code]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/SourceRevisionOut"}
