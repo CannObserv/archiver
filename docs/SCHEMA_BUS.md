@@ -143,6 +143,19 @@ keeps the registry tables; identifiers are verbatim there and here.
   `fact_spec_fingerprint` the one a cache hit matches. `state` is `queued`, `requested`, then
   `stored` / `failed` / `abandoned`. `info_source_id` is indexed (migration `924ad7aa8c33`,
   archiver#690) for the dashboard's per-item read. Contract: [PROCESSING.md](PROCESSING.md).
+- **`Retrieval`** (`retrievals`, migration `714b0c5e2a17`) — one ask for the bytes behind an
+  item's active source, watched or not (archiver#714 slice B). `info_item_id`, `info_source_id`
+  (both FK `CASCADE`). `state`: `queued` → `requested` → `retrieved` (`source_revision_id` names
+  the revision) → `kept` (its bytes are persisted), or `failed` / `abandoned` / `superseded`
+  (the source was unbound first). **One open row (`queued`, `requested`) per item**
+  (`uq_retrievals_open`). A new binding, or `[]` specs becoming real, writes one; a source
+  already kept gets a row that is `kept` from the start. `command_id` is the latest
+  `watch_check_commands` row it sent (`SET NULL`), null when a scheduled check answered first.
+  **The answer is any observation whose fetch was issued at or after `created_at`**, by the
+  observation's `command_id`, never `captured_at`. `reason`, `detail`, `http_status` say why it
+  failed; on a `queued` row, `reason` is Watcher's last refusal and `next_attempt_at` the
+  earliest retry. Sent only with `ARCHIVER_RETRIEVAL_ISSUANCE` on. No API yet (slice C). Rules:
+  `src/core/services/retrievals.py`.
 - **`BusTailCursor`** (`bus_tail_cursors`) — resume point per tailed stream (archiver#151). A
   groupless tail reader has no server-side delivery cursor; this row makes a restart a delta
   from the last-applied stream id instead of a full `0-0` replay. Advanced in the same

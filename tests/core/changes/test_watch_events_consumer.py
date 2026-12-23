@@ -211,7 +211,8 @@ async def test_check_rejected_reaches_the_retrieval_that_sent_it(fake_redis, ses
     await _publish(fake_redis, fact)
     await _publish(fake_redis, fact)  # a redelivery changes nothing
 
-    assert await _consume(fake_redis, session_factory) == 2
+    assert await _consume(fake_redis, session_factory) == 1
+    assert await _consume(fake_redis, session_factory) == 1
 
     async with session_factory() as session:
         row = await session.get(Retrieval, row.retrieval_id)

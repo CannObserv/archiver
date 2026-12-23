@@ -131,7 +131,7 @@ from src.core.replication.destination import (
 )
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.template import PURPOSE_MEDIA, document_purpose
-from src.core.services.registry_announcement import domain_suspended
+from src.core.services.registry_announcement import domain_suspended, suspended_clause
 from src.core.services.replication_writeback import UnknownCommandError
 
 logger = get_logger(__name__)
@@ -597,7 +597,7 @@ async def _held_hosts(session: AsyncSession, queued: list[MediaPreservation]) ->
         .join(Domain, Domain.name == InfoSource.domain_name)
         .where(
             MediaPreservation.preservation_id.in_([p.preservation_id for p in queued]),
-            _suspended_clause(),
+            suspended_clause(),
         )
     )
     return {preservation_id: host for preservation_id, host in rows.all()}
@@ -732,7 +732,7 @@ async def dispatch(
             select(MediaPreservation)
             .join(InfoSource, InfoSource.info_source_id == MediaPreservation.info_source_id)
             .outerjoin(Domain, Domain.name == InfoSource.domain_name)
-            .where(MediaPreservation.state == STATE_QUEUED, ~_suspended_clause())
+            .where(MediaPreservation.state == STATE_QUEUED, ~suspended_clause())
             .order_by(MediaPreservation.created_at, MediaPreservation.preservation_id)
             .limit(slots)
             .with_for_update(of=MediaPreservation, skip_locked=True)
@@ -1106,11 +1106,6 @@ async def _contained_reissue(
 
 
 # --- helpers ---
-
-
-def _suspended_clause():
-    """``domain_suspended`` in SQL, over an outer-joined ``Domain`` (no row: not suspended)."""
-    return Domain.name.is_not(None) & (Domain.archived_at.is_not(None) | ~Domain.is_active)
 
 
 async def _host_of(session: AsyncSession, info_source_id: ULID) -> Domain | None:

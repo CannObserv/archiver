@@ -20,6 +20,14 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.68.0 (2026-12-23)
+
+[service] **Registering an item queues one retrieval of its source** (archiver#714 slice B, D3), watched or not. **Ships dark:** nothing is sent until `ARCHIVER_RETRIEVAL_ISSUANCE` is set in `deploy/archiver.service` (slice F). Until then rows queue, and Watcher's scheduled checks answer the ones on watched items. **Migration `714b0c5e2a17`** (expand-only: the new `retrievals` table). No API change: the routes are slice C. **SDK unchanged** (5.30.0): the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/SCHEMA_BUS.md](docs/SCHEMA_BUS.md), `Retrieval`.
+
+- **What queues one:** a new primary source (create, bind, swap) or `[]` specs becoming real ones. A swap or an unbind supersedes the open one. A source whose bytes are already kept gets a `kept` row and no fetch. Existing items get none.
+- **What answers one:** any observation of that source whose fetch was issued after the ask, a scheduled check's included; `kept` once its bytes are persisted.
+- **When on:** the `info.watch-check` command Check now sends, at most 4 open and 2 per host, held while the host is suspended, the item archived, or Watcher hasn't applied the item's announcement.
+
 ## v4.67.0 (2026-12-23)
 
 [both] **A revision response shows the file behind it** (archiver#714 slice A, D4 and D5). A `SourceRevision`'s `content_*` fields describe the extracted text; nothing in the API said whether the original bytes were kept, where, or under which digest. No migration: `file` is derived on read, so every revision already kept has one. **SDK 5.30.0** (tag `sdk-v5.30.0` after merge). Contract: [docs/SCHEMA_SOURCES.md](docs/SCHEMA_SOURCES.md), `SourceRevision`.

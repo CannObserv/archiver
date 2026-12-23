@@ -114,6 +114,10 @@ nothing. Watched and unwatched Items are treated alike.
 - **Throttle:** at most 4 open, and at most 2 per host, so one dead host can't hold every slot.
   Oldest first, under an advisory lock, on each request, each closing fact and each reaper
   tick. A row on a suspended host waits without taking a slot.
+- **It waits for Watcher's ack** (added in slice B). A row is sent only once
+  `info.watch-status` reports the item's current generation applied, or 15 min after the
+  announcement. The command and the announcement use different streams, and one that overtook a
+  swap would fetch the old URL. The ack itself triggers the send.
 - **The answer is any observation of that source whose fetch was issued after the request.**
   The fetch time is read from the revision's `command_id` with #567's `issued_at`. `captured_at`
   can't be used: when the text is unchanged, Watcher re-announces the old revision with its
@@ -121,11 +125,13 @@ nothing. Watched and unwatched Items are treated alike.
   with no second fetch.
 - **`kept`** when that revision's bytes are persisted. Repeats of known bytes are kept at once.
 - **Refusals from Watcher:** `fetch_open` and `unknown_item` (the command overtook the
-  registry announcement) return the row to `queued` for a later try, up to 10 times.
-  `domain_suspended` returns it to wait. Anything else fails it, with the reason.
+  registry announcement) return the row to `queued` for a later try, up to 10 times, from 1 to
+  20 min apart so the tries outlast Watcher's own 2 h. `domain_suspended` returns it to wait,
+  and holds its whole host for 20 min. Anything else fails it, with the reason.
 - **Failure:** `info.watch-status` reads `error` with an attempt after the request. The row
   takes Watcher's `health_reason` and HTTP status. A `retrieved` row whose bytes expire
-  unpersisted fails as `bytes_expired`.
+  unpersisted fails as `bytes_expired`. The error can be a scheduled fetch's that was already
+  open, so a fetch issued before the row closed still answers it (slice B).
 - **The reaper** abandons a row after 3 h. Watcher itself re-issues a silent fetch 3 times over
   about 2 h before it reports an error, so Archiver doesn't re-issue.
 - **Dark first:** `ARCHIVER_RETRIEVAL_ISSUANCE`, set only in `deploy/archiver.service`. While
@@ -244,8 +250,9 @@ Replicator to Watcher and Processor.
 
 ## Open questions
 
-None block approval. Slice B confirms the limits (4 open, 2 per host, 3 h) against real
-traffic; they are settings.
+None. Slice B checked the limits (4 open, 2 per host, 3 h) against production on 2026-12-23
+[measured]: 168 revisions over 60 days went from captured to kept in 61 s at most, no host had
+more than 2 in one minute, and none has more than 5 watched sources. They are settings.
 
 ---
 

@@ -36,6 +36,12 @@ sends queued preservations into any slot it freed.
 (``processing_requests.DEFAULT_REAP_HORIZON``). The reaper only abandons: a
 silent command is re-issued when a later one is answered, by the fact path. The
 pass then sends queued requests into any slot it freed.
+
+**Retrievals ride it too** (archiver#714 slice B), past their own 3 h
+(``ARCHIVER_RETRIEVAL_REAP_HORIZON``, ``retrievals.DEFAULT_REAP_HORIZON``). The
+reaper only abandons: Watcher re-issues a silent fetch itself. The same pass
+closes rows whose bytes were kept or expired without a fact reaching them, then
+sends queued rows, which is what retries a refused one.
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ from src.core.services import (
     media_preservation,
     persist_issuance,
     processing_requests,
+    retrievals,
 )
 from src.core.services.replication_writeback import DEFAULT_REAP_HORIZON, reap_open_commands
 
@@ -128,7 +135,7 @@ async def sweep_once(
     capture_horizon: timedelta = capture.DEFAULT_REAP_HORIZON,
     media_horizon: timedelta = media_preservation.DEFAULT_REAP_HORIZON,
 ) -> int:
-    """One pass over the four command families. Returns how many *replication*
+    """One pass over every command family. Returns how many *replication*
     commands were abandoned; the persist and capture halves log their own counts.
 
     One session and transaction each: a defect in a newer half must not roll
@@ -156,7 +163,22 @@ async def sweep_once(
         await _sweep_processing(session_factory)
     except Exception:
         logger.exception("Processing reaper sweep failed; replication reaping unaffected")
+    try:
+        await _sweep_retrievals(session_factory)
+    except Exception:
+        logger.exception("Retrieval reaper sweep failed; replication reaping unaffected")
     return reaped
+
+
+async def _sweep_retrievals(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """Abandon silent retrievals, settle unreported ones, then send what is queued."""
+    async with session_factory() as session:
+        abandoned = await retrievals.reap_open_retrievals(session)
+        await session.commit()
+    if abandoned:
+        logger.warning(
+            "Abandoned silent retrievals past the horizon", extra={"abandoned": abandoned}
+        )
 
 
 async def _sweep_processing(session_factory: async_sessionmaker[AsyncSession]) -> None:

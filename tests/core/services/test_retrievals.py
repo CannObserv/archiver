@@ -43,7 +43,7 @@ from src.core.tools.update_info_source_specs import update_info_source_specs
 pytestmark = pytest.mark.asyncio
 
 ON = {rt.ISSUANCE_ENV: "1"}
-SPEC = {"schema_version": 1, "extraction": {"algorithm": "full_page"}}
+SPEC = {"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}
 DIGEST = "d" * 64
 
 
@@ -51,8 +51,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+async def _domain(session, host: str) -> Domain | None:
+    return (await session.execute(select(Domain).where(Domain.name == host))).scalar_one_or_none()
+
+
 async def _source(session, *, host: str = "a.example", specs: list | None = None) -> InfoSource:
-    if await session.get(Domain, host) is None:
+    if await _domain(session, host) is None:
         session.add(Domain(name=host))
         await session.flush()
     source = InfoSource(
@@ -303,12 +307,7 @@ async def test_a_spec_edit_alone_queues_nothing(session):
     await update_info_source_specs(
         session,
         info_source_id=source.info_source_id,
-        source_specs=[
-            {
-                "schema_version": 1,
-                "extraction": {"algorithm": "css", "selector": "main"},
-            }
-        ],
+        source_specs=[{**SPEC, "extraction": {"algorithm": "css", "selector": "main"}}],
     )
 
     assert len(await _rows(session, item)) == 1
@@ -386,7 +385,7 @@ async def test_an_announcement_never_acknowledged_stops_holding_the_row(session)
 async def test_a_suspended_host_waits_without_taking_a_slot(session):
     held, _ = await _bound(session, host="a.example")
     behind, _ = await _bound(session, host="b.example")
-    domain = await session.get(Domain, "a.example")
+    domain = await _domain(session, "a.example")
     domain.is_active = False
     await session.flush()
 

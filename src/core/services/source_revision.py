@@ -29,6 +29,7 @@ from src.core.models import ChangesOutboxRow, InfoItemSource, InfoSource, Source
 from src.core.services.capture import capture_for_revision
 from src.core.services.persist_issuance import issue_persist
 from src.core.services.replication_issuance import issue_for_revision
+from src.core.services.retrievals import on_observation
 from src.core.spec_match import (
     NOT_COMPARED,
     SUPERSEDED,
@@ -282,6 +283,9 @@ async def record_revision(
             # persist an unpersisted revision. A redelivery refreshes nothing.
             await issue_persist(session, row)
 
+    # New revision or not: a fetch that found the same text still answers a
+    # retrieval (archiver#714). Last, so bytes already kept read as kept.
+    await on_observation(session, row, command_id=facts.command_id, captured_at=facts.captured_at)
     return row, inserted
 
 

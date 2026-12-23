@@ -21,6 +21,7 @@ from src.core.models.pm_organization import PmOrganization
 from src.core.models.processing_request import ProcessingCommand, ProcessingRequest
 from src.core.models.rep_spec import RepSpec
 from src.core.models.replication_command import ReplicationCommand
+from src.core.models.retrieval import Retrieval
 from src.core.models.revoked_info_item import RevokedInfoItem
 from src.core.models.source_revision import SourceRevision
 from src.core.models.temporal_profile import TemporalProfile
@@ -54,6 +55,7 @@ __all__ = [
     "ProcessingRequest",
     "RepSpec",
     "ReplicationCommand",
+    "Retrieval",
     "RevokedInfoItem",
     "SourceRevision",
     "TemporalProfile",
