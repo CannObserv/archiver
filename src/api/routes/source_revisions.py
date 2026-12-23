@@ -1,4 +1,4 @@
-"""POST /source-revisions and PATCH /source-revisions/{id} route handlers."""
+"""``/source-revisions`` route handlers: record one, read one, patch its cache fields."""
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from src.api.schemas.source_revision import (
     SourceRevisionCreate,
     SourceRevisionOut,
 )
+from src.api.schemas.types import ULIDStr
 from src.api.scopes import requires
 from src.api.serializers import source_revision_to_out
 from src.core.models import SourceRevision
@@ -116,6 +117,23 @@ async def create_source_revision(
     file = await load_revision_file(session, row)
     await session.commit()
     return source_revision_to_out(row, file)
+
+
+@router.get(
+    "/{source_revision_id}", response_model=SourceRevisionOut, openapi_extra=requires("read")
+)
+async def get_source_revision(
+    source_revision_id: ULIDStr,
+    session: AsyncSession = Depends(get_db_session),
+) -> SourceRevisionOut:
+    """Read one SourceRevision, with its kept ``file`` (archiver#714).
+
+    **404** when there is no such SourceRevision.
+    """
+    rev = await session.get(SourceRevision, ULID.from_str(source_revision_id))
+    if rev is None:
+        raise_envelope(404, "lookup", "source_revision not found")
+    return source_revision_to_out(rev, await load_revision_file(session, rev))
 
 
 @router.patch(

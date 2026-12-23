@@ -20,6 +20,7 @@ from src.api.schemas.processing_request import (
     ProcessInputOut,
 )
 from src.api.schemas.rep_spec import RepSpecOut
+from src.api.schemas.retrieval import RetrievalOut
 from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
 from src.core.models import (
     FetchDiscontinuityRow,
@@ -37,6 +38,7 @@ from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
 from src.core.services.media_preservation import PreservationView
 from src.core.services.processing_requests import RequestView
+from src.core.services.retrievals import RetrievalView
 from src.core.services.revision_file import RevisionFile
 
 
@@ -89,6 +91,28 @@ def media_preservation_to_out(v: PreservationView) -> MediaPreservationOut:
         created_at=p.created_at,
         issued_at=p.issued_at,
         closed_at=p.closed_at,
+    )
+
+
+def retrieval_to_out(v: RetrievalView) -> RetrievalOut:
+    """Serialise a retrieval and the file it kept, if any (archiver#714)."""
+    r = v.retrieval
+    return RetrievalOut(
+        retrieval_id=str(r.retrieval_id),
+        info_item_id=str(r.info_item_id),
+        info_source_id=str(r.info_source_id),
+        state=r.state,
+        reason=r.reason,
+        detail=r.detail,
+        http_status=r.http_status,
+        command_id=r.command_id,
+        created_at=r.created_at,
+        issued_at=r.issued_at,
+        next_attempt_at=r.next_attempt_at,
+        retrieved_at=r.retrieved_at,
+        closed_at=r.closed_at,
+        source_revision_id=str(r.source_revision_id) if r.source_revision_id else None,
+        file=None if v.file is None else kept_file_to_out(v.file),
     )
 
 
