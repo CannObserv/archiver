@@ -740,13 +740,13 @@ async def test_the_reaper_catches_up_a_kept_revision(session, monkeypatch):
     assert (await _row(session, item)).state == "kept"
 
 
+async def _broken(*_args, **_kwargs):
+    raise RuntimeError("defect")
+
+
 async def test_a_retrieval_defect_never_costs_the_revision(session, monkeypatch):
     item, source, _ = await _requested(session, monkeypatch)
-
-    async def _broken(*_args, **_kwargs):
-        raise RuntimeError("defect")
-
-    monkeypatch.setattr(rt, "dispatch", _broken)
+    monkeypatch.setattr(rt, "_locked", _broken)
 
     revision, inserted = await record_revision(session, _facts(source, fetched=_now()))
     await session.commit()
@@ -754,6 +754,34 @@ async def test_a_retrieval_defect_never_costs_the_revision(session, monkeypatch)
     assert inserted is True
     assert await session.get(SourceRevision, revision.source_revision_id) is not None
     assert (await _row(session, item)).state == "requested"
+
+
+async def test_a_failed_dispatch_never_costs_the_answer(session, monkeypatch):
+    item, source, _ = await _requested(session, monkeypatch)
+    monkeypatch.setattr(rt, "dispatch", _broken)
+
+    await record_revision(session, _facts(source, fetched=_now()))
+
+    assert (await _row(session, item)).state == "retrieved"
+
+
+async def test_a_failed_dispatch_never_costs_the_failure(session, monkeypatch):
+    item, _, row = await _requested(session, monkeypatch)
+    monkeypatch.setattr(rt, "dispatch", _broken)
+
+    attempt = row.issued_at + timedelta(minutes=1)
+    await apply_watch_status(session, _status(item, last_attempt_at=attempt))
+
+    assert (await _row(session, item)).state == "failed"
+
+
+async def test_a_failed_dispatch_never_costs_the_requeue(session, monkeypatch):
+    item, _, row = await _requested(session, monkeypatch)
+    monkeypatch.setattr(rt, "dispatch", _broken)
+
+    await _reject(session, row, "fetch_open")
+
+    assert (await _row(session, item)).state == "queued"
 
 
 async def test_a_fetch_issued_in_the_asks_own_millisecond_answers_it(session):

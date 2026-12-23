@@ -51,9 +51,12 @@ break-glass, which Archiver can't see: it holds every row on the host for
 
 **A defect here never costs the fact.** Every ``on_*`` runs inside a transaction
 that records something else (a revision, a persist, a status, a rejection), so each
-is contained in a savepoint: an error is logged and that write stands. The reaper
-settles what was missed. Queueing is not contained: a registration that silently
-kept nothing is the defect this exists to remove.
+is contained in a savepoint: an error is logged and that write stands. The dispatch
+that follows has its own (:func:`_fill_slots`), so failing to send the next row never
+undoes the answer; the reaper sends it. The reaper also catches up a missed persist,
+but not a missed answer: that row is abandoned at the horizon. Queueing is not
+contained: a registration that silently kept nothing is the defect this exists to
+remove.
 
 **Locks.** Facts lock their rows in id order, then :func:`dispatch` takes the advisory
 lock last and waits on nothing after it: rows and items another transaction holds
@@ -500,6 +503,12 @@ def _contained[**P](
 
 
 @_contained
+async def _fill_slots(session: AsyncSession) -> None:
+    """:func:`dispatch` after a fact, contained apart from what the fact recorded."""
+    await dispatch(session)
+
+
+@_contained
 async def on_observation(
     session: AsyncSession,
     revision: SourceRevision,
@@ -551,7 +560,7 @@ async def on_observation(
             _close(row, STATE_KEPT)
     await session.flush()
     if freed:
-        await dispatch(session)
+        await _fill_slots(session)
 
 
 @_contained
@@ -594,7 +603,7 @@ async def on_status(
         return
     if row.state == STATE_QUEUED:
         if newly_applied:
-            await dispatch(session)
+            await _fill_slots(session)
         return
     if (
         state.health != "error"
@@ -605,7 +614,7 @@ async def on_status(
     row.http_status = state.health_status_code
     _fail(row, state.health_reason or "error")
     await session.flush()
-    await dispatch(session)
+    await _fill_slots(session)
 
 
 @_contained
@@ -633,7 +642,7 @@ async def on_rejection(session: AsyncSession, fact: CheckRejectedEvent) -> None:
         row.requeues += 1
         _requeue(row, fact.reason, until=now + retry_delay(row.requeues))
     await session.flush()
-    await dispatch(session)
+    await _fill_slots(session)
 
 
 # --- the reaper ---
