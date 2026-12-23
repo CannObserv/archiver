@@ -184,7 +184,7 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 2. **Watcher** drops the `paused` refusal (watcher#540). Independent of 1.
 3. **Processor** adopts the co-core release (processor#245). It must be live before Archiver accepts
    `raw_bytes`; otherwise such a check fails as `extraction_error`.
-4. **Watcher** adopts it as well, for the file types it adds (D1). Before the switch and the
+4. **Watcher** adopts it as well (watcher#541), for the file types it adds (D1). Before the switch and the
    backfill, not before `raw_bytes` is accepted.
 5. **Archiver** ships its slices, then the switch.
 6. **The CLI's backfill** starts after the switch, and after broker's answer on size (draft below).
@@ -198,7 +198,7 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 | C | The three retrieval routes and `GET /source-revisions/{id}`, SDK wrappers, `docs/RETRIEVAL.md`, API and schema docs | A, B |
 | D | Dashboard: say "watching", not "paused", where that is meant; the Item's retrieval state; Check now on an unwatched Item, refused when archived | B; Check now needs Watcher live |
 | E | `raw_bytes` in the source-spec schema, its list rule, preview and docs; the co-core pin | Processor live |
-| F | Switch on, and the acceptance run below | C, E, watcher#540 live, Watcher on the co-core release |
+| F | Switch on, and the acceptance run below | C, E, watcher#540 and watcher#541 live |
 
 **Acceptance (F), in production with the operator's go:** an unwatched PDF, a scan and a Word
 file each reach `kept`, and each digest is in `co-gcs-replicator`, which Processor reads; a repeat POST returns 200 with
@@ -210,7 +210,7 @@ schedule is unchanged. The PDF also discharges #490's first row.
 | Repo | Work |
 |---|---|
 | cannobserv | cannobserv#914 |
-| Watcher | watcher#540; adopting the co-core release is not asked for yet |
+| Watcher | watcher#540; watcher#541 (adopt the co-core release) |
 | Processor | processor#245 |
 | Broker | No new stream, group or grant. The draft below asks about size only. |
 | Replicator | **None, so no draft.** Fetch and persist are used as they are. |
