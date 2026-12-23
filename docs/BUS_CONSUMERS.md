@@ -54,6 +54,8 @@ Watcher observes; the registry decides. Per message:
    transaction**, so `source_revision_captured` reaches `info.changes` with
    semantics unchanged for existing subscribers. The event is Archiver's own
    fact, keyed as it always was on `source_revision_id`.
+   New row or not, the observation also answers any retrieval of the source whose ask its
+   fetch came after (archiver#714; `Retrieval` in [SCHEMA_BUS.md](SCHEMA_BUS.md)).
 4. The message is acked **after** the commit. A crash in between redelivers and
    the retry is idempotent; the other order would lose a revision.
 
@@ -162,7 +164,9 @@ recorded; the command closes **only** when `terminal` is true.
 - **Correlate on `command_id` only.** Neither fact carries a revision or source
   id, because the stored object belongs to its digest. A success stamps
   `persisted_at` on **every** row carrying the digest in the command's store
-  (archiver#380 D4, `permanent_store`), whichever of them occasioned it.
+  (archiver#380 D4, `permanent_store`), whichever of them occasioned it. In the
+  revisions' store it also marks the answered retrievals of those bytes `kept`
+  (archiver#714).
 - **`persisted_at` is a minimum.** `occurred_at` is a publish time, an upper
   bound on the write, and redeliveries or later commands re-emit with later
   stamps. Each success lowers it or leaves it; arrival order does not matter.
@@ -423,5 +427,10 @@ verbatim as non-healthy); next-due derives from `last_attempt_at` +
 detector, aged from `info_items.announced_at` with a 15-minute alert threshold
 (`src/dashboard/watch_panel.py`).
 
+A frame also moves the item's open retrieval (archiver#714): the first ack of a newer
+generation releases a queued one, and an `error` whose attempt is later than its command
+fails a sent one.
+
 **Nothing here may block a registry write** - this is observability and drift
-detection; a stale or absent status row degrades the panel only.
+detection. A stale or absent status row degrades the panel, and holds a queued
+retrieval until 15 minutes after its announcement.
