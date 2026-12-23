@@ -43,6 +43,8 @@ Refusals are `kind: "domain"`, with the code in `errors[].code`; nothing is writ
 - **An answer comes before a refusal.** A kept file still answers 200 on an archived item, and an
   open retrieval is returned even while something holds it.
 - **Registration is never refused.** On a suspended host its retrieval waits.
+- **A 200 may carry an older file.** It is the item's last retrieval, not the source's newest
+  revision: a scheduled check may have kept a newer file since. `refresh` fetches the current one.
 - **Only the active source.** For a dead link, replace the primary source
   (`PUT /info-items/{id}/primary-source`); that queues a retrieval of the new one.
 

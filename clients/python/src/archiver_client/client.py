@@ -535,8 +535,9 @@ class ArchiverClient:
 
         Watched or not. Registering an item asks already, so this is for asking
         again. Returns a new retrieval, or the one that already answers: open,
-        fetched or kept (with ``refresh``, only an open one). Poll
-        :meth:`get_retrieval` for the outcome. Raises ``ValidationError`` for a
+        fetched or kept (with ``refresh``, only an open one). A kept one's file can be
+        older than the latest scheduled check's; ``refresh`` fetches the current one.
+        Poll :meth:`get_retrieval` for the outcome. Raises ``ValidationError`` for a
         refusal (``errors[0]["code"]``: ``no_source``, ``not_extracted``,
         ``item_archived``, ``domain_suspended``), ``NotFound`` for no item.
         """

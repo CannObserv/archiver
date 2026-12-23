@@ -117,7 +117,8 @@ def sync_detailed(
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
     - **200**: no fetch is needed. An open retrieval of this source, or one already
       fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one.
+      With ``refresh``, only an open one. The file can be older than the latest
+      scheduled check's: ``refresh`` fetches the current one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -164,7 +165,8 @@ def sync(
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
     - **200**: no fetch is needed. An open retrieval of this source, or one already
       fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one.
+      With ``refresh``, only an open one. The file can be older than the latest
+      scheduled check's: ``refresh`` fetches the current one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -206,7 +208,8 @@ async def asyncio_detailed(
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
     - **200**: no fetch is needed. An open retrieval of this source, or one already
       fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one.
+      With ``refresh``, only an open one. The file can be older than the latest
+      scheduled check's: ``refresh`` fetches the current one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
@@ -251,7 +254,8 @@ async def asyncio(
     - **202**: a new retrieval, ``queued`` or, with a free slot, ``requested``.
     - **200**: no fetch is needed. An open retrieval of this source, or one already
       fetched or kept; a source kept before retrievals existed answers ``kept``.
-      With ``refresh``, only an open one.
+      With ``refresh``, only an open one. The file can be older than the latest
+      scheduled check's: ``refresh`` fetches the current one.
     - **404**: no such InfoItem.
     - **422** with the refusal's code: ``no_source``, ``not_extracted`` (the source has
       no specs), ``item_archived``, ``domain_suspended``. A 200 comes first: a kept
