@@ -74,7 +74,7 @@ when it was captured, and the same `file`.
 
 ## When it is sent, and what holds it
 
-At most 4 are open at once and 2 per host, oldest first. A queued one waits while its host is
+At most 4 are sent and unanswered at once, 2 per host, oldest first. A queued one waits while its host is
 suspended, its item archived, its source's specs `[]`, another check of the item open, or until
 Watcher has applied the item's latest announcement (15 minutes at most). The settings:
 [ENVIRONMENT_BUS.md](ENVIRONMENT_BUS.md).
