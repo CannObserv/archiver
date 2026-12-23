@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from src.core.models import InfoSource, PersistCommand, SourceRevision
+from src.core.services import revision_file
 from src.core.services.revision_file import load_revision_file, media_type_mismatch
 
 DIGEST = "d" * 64
@@ -157,3 +158,15 @@ def test_mismatch_names_both_types(url, served, expected):
 )
 def test_no_mismatch(url, served):
     assert media_type_mismatch(url, served) is None
+
+
+def test_two_types_with_no_extractor_are_not_one_kind(monkeypatch):
+    """co-core may name an extension before any extractor reads it (cannobserv#914's .docx)."""
+    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    monkeypatch.setattr(revision_file, "extension_media_type", lambda url: docx)
+
+    message = media_type_mismatch("https://e.com/a.docx", "image/png")
+
+    assert message is not None
+    assert docx in message and "image/png" in message
+    assert media_type_mismatch("https://e.com/a.docx", docx) is None

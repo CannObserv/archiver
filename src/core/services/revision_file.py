@@ -74,7 +74,8 @@ def media_type_mismatch(url: str, served: str | None) -> str | None:
     whose extension implies none contradict nothing.
 
     Looked up in the extractor map rather than through ``extractor_for_essence``,
-    whose HTML default would read an image at a ``.html`` URL as HTML.
+    whose HTML default would read an image at a ``.html`` URL as HTML. Two types
+    missing from the map share nothing, so they are not one kind.
     """
     expected = extension_media_type(url)
     essence = media_type_essence_of(served)
@@ -82,6 +83,7 @@ def media_type_mismatch(url: str, served: str | None) -> str | None:
         return None
     if essence == expected:
         return None
-    if EXTRACTOR_BY_ESSENCE.get(expected) is EXTRACTOR_BY_ESSENCE.get(essence):
+    extractor = EXTRACTOR_BY_ESSENCE.get(expected)
+    if extractor is not None and extractor is EXTRACTOR_BY_ESSENCE.get(essence):
         return None
     return f"the URL's extension implies {expected}, but the origin served {essence}"
