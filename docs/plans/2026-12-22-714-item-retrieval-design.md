@@ -1,7 +1,7 @@
 ---
 title: Retrieval, separate from watching - keep the bytes of every registered Item
 date: 2026-12-22
-status: proposed
+status: approved 2026-12-23
 issue: archiver#714 (design only)
 ---
 
@@ -72,7 +72,7 @@ so change detection, revisions and persistence all work unmodified:
   order and the first with text wins, so a normal PDF is compared by its text and a scan by its
   bytes;
 - for that to work on Word files, co-core must return *nothing* for known binary types under
-  `full_page`, instead of HTML garbage (draft 1). No production source is affected: all are
+  `full_page`, instead of HTML garbage (cannobserv#914). No production source is affected: all are
   `text/html` or `text/xml` [measured];
 - **`raw_bytes` may only follow `full_page`, or stand alone.** After a `css`, `xpath` or
   `jsonpath` spec it would hide a selector that has stopped matching.
@@ -87,7 +87,7 @@ The cost: some sites build a slightly different PDF on each download, so a *watc
 | **Watching** | whether Watcher checks on a schedule | `watch_active` |
 | **Retrieval** | whether one fetch happens | a retrieval row (D3), or an operator's Check now |
 
-- **Watcher drops its `paused` refusal** for `info.watch-check` (draft 2). A check is a single
+- **Watcher drops its `paused` refusal** for `info.watch-check` (watcher#540). A check is a single
   retrieval, so the schedule flag has no say in it. This reverses the CannObserv/watcher#371
   decision. Only the pre-flight and the scheduler read the flag; once a fetch is issued, a
   paused Item's result is processed normally [traced].
@@ -176,12 +176,12 @@ count as a mismatch (`text/xml` and RSS), nor do uninformative ones
 
 ## Rollout
 
-1. **cannobserv** releases `raw_bytes` (draft 1).
-2. **Watcher** drops the `paused` refusal (draft 2). Independent of 1.
-3. **Processor** adopts the co-core release (draft 3). It must be live before Archiver accepts
+1. **cannobserv** releases `raw_bytes` (cannobserv#914).
+2. **Watcher** drops the `paused` refusal (watcher#540). Independent of 1.
+3. **Processor** adopts the co-core release (processor#245). It must be live before Archiver accepts
    `raw_bytes`; otherwise such a check fails as `extraction_error`.
 4. **Archiver** ships its slices, then the switch.
-5. **The CLI's backfill** starts after the switch, and after broker's answer on size (draft 4).
+5. **The CLI's backfill** starts after the switch, and after broker's answer on size (draft below).
 
 **Archiver's slices** (each its own PR; also on #714):
 
@@ -203,8 +203,10 @@ schedule is unchanged. The PDF also discharges #490's first row.
 
 | Repo | Work |
 |---|---|
-| cannobserv, Watcher, Processor | Drafts 1-3 |
-| Broker | No new stream, group or grant. Draft 4 asks about size only. |
+| cannobserv | cannobserv#914 |
+| Watcher | watcher#540 |
+| Processor | processor#245 |
+| Broker | No new stream, group or grant. The draft below asks about size only. |
 | Replicator | **None, so no draft.** Fetch and persist are used as they are. |
 
 The task expected drafts for cannobserv, broker and Replicator. D1 moved the work from
@@ -241,72 +243,7 @@ traffic; they are settings.
 
 ---
 
-## Draft 1: cannobserv (not posted; needs the operator's consent)
-
-> **Source specs: a `raw_bytes` algorithm, and no HTML fallback for known binary types**
->
-> Archiver will keep the bytes of every registered document through the normal watch path
-> (CannObserv/archiver#714, design `docs/plans/2026-12-22-714-item-retrieval-design.md`). Two
-> kinds of file fail there today: a PDF with no text layer extracts to `b""`, so Watcher fails
-> the check and the bytes expire; and a `.docx` goes to `HtmlExtractor` and yields garbage.
->
-> **1. `extraction.algorithm: "raw_bytes"`.** One chunk whose text is `sha256:<hex>`, the digest
-> of the input. Empty input yields no text. It applies to every essence, so it has to be chosen
-> from the spec before `extractor_for_essence` picks by type. `selector`, `ignore_selectors` and
-> `include_description` are refused with it. `output_digest == content_fingerprint` still holds,
-> and `spec_fingerprint` needs no change.
->
-> **2. Known binary types yield no text instead of HTML garbage** under `full_page`: Word and
-> PowerPoint (old and new formats), zip, and images. Unknown types keep today's HTML default.
-> Add `.doc`, `.docx`, `.ppt` and `.pptx` to `_EXTENSION_MEDIA_TYPES`, because origins often
-> serve them as `application/octet-stream`.
->
-> With both, `[full_page, raw_bytes]` compares a document by its text when it has any and by its
-> bytes when it doesn't.
->
-> **Blast radius:** Archiver's production sources are all `text/html` or `text/xml` (measured
-> 2026-12-22), so no stored fingerprint moves.
->
-> **Also:** `docs/change_bus/watch.md` and `CheckRejectionReason`: Watcher will stop sending
-> `paused`. Keep the token.
->
-> **Order:** Processor adopts the release before Archiver's schema accepts `raw_bytes`
-> (`extraction_config_from_spec`'s mirror obligation).
-
-## Draft 2: Watcher (not posted; needs the operator's consent)
-
-> **`info.watch-check`: stop refusing a check on an inactive item**
->
-> Archiver is separating retrieval (one fetch) from watching (the schedule):
-> CannObserv/archiver#714, design `docs/plans/2026-12-22-714-item-retrieval-design.md`. A
-> `watch_check` asks for one fetch, so `is_active=false` shouldn't refuse it. This reverses that
-> part of #371, by operator decision on 2026-12-22.
->
-> **Change:** remove the `PAUSED` branch from `preflight_check`. Keep `domain_suspended`,
-> `no_url`, `fetch_open` and `unknown_item`. The scheduler still skips inactive items.
->
-> **Please confirm, or correct:** read at `8f09acca`, only `schedule_tick`,
-> `check_watched_item` and `preflight_check` gate on `is_active`, so an inactive item's fetch is
-> applied, recorded and announced as any other, and its status is republished on completion.
->
-> **Archived items** also reach you as inactive. Archiver won't send checks for those.
->
-> **Load:** at most 4 retrieval checks open at once, 2 per host. No wire change. Archiver keeps
-> its switch off until you say this is live.
-
-## Draft 3: Processor (not posted; needs the operator's consent)
-
-> **Adopt the co-core release carrying `raw_bytes`**
->
-> `extract` needs to honour `extraction.algorithm: "raw_bytes"` (cannobserv#<ask>), which is
-> chosen from the spec rather than from `media_type`. Known binary types also start returning
-> empty under `full_page`.
->
-> **Done when:** a scan under `raw_bytes` stores `sha256:<hex>`; a `.docx` under `full_page`
-> reports `empty`; existing parity goldens don't move; and it is live. Archiver accepts the
-> algorithm only after that (CannObserv/archiver#714, slice E).
-
-## Draft 4: Broker (not posted; needs the operator's consent, and the CLI's count first)
+## Draft: Broker (not posted; needs the CLI's count, then the operator's consent)
 
 > **Heads-up: `info.registry` and `info.watch-status` may grow by thousands of items**
 >
