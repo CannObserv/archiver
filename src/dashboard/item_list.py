@@ -16,8 +16,12 @@ panel reads, and the first rule that matches wins:
    active binding, or a source without ``source_specs``
    (``announceable_specs_clause``). It is judged before the status row, which can
    outlive the fact it describes;
-4. ``not_watched``: nothing is checked on a schedule - the item's own choice, or
-   Watcher's applied one (a start in flight). It can still be retrieved (#714);
+4. ``retrieval_failed``, then ``not_watched``: nothing is checked on a schedule -
+   the item's own choice, or Watcher's applied one (a start in flight). It can still
+   be retrieved (#714), and its health is as old as its last fetch, so the active
+   source's latest retrieval ending ``failed`` or ``abandoned`` is named here. A
+   later fetch that Watcher reports ``ok`` clears it: Check now, the dashboard's
+   retry, writes no retrieval;
 5. ``no_status``: announced, but Watcher has never reported;
 6. ``ok``, ``unchecked`` or ``unhealthy``: the health Watcher reported. ``"ok"``
    is the only healthy value. NULL and ``"unknown"`` read as not checked yet.
@@ -44,10 +48,12 @@ from src.core.models import (
     InfoItemIdentifier,
     InfoItemSource,
     InfoSource,
+    Retrieval,
     SourceRevision,
     WatchStatus,
 )
 from src.core.services.registry_announcement import announceable_specs_clause
+from src.core.services.retrievals import STATE_ABANDONED, STATE_FAILED
 from src.core.url_canonicalization import canonicalize_url
 from src.dashboard.text_filter import free_text
 
@@ -59,6 +65,7 @@ if TYPE_CHECKING:
 #: Keys in sort rank: ascending is what needs attention first.
 STATUS_KEYS: tuple[str, ...] = (
     "unhealthy",
+    "retrieval_failed",
     "no_status",
     "unchecked",
     "not_watching",
@@ -73,6 +80,7 @@ STATUS_RANK: dict[str, int] = {key: rank for rank, key in enumerate(STATUS_KEYS)
 #: its filter label.
 STATUS_LABELS: dict[str, str] = {
     "unhealthy": "not healthy",
+    "retrieval_failed": "retrieval failed",
     "no_status": "no status",
     "unchecked": "not checked yet",
     "not_watching": "nothing to fetch",
@@ -86,10 +94,48 @@ STATUS_LABELS: dict[str, str] = {
 _LEGACY_STATUS = {"paused": "not_watched"}
 STATUS_BADGES: dict[str, str] = {
     "unhealthy": "danger",
+    "retrieval_failed": "danger",
     "archived": "warning",
     "host_archived": "warning",
     "ok": "success",
 }
+
+
+#: The retrieval states that ended with no file (archiver#714).
+_NOT_KEPT = (STATE_FAILED, STATE_ABANDONED)
+
+
+def _retrieval_failed_expr() -> ColumnElement[bool]:
+    """Whether the active source's latest retrieval failed, with no good fetch since.
+
+    NULL with no retrieval. ``retrievals.latest_for_source``'s row, as a subquery.
+    """
+    fetched_since = and_(
+        WatchStatus.health == "ok", WatchStatus.last_observed_at > Retrieval.closed_at
+    )
+    return (
+        select(and_(Retrieval.state.in_(_NOT_KEPT), ~func.coalesce(fetched_since, False)))
+        .where(
+            Retrieval.info_item_id == InfoItem.info_item_id,
+            Retrieval.info_source_id == InfoItemSource.info_source_id,
+        )
+        .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
+        .limit(1)
+        .correlate(InfoItem, InfoItemSource, WatchStatus)
+        .scalar_subquery()
+    )
+
+
+def _retrieval_failed(retrieval: Retrieval | None, status: WatchStatus | None) -> bool:
+    """``_retrieval_failed_expr`` over loaded rows."""
+    if retrieval is None or retrieval.state not in _NOT_KEPT:
+        return False
+    return not (
+        status is not None
+        and status.health == "ok"
+        and status.last_observed_at is not None
+        and status.last_observed_at > retrieval.closed_at
+    )
 
 
 def status_expr() -> ColumnElement[str]:
@@ -101,7 +147,7 @@ def status_expr() -> ColumnElement[str]:
         (~announceable_specs_clause(), "not_watching"),
         (
             or_(InfoItem.watch_active.is_(False), WatchStatus.applied_active.is_(False)),
-            "not_watched",
+            case((_retrieval_failed_expr(), "retrieval_failed"), else_="not_watched"),
         ),
         (WatchStatus.info_item_id.is_(None), "no_status"),
         (WatchStatus.health == "ok", "ok"),
@@ -110,11 +156,18 @@ def status_expr() -> ColumnElement[str]:
     )
 
 
-def status_from_watch(watch: WatchPanelContext, host: Domain | None) -> str:
+def status_from_watch(
+    watch: WatchPanelContext,
+    host: Domain | None,
+    *,
+    status: WatchStatus | None,
+    retrieval: Retrieval | None,
+) -> str:
     """The same ladder, read off the panel's context: ``status_expr``'s reference.
 
     ``host`` tells an archived host from a paused one; the context names only
-    that it is suspended (``suspended_by``).
+    that it is suspended (``suspended_by``). ``retrieval`` is the active source's
+    latest, which the panel doesn't read.
     """
     if watch["archived"]:
         return "archived"
@@ -123,7 +176,7 @@ def status_from_watch(watch: WatchPanelContext, host: Domain | None) -> str:
     if watch["state"] == "not_watching":
         return "not_watching"
     if watch["desired_active"] is False or watch["applied_active"] is False:
-        return "not_watched"
+        return "retrieval_failed" if _retrieval_failed(retrieval, status) else "not_watched"
     if watch["state"] == "no_status":
         return "no_status"
     if watch["health"] == "ok":

@@ -61,14 +61,16 @@
             and stops at the drift window, so a never-reported item doesn't poll forever.
             Held back while Check now polls (#613 CR 1): both wait on the same first frame,
             and this swap landing first would cost the check its "Checked" toast. The
-            check's own watcherUpdated refresh renders this poll again if still unreported. -#}
-        {% if watch.report_polls and not (check and check.polls) %}<span id="watch-report-poll" hidden
+            check's own watcherUpdated refresh renders this poll again if still unreported.
+            A retrieval's command has no toast to lose, so it holds nothing (#714). -#}
+        {% if watch.report_polls and not (check and check.polls and not check.retrieval) %}<span id="watch-report-poll" hidden
               hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?awaiting=report"
               hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
               hx-target="#watcher-section"
               hx-swap="outerHTML"></span>{% endif %}
-        {#- archiver#485: a check in flight - badge--info, replication_state's in-flight colour. -#}
-        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
+        {#- archiver#485: a check in flight - badge--info, replication_state's in-flight colour.
+            A retrieval sends the same command, so the badge says which (#714). -#}
+        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">{{ "Retrieval in flight" if check.retrieval else "Check pending" }}</span>{% endif %}
       </span>
     </div>
     <div class="detail-grid__item">
@@ -162,7 +164,7 @@
               hx-target="#watcher-section"
               hx-swap="outerHTML"></span>{% endif %}
         {% endif %}
-        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">Check pending</span>{% endif %}
+        {% if check and check.open %}<span class="badge badge--info" style="font-size:0.7rem;margin-left:var(--space-1);">{{ "Retrieval in flight" if check.retrieval else "Check pending" }}</span>{% endif %}
       </span>
     </div>
 
@@ -215,9 +217,9 @@
         <span class="badge badge--{{ 'danger' if watch.drift.alert else 'muted' }}" style="font-size:0.65rem;">drift{% if watch.drift.age %}, {{ watch.drift.age }}{% endif %}</span>
         {#- archiver#618: re-read the section until Watcher adopts the announcement, on
             #613's report poll's terms: a 204 until then, no toast (the save toasted),
-            waits while an editor is open, held back while Check now polls, and stops
+            waits while an editor is open, held back while a clicked check polls, and stops
             when the drift line turns alert. A pending toggle has its own poll. -#}
-        {% if watch.adoption_polls and not (check and check.polls) %}<span id="watch-adoption-poll" hidden
+        {% if watch.adoption_polls and not (check and check.polls and not check.retrieval) %}<span id="watch-adoption-poll" hidden
               hx-get="/dashboard/info-items/{{ item_id }}/watcher-section?awaiting=adoption"
               hx-trigger="every {{ toggle_poll_seconds }}s [!document.querySelector('#watcher-section [x-show=editing]:not([style*=none])')]"
               hx-target="#watcher-section"

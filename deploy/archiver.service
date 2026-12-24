@@ -92,6 +92,14 @@ Environment=ARCHIVER_CAPTURE_ENABLED=1
 Environment=ARCHIVER_MEDIA_ISSUANCE=1
 Environment=ARCHIVER_PROCESSING_ISSUANCE=1
 
+# Retrievals (archiver#714): each registered item's source is fetched once, watched
+# or not, and its file kept. Sent to Watcher as check-now's command on
+# info.watch-check, at most 4 open and 2 per host, once CannObserv/watcher#540 and
+# #541 were live. Off, a retrieval is recorded `queued` and nothing is sent; a
+# scheduled check still answers one. Removing the line and redeploying turns it
+# back off; the queue then waits. Same rule as above: never in an env file.
+Environment=ARCHIVER_RETRIEVAL_ISSUANCE=1
+
 # The liveness heartbeat (archiver#297): checks in `ok` to co-archiver-live
 # (tenant co-archiver, CannObserv/status#47) every 5 min while every expected
 # bus loop is progressing; silence past the grace pages. Same rule again: the

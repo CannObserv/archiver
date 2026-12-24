@@ -52,13 +52,13 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from co_core.pure.adapters.bus.streams import INFO_WATCH_CHECK
 from co_core.pure.models.changes import CheckRejectedEvent, WatchCheckCommandEmit
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -69,6 +69,7 @@ from src.core.models import (
     InfoItem,
     InfoItemSource,
     InfoSource,
+    Retrieval,
     WatchCheckCommand,
     WatchStatus,
 )
@@ -104,7 +105,14 @@ class CheckStopped(RuntimeError):
 
 
 class CheckAlreadyOpen(RuntimeError):
-    """The item's latest command is still pending (D4)."""
+    """The item's latest command is still pending (D4).
+
+    ``retrieval``: it was sent for a retrieval, not a click (archiver#714).
+    """
+
+    def __init__(self, message: str, *, retrieval: bool = False) -> None:
+        super().__init__(message)
+        self.retrieval = retrieval
 
 
 def check_enabled(environ: Mapping[str, str] = os.environ) -> bool:
@@ -136,6 +144,8 @@ class CheckState:
     health: str | None = None
     health_reason: str | None = None
     health_status_code: int | None = None
+    #: Sent for a retrieval, so nobody clicked and nobody waits on it (archiver#714).
+    retrieval: bool = False
 
     @property
     def open(self) -> bool:
@@ -198,7 +208,12 @@ async def current_state(
     if command is None:
         return None
     status = await session.get(WatchStatus, info_item_id, populate_existing=True)
-    return check_state(command, status, now=now, timeout=timeout)
+    # Not a null ``requested_by``: that is also a click by a user since deleted.
+    retrieval = await session.scalar(
+        select(exists().where(Retrieval.command_id == command.command_id))
+    )
+    state = check_state(command, status, now=now, timeout=timeout)
+    return replace(state, retrieval=bool(retrieval))
 
 
 async def request_check(
@@ -227,7 +242,9 @@ async def request_check(
     now = datetime.now(UTC)
     state = await current_state(session, info_item_id, now=now, timeout=check_timeout(environ))
     if state is not None and state.open:
-        raise CheckAlreadyOpen(f"check {state.command_id} is still pending")
+        raise CheckAlreadyOpen(
+            f"check {state.command_id} is still pending", retrieval=state.retrieval
+        )
     return issue_check(session, info_item_id, requested_by=requested_by, now=now)
 
 

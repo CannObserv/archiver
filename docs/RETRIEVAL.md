@@ -7,9 +7,9 @@ Watcher checks on a schedule. Design:
 `src/core/services/retrievals.py`, whose docstring holds the internal rules. Table:
 [SCHEMA_BUS.md](SCHEMA_BUS.md), `Retrieval`. Routes and SDK wrappers: [API.md](API.md).
 
-**Not switched on yet.** Until `ARCHIVER_RETRIEVAL_ISSUANCE` is set in `deploy/archiver.service`
-(slice F), a retrieval is recorded `queued` and nothing is sent. Watcher's scheduled checks still
-answer the ones on watched items.
+**Sent only where `ARCHIVER_RETRIEVAL_ISSUANCE` is on**: `deploy/archiver.service` sets it, and
+nothing else may. Elsewhere, the dev server included, a retrieval is recorded `queued` and nothing
+is sent. Watcher's scheduled checks still answer the ones on watched items.
 
 ## What queues one
 
@@ -108,11 +108,23 @@ With no retrieval it says "No retrieval recorded", which **doesn't mean nothing 
 from before retrievals existed have none, and scheduled checks keep files too (Revision History). For the same reason a `kept` one isn't always the newest file. A source with `[]` specs reads
 "Not extracted" and links to the Media section.
 
+**In the Watcher panel** its command is a check, so while one is in flight Health reads
+`Retrieval in flight` and **Check now** is disabled: the same source isn't fetched twice. The panel
+refreshes when it ends, with no toast, since nobody clicked
+([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)).
+
+**In the list**, an item that isn't watched reads **retrieval failed** when its active source's
+latest retrieval is `failed` or `abandoned`
+([INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md#the-lists-status)). The dashboard's retry is Check now:
+it records no retrieval, but a good fetch clears the word.
+
 ## Known limits
 
 - **A document needs `[full_page, raw_bytes]`** ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)). Under
   `full_page` alone a file with no readable text (a scan, a Word file, a zip, an image) gives no
   revision, so it is never kept.
+- **Leave `ignore_selectors` out of a document's `full_page` spec.** They apply to HTML only. On a
+  Word file, a zip or an image the spec is refused with an error, so `raw_bytes` is never reached.
 - **A file `full_page` fails on never reaches `raw_bytes`:** a corrupt or password-protected PDF,
   or a CSV that isn't UTF-8, is an `extraction_error`. Give that source `raw_bytes` alone.
 - **On a watched source `raw_bytes` can report changes that aren't real**: some sites build a

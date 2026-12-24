@@ -8,7 +8,8 @@ the Health cell show, and decides what the control's poll answers.
 **One toast per command, from the poll alone (#485).** The poll's URL carries
 the command and rung the page last rendered; ``poll_answer`` toasts only when
 that same command now stands on a different rung. A section render, a reload
-or a GET without those params renders the rung and never replays its toast.
+or a GET without those params renders the rung and never replays its toast. A
+command sent for a retrieval (archiver#714) refreshes the section and says nothing.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ class CheckView(TypedDict):
     kind: str
     command_id: str
     open: bool
+    retrieval: bool
     polls: bool
     poll_seconds: int
     requested_ago: str | None
@@ -71,6 +73,7 @@ def check_view(state: CheckState | None, *, now: datetime, timeout: timedelta) -
         kind=state.kind,
         command_id=state.command_id,
         open=state.open,
+        retrieval=state.retrieval,
         polls=state.open or watching,
         poll_seconds=POLL_SECONDS if state.open else NO_ANSWER_POLL_SECONDS,
         requested_ago=format_age(state.requested_at, now=now),
@@ -88,13 +91,14 @@ def poll_answer(view: CheckView | None, *, command: str | None, shown: str | Non
 
     Unchanged only while the same command still polls on the same rung. A
     different command (another tab clicked) or no params re-renders silently:
-    only this page's own command, moved to a new rung, toasts.
+    only this page's own command, moved to a new rung, toasts. A retrieval's
+    never does: nobody clicked, and the Retrieval block says how it ended.
     """
     if view is None or command is None or view["command_id"] != command:
         return PollAnswer(changed=True)
     if view["kind"] == shown:
         return PollAnswer(changed=not view["polls"])
-    return PollAnswer(changed=True, flash=_outcome_flash(view))
+    return PollAnswer(changed=True, flash=None if view["retrieval"] else _outcome_flash(view))
 
 
 def _outcome_flash(view: CheckView) -> tuple[str, str] | None:

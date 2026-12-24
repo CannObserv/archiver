@@ -14,7 +14,8 @@
   The button follows the Watcher-POST contract (docs/INFO_ITEM_ACTIONS.md):
   hx-swap="none", an empty body, `watcherUpdated` re-renders the section, the
   request and a refusal ride `showFlash`, and focus moves to #watcher-heading.
-  Disabled while pending - one open command per item (D4) - and while
+  Disabled while pending - one open command per item (D4), a retrieval's included
+  (archiver#714) - and while
   `check_blocked` (archiver#603, #714): an archived item or a suspended host,
   where every fetch is stopped. An unwatched item can be checked. No reason
   beside it: the state beside it already says why (operator, 2026-12-04). The POST refuses with
@@ -24,7 +25,7 @@
   pending, or no answer within two hours (D5) - the control re-reads itself,
   its URL carrying the command and rung this render shows. The same rung is a
   204. A changed rung swaps in this control at that rung (inert once
-  terminal) and fires `watcherUpdated` plus that rung's one toast. The button syncs on the control with `drop`, so
+  terminal) and fires `watcherUpdated` plus that rung's one toast (none for a retrieval). The button syncs on the control with `drop`, so
   a poll never beats a click (archiver#220).
 #}
 {% if check_enabled %}
