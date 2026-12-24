@@ -369,9 +369,9 @@ idempotency key the bare `command_id`. `src/core/services/watch_check.py`.
   drained in commit order, retried indefinitely, **one message per click**. One open command
   per item: a click while the latest is pending writes nothing.
 - **A second issuer: retrievals (archiver#714).** The same command and row, with
-  `requested_by` null, under the same one-open rule, for the first fetch of a registered
-  source. Its own switch, `ARCHIVER_RETRIEVAL_ISSUANCE`, unit-only; at most 4 open, 2 per host. Sent only
-  once Watcher has applied the item's announcement, which travels on another stream.
+  `requested_by` null, under the same one-open rule, for a source's first fetch and each one
+  the API asks for. Its own switch, `ARCHIVER_RETRIEVAL_ISSUANCE`, unit-only; at most 4 open,
+  2 per host. Sent only once Watcher has applied the item's announcement, on another stream.
 - **`requested_at` is stamped at the outbox write** (Archiver's clock), equal to `occurred_at`;
   a new click mints a fresh `command_id` and `requested_at`.
 - **Never capped, never trimmed:** out of `trim_topics` and `topic_maxlen`

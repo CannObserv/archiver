@@ -120,7 +120,7 @@ The Information Items list (PAGES.md) shows one **Status** word per item (archiv
 
 1. `archived` (#361); then `host archived`, `host paused` (#360, #647's words).
 2. `nothing to fetch`: the panel's `not_watching`, judged before the status row as the panel judges it.
-3. `not watched` (key `not_watched`; a `status=paused` link still filters, #714): the item's own choice or Watcher's applied one (a start in flight). Of these, `retrieval failed` when the active source's latest retrieval ended `failed` or `abandoned`: no schedule will try again, and health is only as new as the last fetch. A later fetch reported `ok` clears it, so Check now works as the retry. A watched item's failures show in rung 5.
+3. `not watched` (key `not_watched`; a `status=paused` link still filters, #714): the item's own choice or Watcher's applied one (a start in flight). `retrieval failed` instead when its last retrieval did: [RETRIEVAL.md](RETRIEVAL.md#on-the-dashboard).
 4. `no status`: the panel's `no_status`.
 5. Health: `ok`; `not checked yet` for NULL or `unknown`; any other token is not healthy and shows verbatim (`error`).
 
