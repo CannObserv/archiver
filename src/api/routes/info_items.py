@@ -308,7 +308,7 @@ async def create_info_item(
         owner=body.owner,
         rep_fields=body.rep_fields,
         pm_org_id=org_row.pm_org_id if org_row is not None else None,
-        # Before the announcement below, so a paused item's first frame says
+        # Before the announcement below, so an unwatched item's first frame says
         # active=false: Watcher reads a create's null as active (archiver#661).
         watch_active=body.watch_active,
     )
