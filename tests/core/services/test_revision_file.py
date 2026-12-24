@@ -156,6 +156,8 @@ async def test_a_kept_file_of_the_wrong_kind_is_flagged_from_the_source_url(sess
         ("https://e.com/a.zip", DOCX, "application/zip"),
         ("https://e.com/a.doc", "application/zip", "application/msword"),
         ("https://e.com/a.jpg", "image/png", "image/jpeg"),
+        ("https://e.com/a.pdf", "application/vnd.ms-excel", "application/pdf"),
+        ("https://e.com/a.docx", "application/vnd.ms-excel", DOCX),
     ],
 )
 def test_mismatch_names_both_types(url, served, expected):
@@ -186,6 +188,9 @@ def test_mismatch_names_both_types(url, served, expected):
         ("https://e.com/a.docx", "application/zip"),
         ("https://e.com/a.pptx", "application/x-zip-compressed"),
         ("https://e.com/a.xlsx", "application/zip"),
+        # What servers commonly send for any spreadsheet.
+        ("https://e.com/a.csv", "application/vnd.ms-excel"),
+        ("https://e.com/a.xlsx", "application/vnd.ms-excel"),
         # Names no kind, so it contradicts none.
         ("https://e.com/a.pdf", "application/force-download"),
         ("https://e.com/a.pdf", "application/octet-stream"),

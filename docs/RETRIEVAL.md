@@ -72,7 +72,8 @@ had, in the usual page envelope. `GET …/retrievals/{retrieval_id}` reads one; 
 `media_type_mismatch`, which flags the wrong kind of file, such as a `.pdf` that answered with an
 HTML page. That file is kept too, so **check the flag, not only the state**. Two names for one
 type aren't flagged (`image/jpg`), nor is a `.docx`, `.pptx` or `.xlsx` served as
-`application/zip`, so a different zip at that address isn't either.
+`application/zip`, so a different zip at that address isn't either. The same goes for a `.csv` or
+`.xlsx` served as `application/vnd.ms-excel`, and so for an old `.xls` file there.
 
 `GET /source-revisions/{id}` (`read`) reads the revision itself: the extracted text's fingerprint,
 when it was captured, and the same `file`.

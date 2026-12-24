@@ -32,6 +32,8 @@ _OTHER_NAMES = {
     "image/jpg": "image/jpeg",
 }
 _OOXML_PREFIX = "application/vnd.openxmlformats-officedocument."
+# Servers commonly send the old Excel type for these too.
+_SPREADSHEETS = frozenset({"text/csv", f"{_OOXML_PREFIX}spreadsheetml.sheet"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +124,9 @@ def media_type_mismatch(url: str, served: str | None) -> str | None:
 
     Two types one extractor reads are one kind (``text/xml`` and RSS), and so are two
     names of one type (``image/jpg``). A ``.docx``, ``.pptx`` or ``.xlsx`` served as a
-    zip is one, so it passes; a different zip at that address passes too. A type that
+    zip is one, so it passes; a different zip at that address passes too. So does a
+    ``.csv`` or ``.xlsx`` served as ``application/vnd.ms-excel``, and with it an old
+    ``.xls`` file at that address. A type that
     names no kind (absent, ``application/octet-stream``, ``text/plain``) and a URL
     whose extension implies none contradict nothing.
 
@@ -138,6 +142,8 @@ def media_type_mismatch(url: str, served: str | None) -> str | None:
     if kind == expected:
         return None
     if kind == "application/zip" and expected.startswith(_OOXML_PREFIX):
+        return None
+    if kind == "application/vnd.ms-excel" and expected in _SPREADSHEETS:
         return None
     extractor = EXTRACTOR_BY_ESSENCE.get(expected)
     if extractor is not None and extractor is EXTRACTOR_BY_ESSENCE.get(essence):

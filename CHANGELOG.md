@@ -27,7 +27,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **`raw_bytes`** reads any file as one line, `sha256:<hex of the file>`. It takes no `selector` and no `ignore_selectors`. **`[full_page, raw_bytes]` is the list for a document**: compared by its text when it has any, by its bytes when it has none.
 - **Its place in the list is checked:** alone, or last after `full_page` only. Anything else is a 422, `kind: "schema"`, with the path in `errors[]`, on every route that takes a list. After a selector it would hide one that has stopped matching.
 - **`POST /tools/preview-extraction`** previews it. Under `full_page`, Word and PowerPoint files, zips and images now preview as empty, not as garbage; a PDF that needs a password and a CSV that isn't UTF-8 are errors.
-- **`file.media_type_mismatch`** now knows Office, zip and image extensions, on files already kept too. Two names for one type aren't flagged (`image/jpg`), nor is a `.docx`, `.pptx` or `.xlsx` served as `application/zip`.
+- **`file.media_type_mismatch`** now knows Office, zip and image extensions, on files already kept too. Two names for one type aren't flagged (`image/jpg`), nor is a `.docx`, `.pptx` or `.xlsx` served as `application/zip`, nor a `.csv` or `.xlsx` served as `application/vnd.ms-excel`.
 - **`spec_position > 0` under `raw_bytes`** means the file has no readable text, not selector rot, and logs no warning.
 - **Wording only:** `watch_active` is described as watched or not watched; it no longer says "paused" (archiver#714 D2).
 
