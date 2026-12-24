@@ -328,6 +328,39 @@ async def test_suggest_specs_returns_existing_selectors(client, session):
 
 
 @pytest.mark.asyncio
+async def test_suggest_specs_offers_a_document_list_whole(client, session):
+    """Half of ``[full_page, raw_bytes]`` is the wrong spec: a chip replaces the editor (#714)."""
+
+    def spec(algorithm, **extraction):
+        return {
+            "schema_version": 1,
+            "extraction": {"algorithm": algorithm, **extraction},
+            "fingerprint": {},
+        }
+
+    host = "documents.example.com"
+    session.add(Domain(name=host))
+    await session.flush()
+    document = [spec("full_page"), spec("raw_bytes")]
+    lists = [document, document, [spec("css", selector="#a"), spec("full_page")]]
+    session.add_all(
+        InfoSource(url=f"https://{host}/{i}", source_specs=specs, domain_name=host)
+        for i, specs in enumerate(lists)
+    )
+    await session.flush()
+
+    r = await client.get(
+        f"/dashboard/register/suggest-specs?url=https://{host}/new", headers=_HEADERS
+    )
+
+    island = re.search(r'<script type="application/json">(.*?)</script>', r.text, re.S)
+    chips = {c["label"]: c for c in json.loads(island.group(1))}
+    assert set(chips) == {"full_page + raw_bytes", "css: #a", "full_page"}
+    assert json.loads(chips["full_page + raw_bytes"]["value"]) == document
+    assert chips["full_page + raw_bytes"]["frequency"] == 2
+
+
+@pytest.mark.asyncio
 async def test_suggest_specs_keeps_specs_apart_by_ignore_selectors(client, session):
     """Two specs differing only in ``ignore_selectors`` are two suggestions (#378).
 
@@ -965,6 +998,41 @@ async def test_preview_says_raw_bytes_takes_over(client):
     r = await _preview(client, _IMAGE, '{"algorithm":"full_page"}', '{"algorithm":"raw_bytes"}')
     assert "No readable text, so <code>raw_bytes</code> compares this file by its digest" in r.text
     assert "No content extracted" not in r.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extractions", "error"),
+    [
+        (
+            ('{"algorithm":"css","selector":".target"}', '{"algorithm":"raw_bytes"}'),
+            "/source_specs/1/extraction/algorithm: raw_bytes must be the only spec",
+        ),
+        (
+            ('{"algorithm":"full_page"}', '{"algorithm":"raw_bytes","selector":"h1"}'),
+            "/source_specs/1/extraction: ",
+        ),
+    ],
+    ids=["after-a-selector", "invalid-fallback"],
+)
+async def test_preview_refuses_a_fallback_that_saving_would(client, extractions, error):
+    """The preview runs the first spec only, so it judges the rest before it fetches (#714)."""
+    r = await _preview(client, _StubFetcher(_PREVIEW_HTML), *extractions)
+    assert error in r.text
+    assert "Retrieval successful" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_preview_of_an_unreadable_file_points_to_raw_bytes_alone(client):
+    """A PDF that won't open is an error, so it never reaches a ``raw_bytes`` fallback (#714)."""
+    broken = _StubFetcher(b"%PDF-1.4 broken", "application/pdf")
+    hint = "use <code>raw_bytes</code> as the only spec"
+
+    failed = await _preview(client, broken, '{"algorithm":"full_page"}')
+    refused = await _preview(client, broken, '{"algorithm":"css","selector":"h1"}')
+
+    assert hint in failed.text
+    assert hint not in refused.text
 
 
 @pytest.mark.asyncio

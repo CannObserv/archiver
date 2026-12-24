@@ -9,6 +9,7 @@ different thing and is out of this rule's reach.
 import json
 from pathlib import Path
 
+from src.api.schemas.info_item import InfoItemCreate
 from src.api.schemas.info_source import InfoSourceCreate
 from src.api.schemas.source_revision import SourceRevisionOut
 
@@ -52,3 +53,9 @@ def test_raw_bytes_is_excepted_from_selector_rot():
     position = SourceRevisionOut.model_fields["spec_position"].description
     for desc in (schema, source_specs, position):
         assert "raw_bytes" in desc
+
+
+def test_registering_an_item_names_the_document_list():
+    """A caller registering documents reads this field, not ``POST /info-sources``."""
+    desc = InfoItemCreate.model_fields["initial_source_specs"].description
+    assert "[full_page, raw_bytes]" in desc
