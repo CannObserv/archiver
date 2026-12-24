@@ -46,7 +46,8 @@ from src.core.models.domain import Domain
 from src.core.power_map import OrgSnapshot, PowerMapClient, PowerMapUnavailableError
 from src.core.power_map.snapshots import OrgUnnamedError
 from src.core.services.registry_announcement import announce_info_item
-from src.core.source_spec_schema.validator import validate_source_spec
+from src.core.source_spec_schema.families import raw_bytes_order_errors
+from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 from src.core.tools.bind_info_source import InfoSourceAlreadyBoundError, bind_info_source
 from src.core.tools.create_info_source import (
     InvalidSourceSpecError,
@@ -433,6 +434,16 @@ async def preview(
     except (json.JSONDecodeError, ValueError):
         return HTMLResponse('<p class="text-muted text-sm">Invalid source_specs JSON.</p>')
 
+    if fallback_errors := _fallback_errors(specs):
+        return _templates.TemplateResponse(
+            request,
+            "register/_preview_result.html",
+            {
+                "user": user,
+                "errors": [f"{e['path']}: {e['message']}" for e in fallback_errors],
+            },
+        )
+
     try:
         result = await preview_extraction(fetch_driver, canonical, spec)
         text_preview = "\n".join(c.text[:200] for c in result.chunks[:3] if c.text)[:500]
@@ -453,7 +464,7 @@ async def preview(
                 "text_preview": text_preview,
                 "no_match": no_match,
                 "no_text": no_text,
-                "raw_bytes_next": no_text and _has_raw_bytes(specs[1:]),
+                "raw_bytes_next": no_text and _ends_in_raw_bytes(specs),
                 "fingerprint": (result.computed_fingerprint or "")[:24],
                 "errors": [],
                 "suggested_name": suggested_name,
@@ -482,10 +493,25 @@ async def preview(
         )
 
 
-def _has_raw_bytes(specs: list[Any]) -> bool:
-    """Whether any spec is ``raw_bytes``. The list is as typed: only its first is validated."""
-    extractions = [s.get("extraction") for s in specs if isinstance(s, dict)]
-    return any(isinstance(e, dict) and e.get("algorithm") == "raw_bytes" for e in extractions)
+def _fallback_errors(specs: list[Any]) -> list[ValidationError]:
+    """Why saving would refuse the specs after the first, which the preview never runs.
+
+    Empty when the first is itself invalid: ``preview_extraction`` reports that one.
+    A mix of families is still found on save.
+    """
+    errors = [
+        {"path": f"{i}{e['path']}", "message": e["message"]}
+        for i, spec in enumerate(specs[1:], start=1)
+        for e in validate_source_spec(spec)[1]
+    ]
+    if not errors and validate_source_spec(specs[0])[0]:
+        errors = [{**e, "path": e["path"].lstrip("/")} for e in raw_bytes_order_errors(specs)]
+    return [{**e, "path": f"/source_specs/{e['path']}"} for e in errors]
+
+
+def _ends_in_raw_bytes(specs: list[dict[str, Any]]) -> bool:
+    """For a list ``_fallback_errors`` passed, so every spec in it is valid."""
+    return specs[-1]["extraction"]["algorithm"] == "raw_bytes"
 
 
 def _target_http_error_line(exc: TargetHttpError, spec: dict[str, Any]) -> str:

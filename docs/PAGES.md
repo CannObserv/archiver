@@ -90,7 +90,8 @@ A non-2xx or unreachable target renders one line naming why, never "Retrieval su
 selector that matches nothing (zero chunks) renders "The selector matched nothing", not an empty
 success (#356); `full_page` with no text keeps "No content extracted" and suggests a
 `raw_bytes` spec after it, or, when the list has one, says the file is compared by its digest
-(#714; only the first spec is previewed). Step 2's
+(#714). Only the first spec is previewed; the rest are validated first, `raw_bytes`'s place
+included, so a list that saving would refuse for either is an error here. Step 2's
 help text names those limits: CSS for HTML pages, XPath for HTML pages, XML and
 feeds, JSONPath for JSON only (#356), full-page for anything (on JSON: keys sorted, compacted), `raw_bytes` after full-page for a document (#714), and that JSONPath and full-page
 don't give the same text for a JSON string. It also names `extraction.ignore_selectors` (#378),
