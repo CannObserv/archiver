@@ -9,9 +9,10 @@ output for the same item, and both equal the case's expected word.
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from src.core.models import Domain, InfoItemSource, InfoSource, WatchStatus
+from src.core.models import Domain, InfoItemSource, InfoSource, SourceRevision, WatchStatus
+from src.core.services import retrievals
 from src.core.services.registry_announcement import source_is_announceable
 from src.dashboard.item_list import (
     STATUS_KEYS,
@@ -44,16 +45,30 @@ async def _panel_status(session, item) -> str:
         if source is not None
         else None
     )
+    status = await session.get(WatchStatus, item.info_item_id)
+    latest, has_file = None, False
+    if source is not None:
+        has_file = bool(
+            await session.scalar(
+                select(func.count()).where(
+                    SourceRevision.info_source_id == source.info_source_id,
+                    SourceRevision.persisted_at.is_not(None),
+                )
+            )
+        )
+        latest, _ = await retrievals.latest_for_source(
+            session, item.info_item_id, source.info_source_id
+        )
     watch = build_watch_context(
         host=host,
         profile=None,
         is_announceable=source_is_announceable(source),
         item=item,
-        status=await session.get(WatchStatus, item.info_item_id),
+        status=status,
         last_changed_at=None,
         now=datetime.now(UTC),
     )
-    return status_from_watch(watch, host)
+    return status_from_watch(watch, host, status=status, retrieval=latest, has_file=has_file)
 
 
 @pytest.mark.asyncio
@@ -77,7 +92,7 @@ def test_every_status_has_a_label_and_a_rank():
 
 def test_rank_puts_what_needs_attention_first_and_ok_last():
     order = sorted(STATUS_KEYS, key=STATUS_RANK.get)
-    assert order[0] == "unhealthy"
+    assert order[:2] == ["unhealthy", "retrieval_failed"]
     assert order[-1] == "ok"
 
 

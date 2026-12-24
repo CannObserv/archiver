@@ -1,4 +1,4 @@
-"""WatchCheckCommand — one check-now click, and what became of it (archiver#370 D2)."""
+"""WatchCheckCommand — one commanded check, and what became of it (archiver#370 D2)."""
 
 from datetime import UTC, datetime
 
@@ -11,6 +11,9 @@ from src.core.models.base import Base, ULIDType
 
 class WatchCheckCommand(Base):
     """The issuer's record of one ``info.watch-check`` command.
+
+    An operator's click, or a retrieval's fetch (archiver#714): then
+    ``retrievals.command_id`` names the row.
 
     Written in the transaction that outboxes the command, so a row means a
     command is on its way. The check-now control's state derives from the item's
@@ -45,8 +48,8 @@ class WatchCheckCommand(Base):
         ForeignKey("information.app_users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    """The operator who clicked. An id, not an email: this table stays readable
-    to the production read role (archiver#348) without a column allowlist."""
+    """The operator who clicked; null for a retrieval. An id, not an email: this table
+    stays readable to the production read role (archiver#348) without a column allowlist."""
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

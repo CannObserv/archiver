@@ -151,6 +151,24 @@ def test_a_poll_that_says_nothing_never_toasts():
     assert answer.flash is None
 
 
+def test_a_retrievals_command_never_toasts():
+    """archiver#714: nobody clicked. The section still refreshes."""
+    for kind, fields in (
+        ("done", {"completed_at": NOW, "health": "ok"}),
+        ("done", {"completed_at": NOW, "health": "error"}),
+        ("rejected", {"reason": "fetch_open"}),
+        ("no_answer", {"ago": TIMEOUT + timedelta(minutes=1)}),
+    ):
+        answer = poll_answer(_view(kind, retrieval=True, **fields), command="C1", shown="pending")
+        assert answer.changed is True, kind
+        assert answer.flash is None, kind
+
+
+def test_the_view_says_whose_command_it_is():
+    assert _view("pending")["retrieval"] is False
+    assert _view("pending", retrieval=True)["retrieval"] is True
+
+
 def test_commands_gone_is_a_change_without_a_toast():
     answer = poll_answer(None, command="C1", shown="pending")
     assert answer.changed is True

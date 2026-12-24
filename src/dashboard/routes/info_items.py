@@ -2669,6 +2669,7 @@ async def toggle_watch_active(
 # ---------------------------------------------------------------------------
 
 _CHECK_OPEN_FLASH = "A check is already pending for this item - wait for its answer."
+_RETRIEVAL_OPEN_FLASH = "A retrieval is already fetching this item - nothing more was sent."
 _CHECK_WRITE_FAILED_FLASH = "Couldn't request the check - nothing was sent."
 
 
@@ -2693,7 +2694,8 @@ async def watch_check_block(
     204 - no swap, no trigger, the timer runs on. A changed one answers the
     control (inert once terminal, so no second tick sees the old rung) and fires
     ``watcherUpdated``, so Health, Last attempted and Last observed refresh, plus
-    the rung's toast when it is this page's own command (``poll_answer``).
+    the rung's toast when it is this page's own command and a click sent it
+    (``poll_answer``).
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
@@ -2735,9 +2737,9 @@ async def check_now(
         await session.rollback()
         reason = check_block_reason(archived=e.archived, suspended_by=e.suspended_by)
         flash = ("warning", reason)
-    except CheckAlreadyOpen:
+    except CheckAlreadyOpen as e:
         await session.rollback()
-        flash = ("warning", _CHECK_OPEN_FLASH)
+        flash = ("warning", _RETRIEVAL_OPEN_FLASH if e.retrieval else _CHECK_OPEN_FLASH)
     except CheckNowDisabled as e:
         # The switch flipped between the gate and the write.
         await session.rollback()

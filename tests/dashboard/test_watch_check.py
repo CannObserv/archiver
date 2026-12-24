@@ -35,6 +35,7 @@ from src.core.models import (
     InfoItem,
     InfoItemSource,
     InfoSource,
+    Retrieval,
     WatchCheckCommand,
     WatchStatus,
 )
@@ -80,6 +81,29 @@ def _command(item: InfoItem, *, ago: timedelta = timedelta(seconds=5), **fields)
         requested_at=datetime.now(UTC) - ago,
         **fields,
     )
+
+
+async def _retrieval_command(session, item, **command) -> WatchCheckCommand:
+    """A command sent for a retrieval of the item's source, not for a click (archiver#714)."""
+    row = _command(item, **command)
+    session.add(row)
+    await session.flush()
+    source_id = await session.scalar(
+        select(InfoItemSource.info_source_id).where(
+            InfoItemSource.info_item_id == item.info_item_id
+        )
+    )
+    session.add(
+        Retrieval(
+            info_item_id=item.info_item_id,
+            info_source_id=source_id,
+            state="requested",
+            command_id=row.command_id,
+            issued_at=row.requested_at,
+        )
+    )
+    await session.flush()
+    return row
 
 
 async def _section(client, item):
@@ -683,3 +707,107 @@ async def test_the_controls_own_poll_renders_it_disabled_while_archived(
 
     assert r.status_code == 200, "an unparameterised read always answers the control"
     assert _check_button(r.text).endswith(" disabled")
+
+
+# ---------------------------------------------------------------------------
+# A retrieval's command: labelled as one, no toast, Check now still held (#714)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_retrieval_in_flight_is_named_and_holds_check_now(
+    client, session, bind_source, check_on
+):
+    item = await _watched(session, bind_source)
+    command = await _retrieval_command(session, item)
+
+    html = (await _section(client, item)).text
+
+    assert "Retrieval in flight" in _health_cell(html)
+    assert "Check pending" not in html
+    block = html[html.index('id="watch-check"') :]
+    assert f"?command={command.command_id}&amp;shown=pending" in block
+    assert "disabled" in block[: block.index("Check now")]
+
+
+@pytest.mark.asyncio
+async def test_a_retrieval_in_flight_is_named_before_the_first_report(
+    client, session, bind_source, check_on
+):
+    item = InfoItem(name="retrieval before the first report", watch_active=True)
+    session.add(item)
+    await session.flush()
+    await bind_source(session, item, slug=f"retrieval-first-{item.info_item_id}")
+    item.announced_at = datetime.now(UTC) - timedelta(seconds=5)
+    await _retrieval_command(session, item)
+
+    html = (await _section(client, item)).text
+
+    assert "NO STATUS YET" in html
+    assert "Retrieval in flight" in html
+    assert "Check pending" not in html
+    # Nothing to toast, so nothing for the report poll to cost.
+    assert 'id="watch-report-poll"' in html
+
+
+@pytest.mark.asyncio
+async def test_a_retrieval_in_flight_leaves_the_adoption_poll_running(
+    client, session, bind_source, check_on
+):
+    item = await _watched(session, bind_source)
+    item.announcement_generation, item.announced_at = 2, datetime.now(UTC) - timedelta(seconds=5)
+    status = await session.get(WatchStatus, item.info_item_id)
+    status.applied_generation = 1
+    await _retrieval_command(session, item)
+
+    assert 'id="watch-adoption-poll"' in (await _section(client, item)).text
+
+
+@pytest.mark.asyncio
+async def test_a_finished_retrieval_refreshes_the_section_without_a_toast(
+    client, session, bind_source, check_on
+):
+    item = await _watched(session, bind_source, last_full_fetch_at=datetime.now(UTC))
+    command = await _retrieval_command(session, item, ago=timedelta(minutes=1))
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+
+    triggers = read_flash(r)
+    assert "watcherUpdated" in triggers
+    assert "showFlash" not in triggers
+    assert "every " not in r.text
+    assert "disabled" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_failed_retrieval_frees_check_now_at_once(client, session, bind_source, check_on):
+    """A dead link delivers no bytes, so ``last_full_fetch_at`` never moves."""
+    item = await _watched(session, bind_source, health="error", health_reason="http_status")
+    command = await _retrieval_command(session, item, ago=timedelta(minutes=1))
+    retrieval = await session.scalar(
+        select(Retrieval).where(Retrieval.command_id == command.command_id)
+    )
+    retrieval.state, retrieval.closed_at = "failed", datetime.now(UTC)
+    await session.flush()
+
+    html = (await _section(client, item)).text
+    assert "Retrieval in flight" not in html
+    assert "disabled" not in html[html.index('id="watch-check"') : html.index("Check now")]
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+    assert "watcherUpdated" in read_flash(r)
+    assert "every " not in r.text
+
+
+@pytest.mark.asyncio
+async def test_check_now_during_a_retrieval_says_so(client, session, bind_source, check_on):
+    """A stale tab: the button was live when it rendered."""
+    item = await _watched(session, bind_source)
+    await _retrieval_command(session, item)
+
+    flash = read_flash(await _check_now(client, item))["showFlash"]
+
+    assert await _count(session, WatchCheckCommand.command_id) == 1
+    assert await _count(session, ChangesOutboxRow.id) == 0
+    assert flash["level"] == "warning"
+    assert "retrieval" in flash["body"]
