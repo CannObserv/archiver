@@ -49,7 +49,7 @@ the tombstone's value, so a save that held the row first always orders below it.
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -64,6 +64,7 @@ from src.core.services.fetch_policy import (
 )
 from src.core.services.registry_announcement import (
     announce_policy_changes,
+    announceable_specs_clause,
     domain_suspended,
     resolved_active,
 )
@@ -80,12 +81,15 @@ WRITABLE_COLUMNS = frozenset(
 )
 
 
-def _on_host(name: str):
-    """The predicate: an item whose active binding's source names ``name``."""
+def _on_host(name: str, *source_is: ColumnElement[bool]):
+    """The predicate: an item whose active binding's source names ``name``.
+
+    ``source_is`` narrows it to sources that also match.
+    """
     return InfoItem.info_item_id.in_(
         select(InfoItemSource.info_item_id)
         .join(InfoSource, InfoSource.info_source_id == InfoItemSource.info_source_id)
-        .where(InfoSource.domain_name == name, InfoItemSource.deactivated_at.is_(None))
+        .where(InfoSource.domain_name == name, InfoItemSource.deactivated_at.is_(None), *source_is)
     )
 
 
@@ -265,12 +269,15 @@ async def count_items_following_host(session: AsyncSession, name: str) -> int:
     """How many of the host's items a suspension flip would announce (archiver#647).
 
     The dashboard's pause confirm names this count. It is ``_announce_moved``'s
-    suspension test over the host's items, read without locks: an item paused or
+    suspension test over the host's items, read without locks: an item unwatched or
     archived on its own announces ``false`` either side of the flip, so it is not
-    counted.
+    counted. Nor is one whose source is not extracted: it is never announced, and
+    never checked (archiver#714).
     """
     rows = await session.execute(
-        select(InfoItem.watch_active, InfoItem.archived_at).where(_on_host(name))
+        select(InfoItem.watch_active, InfoItem.archived_at).where(
+            _on_host(name, announceable_specs_clause())
+        )
     )
     return sum(
         _active_follows_host(watch_active, archived=archived_at is not None)
