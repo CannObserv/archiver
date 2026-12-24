@@ -162,6 +162,7 @@ async def test_shows_the_active_sources_newest_and_counts_them(client, session):
     assert str(first.retrieval_id) not in block
     assert str(gone.retrieval_id) not in block
     assert "Newest of 2" in block
+    assert "Watcher never answered" in block
 
 
 # --- the readings ---

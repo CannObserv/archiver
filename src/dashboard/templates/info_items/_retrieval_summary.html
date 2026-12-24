@@ -37,6 +37,7 @@
     {%- elif reading == "retrieved" %}<span class="badge badge--info">retrieved</span> Fetched; its file is on its way to the permanent store.
     {%- elif reading == "kept" %}<span class="badge badge--success">kept</span>
     {%- elif reading == "failed" %}<span class="badge badge--danger">failed</span>
+    {%- elif reading == "abandoned" %}<span class="badge badge--muted">abandoned</span> Watcher never answered.
     {%- elif reading == "superseded" %}<span class="badge badge--muted">superseded</span> The item left this source before it was fetched.
     {%- else %}<span class="badge badge--muted">{{ reading }}</span>
     {%- endif %}
