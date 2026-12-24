@@ -428,6 +428,21 @@ async def test_an_open_check_now_holds_the_row(session):
     assert await rt.dispatch(session, environ=ON) == []
 
 
+async def test_a_failed_retrieval_does_not_hold_the_next_one(session, monkeypatch):
+    """A dead link delivers no bytes: its command must not stay open to the timeout."""
+    item, _, first = await _requested(session, monkeypatch)
+    await apply_watch_status(
+        session,
+        _status(item, last_attempt_at=first.issued_at + timedelta(seconds=1), health_reason="x"),
+    )
+    assert (await _row(session, item)).state == "failed"
+
+    retrieval, _ = await rt.request_retrieval(session, item.info_item_id)
+
+    assert retrieval.retrieval_id != first.retrieval_id
+    assert retrieval.state == "requested"
+
+
 # --- 4. the answer rule ---
 
 

@@ -780,6 +780,26 @@ async def test_a_finished_retrieval_refreshes_the_section_without_a_toast(
 
 
 @pytest.mark.asyncio
+async def test_a_failed_retrieval_frees_check_now_at_once(client, session, bind_source, check_on):
+    """A dead link delivers no bytes, so ``last_full_fetch_at`` never moves."""
+    item = await _watched(session, bind_source, health="error", health_reason="http_status")
+    command = await _retrieval_command(session, item, ago=timedelta(minutes=1))
+    retrieval = await session.scalar(
+        select(Retrieval).where(Retrieval.command_id == command.command_id)
+    )
+    retrieval.state, retrieval.closed_at = "failed", datetime.now(UTC)
+    await session.flush()
+
+    html = (await _section(client, item)).text
+    assert "Retrieval in flight" not in html
+    assert "disabled" not in html[html.index('id="watch-check"') : html.index("Check now")]
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+    assert "watcherUpdated" in read_flash(r)
+    assert "every " not in r.text
+
+
+@pytest.mark.asyncio
 async def test_check_now_during_a_retrieval_says_so(client, session, bind_source, check_on):
     """A stale tab: the button was live when it rendered."""
     item = await _watched(session, bind_source)

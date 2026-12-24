@@ -15,6 +15,10 @@ outcome is a level on ``info.watch-status`` (``last_full_fetch_at`` passing
 3. older than the timeout → ``no_answer``;
 4. otherwise ``pending``.
 
+A command sent for a retrieval (archiver#714) is also ``done`` once that retrieval
+``failed``: a dead link never moves ``last_full_fetch_at``, and the item's next
+command would wait out the timeout (:func:`current_state`).
+
 A scheduled fetch that lands after ``requested_at`` also completes the check.
 That is correct: the content is fresh, whoever asked. The two clocks differ
 (``requested_at`` is Archiver's, ``last_full_fetch_at`` Watcher's) and no
@@ -58,7 +62,7 @@ from typing import Literal
 
 from co_core.pure.adapters.bus.streams import INFO_WATCH_CHECK
 from co_core.pure.models.changes import CheckRejectedEvent, WatchCheckCommandEmit
-from sqlalchemy import exists, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -208,12 +212,26 @@ async def current_state(
     if command is None:
         return None
     status = await session.get(WatchStatus, info_item_id, populate_existing=True)
+    state = check_state(command, status, now=now, timeout=timeout)
     # Not a null ``requested_by``: that is also a click by a user since deleted.
     retrieval = await session.scalar(
-        select(exists().where(Retrieval.command_id == command.command_id))
+        select(Retrieval)
+        .where(Retrieval.command_id == command.command_id)
+        .execution_options(populate_existing=True)
     )
-    state = check_state(command, status, now=now, timeout=timeout)
-    return replace(state, retrieval=bool(retrieval))
+    if retrieval is None:
+        return state
+    if retrieval.state == "failed" and state.kind in ("pending", "no_answer"):
+        # A fetch that failed delivers no bytes, so only the retrieval says it ended.
+        state = replace(
+            state,
+            kind="done",
+            completed_at=retrieval.closed_at,
+            health=status.health if status is not None else None,
+            health_reason=status.health_reason if status is not None else None,
+            health_status_code=status.health_status_code if status is not None else None,
+        )
+    return replace(state, retrieval=True)
 
 
 async def request_check(
