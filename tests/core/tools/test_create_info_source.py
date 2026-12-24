@@ -23,7 +23,7 @@ def _spec(algorithm: str = "full_page", selector: str | None = None) -> dict:
     }
     if selector is not None:
         doc["extraction"]["selector"] = selector
-    elif algorithm != "full_page":
+    elif algorithm not in ("full_page", "raw_bytes"):
         doc["extraction"]["selector"] = "#x"
     return doc
 
@@ -115,6 +115,22 @@ async def test_full_page_pairs_with_jsonpath(session):
     specs = [_spec("full_page"), _spec("jsonpath", "$.items[*]")]
     src = await create_info_source(session, url="https://example.com/p.json", source_specs=specs)
     assert [s["extraction"]["algorithm"] for s in src.source_specs] == ["full_page", "jsonpath"]
+
+
+@pytest.mark.asyncio
+async def test_a_document_list_falls_back_to_raw_bytes(session):
+    """``[full_page, raw_bytes]``: text when the file has any, its digest when not (#714 D1)."""
+    specs = [_spec("full_page"), _spec("raw_bytes")]
+    src = await create_info_source(session, url="https://example.com/a.pdf", source_specs=specs)
+    assert src.source_specs == specs
+
+
+@pytest.mark.asyncio
+async def test_raw_bytes_after_a_selector_rejected(session):
+    specs = [_spec("css"), _spec("raw_bytes")]
+    with pytest.raises(InvalidSourceSpecError) as exc_info:
+        await create_info_source(session, url="https://example.com/p", source_specs=specs)
+    assert [e["path"] for e in exc_info.value.errors] == ["/source_specs/1/extraction/algorithm"]
 
 
 # ---------------------------------------------------------------------------

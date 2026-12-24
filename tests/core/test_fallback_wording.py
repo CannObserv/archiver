@@ -43,3 +43,12 @@ def test_no_cross_check_alternative_left_in_code_or_docs():
     ]
     hits = [str(p) for p in paths if "cross-check alternative" in p.read_text()]
     assert hits == []
+
+
+def test_raw_bytes_is_excepted_from_selector_rot():
+    """A scan read by its digest has no selector to rot (archiver#714 D1)."""
+    schema = json.loads((ROOT / "src/core/source_spec_schema/v1.json").read_text())["description"]
+    source_specs = InfoSourceCreate.model_fields["source_specs"].description
+    position = SourceRevisionOut.model_fields["spec_position"].description
+    for desc in (schema, source_specs, position):
+        assert "raw_bytes" in desc

@@ -892,10 +892,11 @@ async def test_preview_no_suggested_name_when_no_title(client):
     assert "Suggested name" not in r.text
 
 
-async def _preview(client, fetcher: _StubFetcher, extraction: str):
+async def _preview(client, fetcher: _StubFetcher, *extractions: str):
     original = app.state.fetch_driver
     app.state.fetch_driver = fetcher
-    spec = f'[{{"schema_version":1,"extraction":{extraction},"fingerprint":{{}}}}]'
+    specs = [f'{{"schema_version":1,"extraction":{e},"fingerprint":{{}}}}' for e in extractions]
+    spec = f"[{','.join(specs)}]"
     try:
         return await client.post(
             "/dashboard/register/preview",
@@ -944,6 +945,39 @@ async def test_preview_with_no_selector_says_no_content(client, extraction):
     r = await _preview(client, _StubFetcher(b"<html><body></body></html>"), extraction)
     assert "No content extracted" in r.text
     assert "matched nothing" not in r.text
+
+
+_IMAGE = _StubFetcher(b"\x89PNG not text", "image/png")
+
+
+@pytest.mark.asyncio
+async def test_preview_of_a_file_with_no_text_points_to_raw_bytes(client):
+    """A scan, Word file or image under ``full_page`` alone would never be kept (#714 D1)."""
+    r = await _preview(client, _IMAGE, '{"algorithm":"full_page"}')
+    assert "No content extracted" in r.text
+    assert "add a <code>raw_bytes</code> spec after <code>full_page</code>" in r.text
+
+
+@pytest.mark.asyncio
+async def test_preview_says_raw_bytes_takes_over(client):
+    """The preview runs the first spec only, so it says what the second one does."""
+    r = await _preview(client, _IMAGE, '{"algorithm":"full_page"}', '{"algorithm":"raw_bytes"}')
+    assert "No readable text, so <code>raw_bytes</code> compares this file by its digest" in r.text
+    assert "No content extracted" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_preview_of_raw_bytes_shows_the_digest(client):
+    r = await _preview(client, _IMAGE, '{"algorithm":"raw_bytes"}')
+    assert "Extraction successful" in r.text
+    assert f"sha256:{hashlib.sha256(_IMAGE._content).hexdigest()}" in r.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/dashboard/register", "/dashboard/info-sources/new"])
+async def test_the_spec_forms_name_raw_bytes(client, path):
+    r = await client.get(path, headers=_HEADERS)
+    assert "raw_bytes" in r.text
 
 
 _CHALLENGE_PAGE = (

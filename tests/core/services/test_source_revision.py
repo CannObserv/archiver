@@ -305,6 +305,32 @@ async def test_matching_spec_fingerprint_records_current_and_position(session, i
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("second", "warned"),
+    [
+        ({"algorithm": "css", "selector": "#main"}, True),
+        ({"algorithm": "raw_bytes"}, False),
+    ],
+    ids=["css", "raw_bytes"],
+)
+async def test_a_document_read_by_its_digest_logs_no_selector_rot(
+    session, info_source, caplog, second, warned
+):
+    """A scan has no readable text; the fallback warning is for a selector that broke (#714)."""
+    first = {"schema_version": 1, "extraction": {"algorithm": "full_page"}, "fingerprint": {}}
+    spec = {"schema_version": 1, "extraction": second, "fingerprint": {}}
+    info_source.source_specs = [first, spec]
+    await session.flush()
+
+    row, _ = await record_revision(
+        session, _facts(info_source.info_source_id, spec_fingerprint=spec_fingerprint(spec))
+    )
+
+    assert (row.spec_match, row.spec_position) == ("current", 1)
+    assert ("extracted under a fallback spec" in caplog.text) is warned
+
+
+@pytest.mark.asyncio
 async def test_superseded_spec_fingerprint_is_flagged_not_rejected(session, info_source):
     """The flag is a recorded outcome; the revision is still written.
 

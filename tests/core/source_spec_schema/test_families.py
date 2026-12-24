@@ -10,6 +10,7 @@ from src.core.source_spec_schema.families import (
     UnknownAlgorithmError,
     families_of,
     family_for,
+    raw_bytes_order_errors,
 )
 
 
@@ -28,6 +29,11 @@ def test_full_page_is_family_neutral():
     assert family_for("full_page") is None
 
 
+def test_raw_bytes_is_family_neutral():
+    """It never parses the body, so it reads any media type (cannobserv#914)."""
+    assert family_for("raw_bytes") is None
+
+
 def test_refused_algorithm_has_no_family():
     """No extractor honours ``regex`` (cannobserv#523, #317), so the schema drops it."""
     with pytest.raises(UnknownAlgorithmError):
@@ -41,6 +47,7 @@ def test_refused_algorithm_has_no_family():
         (["full_page", "jsonpath"], {"json"}),
         (["jsonpath", "full_page", "css"], {"json", "html_text"}),
         (["full_page"], set()),
+        (["full_page", "raw_bytes"], set()),
     ],
 )
 def test_families_of_drops_the_neutral_algorithm(algorithms, families):
@@ -70,3 +77,36 @@ def test_taxonomy_covers_every_algorithm_in_the_schema():
     )
     schema_algorithms = set(schema["properties"]["extraction"]["properties"]["algorithm"]["enum"])
     assert schema_algorithms == set(ALGORITHM_FAMILIES.keys())
+
+
+def _list(*algorithms: str) -> list[dict]:
+    return [{"extraction": {"algorithm": a}} for a in algorithms]
+
+
+@pytest.mark.parametrize(
+    "algorithms",
+    [(), ("raw_bytes",), ("full_page", "raw_bytes"), ("css", "full_page"), ("jsonpath", "xpath")],
+)
+def test_raw_bytes_may_stand_alone_or_follow_full_page(algorithms):
+    assert raw_bytes_order_errors(_list(*algorithms)) == []
+
+
+@pytest.mark.parametrize(
+    ("algorithms", "at"),
+    [
+        (("css", "raw_bytes"), 1),
+        (("xpath", "raw_bytes"), 1),
+        (("jsonpath", "raw_bytes"), 1),
+        # full_page between them doesn't help: the selector is hidden all the same.
+        (("css", "full_page", "raw_bytes"), 2),
+        # Every file but an empty one has bytes, so nothing after it could run.
+        (("raw_bytes", "full_page"), 0),
+        (("raw_bytes", "raw_bytes"), 0),
+    ],
+)
+def test_raw_bytes_anywhere_else_is_refused_at_its_index(algorithms, at):
+    """After a selector it would hide one that has stopped matching (#714 D1)."""
+    [error] = raw_bytes_order_errors(_list(*algorithms))
+    assert error["path"] == f"/{at}/extraction/algorithm"
+    assert "raw_bytes" in error["message"]
+    assert "full_page" in error["message"]

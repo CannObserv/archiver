@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 import pytest
 
 from src.core.models import InfoSource, PersistCommand, SourceRevision
-from src.core.services import revision_file
 from src.core.services.revision_file import (
     load_revision_file,
     load_revision_files,
@@ -13,6 +12,7 @@ from src.core.services.revision_file import (
 )
 
 DIGEST = "d" * 64
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PERSISTED_AT = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
 
@@ -150,6 +150,12 @@ async def test_a_kept_file_of_the_wrong_kind_is_flagged_from_the_source_url(sess
         ("https://e.com/a.pdf", "image/png", "application/pdf"),
         # An unknown type falls back to the HTML extractor; that isn't HTML.
         ("https://e.com/a.html", "image/png", "text/html"),
+        ("https://e.com/a.docx", "text/html", DOCX),
+        ("https://e.com/a.docx", "application/pdf", DOCX),
+        # Office files are zips; a zip isn't an Office file.
+        ("https://e.com/a.zip", DOCX, "application/zip"),
+        ("https://e.com/a.doc", "application/zip", "application/msword"),
+        ("https://e.com/a.jpg", "image/png", "image/jpeg"),
     ],
 )
 def test_mismatch_names_both_types(url, served, expected):
@@ -168,7 +174,20 @@ def test_mismatch_names_both_types(url, served, expected):
         ("https://e.com/feed.xml", "text/xml"),
         ("https://e.com/feed.rss", "application/xml"),
         ("https://e.com/a.html", "application/xhtml+xml"),
+        ("https://e.com/a.pdf", "application/x-pdf"),
+        ("https://e.com/a.csv", "application/csv"),
+        ("https://e.com/a.docx", DOCX),
+        # Another name for the same type.
+        ("https://e.com/a.zip", "application/x-zip-compressed"),
+        ("https://e.com/a.zip", "application/x-zip"),
+        ("https://e.com/a.jpg", "image/jpg"),
+        ("https://e.com/a.doc", "application/vnd.ms-word"),
+        # Office files are zips, and some servers say only that.
+        ("https://e.com/a.docx", "application/zip"),
+        ("https://e.com/a.pptx", "application/x-zip-compressed"),
+        ("https://e.com/a.xlsx", "application/zip"),
         # Names no kind, so it contradicts none.
+        ("https://e.com/a.pdf", "application/force-download"),
         ("https://e.com/a.pdf", "application/octet-stream"),
         ("https://e.com/a.pdf", "text/plain"),
         ("https://e.com/a.pdf", None),
@@ -182,13 +201,8 @@ def test_no_mismatch(url, served):
     assert media_type_mismatch(url, served) is None
 
 
-def test_two_types_with_no_extractor_are_not_one_kind(monkeypatch):
-    """co-core may name an extension before any extractor reads it (cannobserv#914's .docx)."""
-    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    monkeypatch.setattr(revision_file, "extension_media_type", lambda url: docx)
-
+def test_two_types_with_no_extractor_are_not_one_kind():
+    """co-core names these extensions, but no extractor reads the types (cannobserv#914)."""
     message = media_type_mismatch("https://e.com/a.docx", "image/png")
 
-    assert message is not None
-    assert docx in message and "image/png" in message
-    assert media_type_mismatch("https://e.com/a.docx", docx) is None
+    assert DOCX in message and "image/png" in message

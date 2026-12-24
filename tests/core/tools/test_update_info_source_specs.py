@@ -90,3 +90,21 @@ async def test_full_page_pairs_with_jsonpath(session, source):
         "jsonpath",
         "full_page",
     ]
+
+
+@pytest.mark.asyncio
+async def test_raw_bytes_after_a_selector_rejected(session, source):
+    """The rule creation applies (#714 D1), and the stored list stays as it was."""
+    before = list(source.source_specs)
+    raw = {"schema_version": 1, "extraction": {"algorithm": "raw_bytes"}, "fingerprint": {}}
+    with pytest.raises(InvalidSourceSpecError) as exc_info:
+        await update_info_source_specs(
+            session, info_source_id=source.info_source_id, source_specs=[_spec("css", "#x"), raw]
+        )
+    assert [e["path"] for e in exc_info.value.errors] == ["/source_specs/1/extraction/algorithm"]
+    assert source.source_specs == before
+
+    updated = await update_info_source_specs(
+        session, info_source_id=source.info_source_id, source_specs=[_spec("full_page"), raw]
+    )
+    assert updated.source_specs == [_spec("full_page"), raw]

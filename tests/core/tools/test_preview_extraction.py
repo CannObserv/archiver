@@ -49,6 +49,12 @@ VALID_CSS_SPEC = {
     "fingerprint": {},
 }
 
+VALID_RAW_BYTES_SPEC = {
+    "schema_version": 1,
+    "extraction": {"algorithm": "raw_bytes"},
+    "fingerprint": {},
+}
+
 DEFAULT_URL = "https://example.com"
 
 
@@ -115,6 +121,37 @@ class TestPreviewExtractionFullPage:
         joined = "\n".join(c.text for c in result.chunks)
         expected_hex = hashlib.sha256(joined.encode("utf-8")).hexdigest()
         assert result.computed_fingerprint == f"sha256:{expected_hex}"
+
+
+class TestPreviewExtractionRawBytes:
+    """The file's digest, whatever its type (cannobserv#914, #714 D1)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "content_type", ["application/pdf", "image/png", "text/html", "text/csv", None]
+    )
+    async def test_one_line_the_digest_of_the_file(self, content_type):
+        content = b"%PDF-1.4 not parsed \x00\xff"
+        result = await preview_extraction(
+            _stub_fetcher(content, content_type=content_type), DEFAULT_URL, VALID_RAW_BYTES_SPEC
+        )
+        line = f"sha256:{hashlib.sha256(content).hexdigest()}"
+        assert [c.text for c in result.chunks] == [line]
+        # The fingerprint is the text's, as for every algorithm, so not the line itself.
+        assert result.computed_fingerprint == (
+            f"sha256:{hashlib.sha256(line.encode()).hexdigest()}"
+        )
+        assert result.page_title == ""
+
+    @pytest.mark.asyncio
+    async def test_a_word_file_has_no_text_under_full_page(self):
+        """What lets ``[full_page, raw_bytes]`` fall through to the digest."""
+        result = await preview_extraction(
+            _stub_fetcher(b"PK\x03\x04 word", content_type="application/octet-stream"),
+            f"{DEFAULT_URL}/agenda.docx",
+            VALID_FULL_PAGE_SPEC,
+        )
+        assert result.chunks == []
 
 
 class TestPreviewExtractionCssSelector:
