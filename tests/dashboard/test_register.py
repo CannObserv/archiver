@@ -683,7 +683,10 @@ async def test_register_get_defaults_watch_active_checked(client):
     assert 'x-ref="watchActiveInput" checked>' in resp.text
     # Unchecked stops the schedule only; the first retrieval is queued anyway (#714).
     assert "Watch for changes" in resp.text
-    assert "Either way, one retrieval of the source is queued now." in " ".join(resp.text.split())
+    assert (
+        "Either way, registering queues one retrieval, unless the source's file is already "
+        "kept or it isn't extracted." in " ".join(resp.text.split())
+    )
     assert "paused" not in resp.text
 
 

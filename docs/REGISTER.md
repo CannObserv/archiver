@@ -143,8 +143,9 @@ A **Watch for changes** checkbox (`<input type="checkbox"
 id="reg-watch-active" name="watch_active" value="on"`, `x-model="watchActive"`,
 `x-ref="watchActiveInput"`), checked by default. Checked → the server writes
 `watch_active=True`; unchecked (the checkbox sends nothing) → `watch_active=False`,
-so Watcher never schedules the item. Its first retrieval is queued either way
-(archiver#714, [RETRIEVAL.md](RETRIEVAL.md)), and the help text says so. Both are written before the announcement, so the
+so Watcher never schedules the item. Either way registering queues one
+retrieval, unless the source's file is already kept or its specs are `[]` (archiver#714,
+[RETRIEVAL.md](RETRIEVAL.md)); the help text says so. Both are written before the announcement, so the
 item's very first `info.registry` frame carries the policy the operator chose.
 The submit binds through `bind_info_source`, so a registration also stages one
 `info_item_primary_changed` on `info.changes` with a null `old_info_source_id`
