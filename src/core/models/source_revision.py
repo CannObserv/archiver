@@ -74,7 +74,8 @@ class SourceRevision(Base):
     spec_match: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Which source_specs index the producer extracted under; set only when
     # spec_match is "current". >0 means the primary spec stopped matching and the
-    # producer's fallback loop moved on — selector rot in progress.
+    # producer's fallback loop moved on — selector rot in progress, unless that
+    # spec is raw_bytes: then the file has no readable text (archiver#714).
     spec_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Correlation back to the content.fetch command that produced the bytes — the
     # only provenance link from a registry row to the fetch behind it.

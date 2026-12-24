@@ -13,8 +13,8 @@ T = TypeVar("T", bound="InfoItemOutWatchSpec")
 class InfoItemOutWatchSpec:
     """Cadence policy for this item (WatchSpec v1): '{"schema_version": 1, "interval": "1d"}'. The item's own intent:
     `interval` is optional, and when absent the item inherits its host's default cadence, else Watcher's own.
-    info.registry announces the resolved interval (archiver#364). Carries no pause state; see watch_active. Written via
-    PUT /info-items/{id}/watch-spec.
+    info.registry announces the resolved interval (archiver#364). Doesn't say whether the item is watched; see
+    watch_active. Written via PUT /info-items/{id}/watch-spec.
 
     """
 

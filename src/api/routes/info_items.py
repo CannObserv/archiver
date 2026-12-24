@@ -1155,9 +1155,9 @@ async def put_watch_spec(
     The stored document is the item's own intent; ``info.registry`` announces
     the resolved interval.
 
-    Cadence only. Pause state is ``PUT /watch-active``, which keeps this body to
-    one absence rule and keeps pausing from becoming a read-modify-write of a
-    document the operator did not mean to touch.
+    Cadence only. Whether the item is watched is ``PUT /watch-active``, which keeps
+    this body to one absence rule and keeps that switch from becoming a
+    read-modify-write of a document the operator did not mean to touch.
 
     The stored document is left untouched when validation fails — including for
     a pre-rework client that still nests ``active``, which the schema rejects
@@ -1195,12 +1195,12 @@ async def put_watch_active(
     body: InfoItemWatchActivePut,
     session: AsyncSession = Depends(get_db_session),
 ) -> InfoItemOut:
-    """Pause or resume an InfoItem.
+    """Watch an InfoItem, or stop watching it.
 
     Its own route rather than a field on the WatchSpec body: ``active`` is not
-    policy (a document shared across items could not carry per-item pause
-    state), and a single boolean keeps pausing from requiring a round-trip
-    through the cadence document.
+    policy (a document shared across items could not carry it per item), and a
+    single boolean keeps the switch from requiring a round-trip through the
+    cadence document.
 
     Idempotent. ``active`` is required — the column's NULL means "the registry
     has no opinion yet", which only the absence of any write can express.
@@ -1286,7 +1286,7 @@ async def restore_info_item(
 ) -> InfoItemOut:
     """Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.
 
-    A paused item stays paused; an active one resumes, unless its host is
+    An unwatched item stays unwatched; a watched one resumes, unless its host is
     suspended. Restoring an item that is not archived does nothing.
     """
     return await _lifecycle(session, info_item_id, archive=False)

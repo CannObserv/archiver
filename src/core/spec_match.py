@@ -50,11 +50,12 @@ class SpecComparison:
     which means a value arrived and could not be evaluated.
 
     ``position`` is set only for ``CURRENT``: the index in ``source_specs`` the
-    producer actually extracted under.
+    producer actually extracted under. ``raw_bytes`` is whether that spec is one.
     """
 
     match: str | None
     position: int | None
+    raw_bytes: bool = False
 
     @property
     def is_fallback(self) -> bool:
@@ -64,8 +65,16 @@ class SpecComparison:
         tried in order, so a match past position 0 means the primary stopped
         working and the producer's fallback loop moved on — selector rot in
         progress, and arguably a more actionable signal than a mismatch.
+
+        Not under ``raw_bytes``: it only ever follows ``full_page`` (archiver#714 D1),
+        so it means the file has no readable text, and there is no selector to rot.
         """
-        return self.match == CURRENT and self.position is not None and self.position > 0
+        return (
+            self.match == CURRENT
+            and self.position is not None
+            and self.position > 0
+            and not self.raw_bytes
+        )
 
 
 #: The verdict when there was nothing to compare — no ``spec_fingerprint`` was
@@ -124,4 +133,6 @@ def compare_spec_fingerprint(observed: str | None, specs: list[dict]) -> SpecCom
         return SpecComparison(match=SUPERSEDED, position=None)
     # Positions is a list because a source_specs list may legitimately repeat a
     # spec; the first index is the one the fallback loop would have reached.
-    return SpecComparison(match=CURRENT, position=positions[0])
+    at = positions[0]
+    algorithm = (specs[at].get("extraction") or {}).get("algorithm")
+    return SpecComparison(match=CURRENT, position=at, raw_bytes=algorithm == "raw_bytes")

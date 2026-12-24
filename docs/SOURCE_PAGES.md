@@ -10,7 +10,7 @@ commit. Shared mechanics: [UI.md](UI.md), [HTMX.md](HTMX.md).
 
 **GET `/dashboard/info-sources/`** - paginated list. Query params: `url_contains` (ilike filter on the `url` column; stripped, a NUL dropped: SCREENS.md), `limit`, `offset`.
 
-**GET `/dashboard/info-sources/new`** - create form. Fields: `url` (text input) + `source_specs` (JSON array textarea, validates JSON on blur); its hint names the family rule: `css` (HTML), `xpath` (HTML and XML) or `jsonpath` (JSON), with `full_page` pairing with either (#356).
+**GET `/dashboard/info-sources/new`** - create form. Fields: `url` (text input) + `source_specs` (JSON array textarea, validates JSON on blur); its hint names the family rule: `css` (HTML), `xpath` (HTML and XML) or `jsonpath` (JSON), with `full_page` pairing with either (#356), and names `full_page` then `raw_bytes` for a document (#714).
 
 **POST `/dashboard/info-sources/new`** - form fields: `url` (string), `source_specs` (JSON array string, parsed by `src/dashboard/specs_field.py`: a typed `[]` creates a not-extracted source, a blank box is refused with a message naming `[]`, archiver#696). Calls `create_info_source`. 303 to detail on success; re-renders the form with an `errors` dict on `InvalidUrlError`, `InvalidSourceSpecError`, `MixedAlgorithmFamilyError`.
 

@@ -426,7 +426,8 @@ def _log_spec_comparison(facts: RevisionFacts, comparison: SpecComparison) -> No
         )
     elif comparison.is_fallback:
         # Selector rot in progress: the primary spec stopped matching and the
-        # producer fell through to a fallback spec.
+        # producer fell through to a fallback spec. A document read by its digest
+        # (raw_bytes after full_page) is normal and isn't one (archiver#714).
         logger.warning(
             "Revision extracted under a fallback spec, not the primary",
             extra={

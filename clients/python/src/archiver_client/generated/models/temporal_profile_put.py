@@ -30,8 +30,8 @@ class TemporalProfilePut:
 
         Attributes:
             post_action (TemporalProfilePutPostAction): Fired once, at the first daily boundary after the window:
-                reduce_frequency sets the item's own interval to 1d if its base cadence is faster; deactivate pauses the item;
-                archive archives its watch.
+                reduce_frequency sets the item's own interval to 1d if its base cadence is faster; deactivate stops watching the
+                item; archive archives its watch.
             profile_type (TemporalProfilePutProfileType):
             date_range_end (datetime.date | None | Unset):
             date_range_start (datetime.date | None | Unset):

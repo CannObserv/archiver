@@ -94,7 +94,7 @@ def sync_detailed(
 
      Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.
 
-    A paused item stays paused; an active one resumes, unless its host is
+    An unwatched item stays unwatched; a watched one resumes, unless its host is
     suspended. Restoring an item that is not archived does nothing.
 
     Args:
@@ -128,7 +128,7 @@ def sync(
 
      Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.
 
-    A paused item stays paused; an active one resumes, unless its host is
+    An unwatched item stays unwatched; a watched one resumes, unless its host is
     suspended. Restoring an item that is not archived does nothing.
 
     Args:
@@ -157,7 +157,7 @@ async def asyncio_detailed(
 
      Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.
 
-    A paused item stays paused; an active one resumes, unless its host is
+    An unwatched item stays unwatched; a watched one resumes, unless its host is
     suspended. Restoring an item that is not archived does nothing.
 
     Args:
@@ -189,7 +189,7 @@ async def asyncio(
 
      Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.
 
-    A paused item stays paused; an active one resumes, unless its host is
+    An unwatched item stays unwatched; a watched one resumes, unless its host is
     suspended. Restoring an item that is not archived does nothing.
 
     Args:

@@ -19,10 +19,12 @@ class InfoSourceCreate:
     Attributes:
         source_specs (list[InfoSourceCreateSourceSpecsItem]): Ordered list of extraction specs. First element is the
             primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-
-            empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All must share a content-kind
-            family (html_text: css, xpath; json: jsonpath); full_page pairs with either. Each element is a SourceSpec v1
-            document (schema_version, extraction, fingerprint — no target section). [] means not extracted (archiver#696):
-            the source is never announced, so Watcher never fetches it as a page.
+            empty wins. spec_position > 0 means a fallback was used, the selector-rot signal, except under raw_bytes. All
+            must share a content-kind family (html_text: css, xpath; json: jsonpath); full_page pairs with either. raw_bytes
+            compares any file by its sha256, and must be the only spec or the last one after full_page (archiver#714): use
+            [full_page, raw_bytes] for a document, which may have no readable text. Each element is a SourceSpec v1 document
+            (schema_version, extraction, fingerprint — no target section). [] means not extracted (archiver#696): the source
+            is never announced, so Watcher never fetches it as a page.
         url (str): URL to fetch. Immutable after creation.
     """
 

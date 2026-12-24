@@ -17,8 +17,8 @@ class InfoItemWatchActivePut:
     operator asserting it.
 
         Attributes:
-            active (bool): True schedules the item; False is registered-but-paused (keep the item, stop scheduling).
-                Distinct from removal, which is a deletion.
+            active (bool): True watches the item: Watcher checks it on its schedule. False is not watched: the item stays
+                registered and its source can still be retrieved. Distinct from removal, which is a deletion.
     """
 
     active: bool

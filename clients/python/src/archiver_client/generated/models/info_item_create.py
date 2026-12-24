@@ -43,9 +43,10 @@ class InfoItemCreate:
         pm_org_id (None | str | Unset): Optional Power Map org to link at create, fetched from Power Map. While linked,
             rep_fields may not carry org.title or org.acronym: the org supplies them.
         rep_fields (InfoItemCreateRepFields | Unset):
-        watch_active (bool | None | Unset): The item's pause state from its first info.registry frame (archiver#661).
-            false creates it registered-but-paused, so Watcher never schedules it; omitted or null keeps "no opinion yet",
-            which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.
+        watch_active (bool | None | Unset): Whether the item is watched, from its first info.registry frame
+            (archiver#661). false creates it registered but not watched: Watcher never schedules it, though its source can
+            still be retrieved (archiver#714); omitted or null keeps "no opinion yet", which Watcher reads as active on a
+            new item. Later changes go through PUT /info-items/{id}/watch-active.
     """
 
     name: str

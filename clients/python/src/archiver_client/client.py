@@ -411,7 +411,7 @@ class ArchiverClient:
         an unknown slug or a value off the type's pattern raises
         ``ValidationError``. Look up first with
         :meth:`find_info_item_by_identifier` to make a re-run harmless.
-        ``watch_active=False`` creates the item paused, so Watcher never
+        ``watch_active=False`` creates the item not watched, so Watcher never
         schedules it; omitted keeps the server's "no opinion yet".
 
         ``initial_url`` and ``initial_source_specs`` atomically create a primary
@@ -810,7 +810,7 @@ class ArchiverClient:
     async def restore_info_item(self, info_item_id: str) -> InfoItemOut:
         """Clear an InfoItem's archive; it is announced with its own ``watch_active``.
 
-        A paused item stays paused. A no-op on an item that is not archived.
+        An unwatched item stays unwatched. A no-op on an item that is not archived.
         Raises ``NotFound``.
         """
         response = await _restore_info_item.asyncio_detailed(

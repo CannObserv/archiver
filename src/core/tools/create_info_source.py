@@ -9,7 +9,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.models import InfoSource
-from src.core.source_spec_schema.families import families_of
+from src.core.source_spec_schema.families import families_of, raw_bytes_order_errors
 from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 from src.core.tools.get_or_create_domain import get_or_create_domain
 from src.core.url_canonicalization import canonicalize_url, source_hostname
@@ -24,7 +24,7 @@ class InvalidUrlError(CreateInfoSourceError):
 
 
 class InvalidSourceSpecError(CreateInfoSourceError):
-    """One or more specs in source_specs failed schema validation."""
+    """A spec in source_specs failed schema validation, or raw_bytes is misplaced."""
 
     def __init__(self, errors: list[ValidationError]) -> None:
         self.errors = errors
@@ -47,7 +47,7 @@ async def create_info_source(
 ) -> InfoSource:
     """Persist a new InfoSource and return the row.
 
-    Canonicalizes the URL, validates each spec, enforces same-family constraint,
+    Canonicalizes the URL, validates each spec and the list's raw_bytes and family rules,
     then inserts. Caller commits. An empty ``source_specs`` is the stated "not
     extracted" state (archiver#696): a URL-only media item. Such a source is never
     announceable (``registry_announcement.source_is_announceable``), so Watcher
@@ -59,7 +59,8 @@ async def create_info_source(
     except ValueError as e:
         raise InvalidUrlError(str(e)) from e
 
-    # 2. Validate each spec element ([] is "not extracted", archiver#696)
+    # 2. Validate each spec element ([] is "not extracted", archiver#696), then
+    # where raw_bytes sits in the list (archiver#714)
     all_errors: list[ValidationError] = []
     for i, spec in enumerate(source_specs):
         ok, errs = validate_source_spec(spec)
@@ -68,6 +69,11 @@ async def create_info_source(
                 all_errors.append(
                     {"path": f"/source_specs/{i}{err['path']}", "message": err["message"]}
                 )
+    if not all_errors:
+        all_errors = [
+            {"path": f"/source_specs{err['path']}", "message": err["message"]}
+            for err in raw_bytes_order_errors(source_specs)
+        ]
     if all_errors:
         raise InvalidSourceSpecError(all_errors)
 

@@ -37,8 +37,8 @@ class InfoItemOut:
         updated_at (datetime.datetime): UTC timestamp of the last update to the InfoItem.
         watch_spec (InfoItemOutWatchSpec): Cadence policy for this item (WatchSpec v1): '{"schema_version": 1,
             "interval": "1d"}'. The item's own intent: `interval` is optional, and when absent the item inherits its host's
-            default cadence, else Watcher's own. info.registry announces the resolved interval (archiver#364). Carries no
-            pause state; see watch_active. Written via PUT /info-items/{id}/watch-spec.
+            default cadence, else Watcher's own. info.registry announces the resolved interval (archiver#364). Doesn't say
+            whether the item is watched; see watch_active. Written via PUT /info-items/{id}/watch-spec.
         archived_at (datetime.datetime | None | Unset): When the item's watch was archived, or null (archiver#361). An
             archived item is announced inactive whatever its watch_active, which it keeps: restore returns it to that state.
             Watch-only - the item stays listed and editable. Written via POST /info-items/{id}/archive and /restore.
@@ -57,10 +57,10 @@ class InfoItemOut:
             items/{id}/org.
         tags (list[str] | Unset): The item's tags (archiver#362), de-duplicated and sorted; [] when it has none. Case-
             sensitive. Written via PUT /info-items/{id}/tags. Never announced; read by the notification composer.
-        watch_active (bool | None | Unset): Per-item pause state. True schedules, false is registered-but-paused, and
-            null means the registry has no opinion yet (not imported from Watcher). A sibling of watch_spec rather than a
-            key inside it: a policy document shared across items could not carry per-item pause state. Written via PUT
-            /info-items/{id}/watch-active.
+        watch_active (bool | None | Unset): Whether the item is watched. True: Watcher checks it on its schedule. False:
+            not watched, still registered. null means the registry has no opinion yet (not imported from Watcher). A sibling
+            of watch_spec rather than a key inside it: a policy document shared across items could not carry it per item.
+            Written via PUT /info-items/{id}/watch-active.
     """
 
     created_at: datetime.datetime

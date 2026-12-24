@@ -111,9 +111,9 @@ def sync_detailed(
     The stored document is the item's own intent; ``info.registry`` announces
     the resolved interval.
 
-    Cadence only. Pause state is ``PUT /watch-active``, which keeps this body to
-    one absence rule and keeps pausing from becoming a read-modify-write of a
-    document the operator did not mean to touch.
+    Cadence only. Whether the item is watched is ``PUT /watch-active``, which keeps
+    this body to one absence rule and keeps that switch from becoming a
+    read-modify-write of a document the operator did not mean to touch.
 
     The stored document is left untouched when validation fails — including for
     a pre-rework client that still nests ``active``, which the schema rejects
@@ -132,7 +132,8 @@ def sync_detailed(
             how "inherit" is expressed (the host's default cadence, else Watcher's own),
             so a merge would make that state unreachable once an interval had been set.
 
-            Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+            Carries cadence only. Whether the item is watched has its own route (``PUT /watch-
+            active``)
             precisely so this body keeps one absence rule instead of two.
 
     Raises:
@@ -172,9 +173,9 @@ def sync(
     The stored document is the item's own intent; ``info.registry`` announces
     the resolved interval.
 
-    Cadence only. Pause state is ``PUT /watch-active``, which keeps this body to
-    one absence rule and keeps pausing from becoming a read-modify-write of a
-    document the operator did not mean to touch.
+    Cadence only. Whether the item is watched is ``PUT /watch-active``, which keeps
+    this body to one absence rule and keeps that switch from becoming a
+    read-modify-write of a document the operator did not mean to touch.
 
     The stored document is left untouched when validation fails — including for
     a pre-rework client that still nests ``active``, which the schema rejects
@@ -193,7 +194,8 @@ def sync(
             how "inherit" is expressed (the host's default cadence, else Watcher's own),
             so a merge would make that state unreachable once an interval had been set.
 
-            Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+            Carries cadence only. Whether the item is watched has its own route (``PUT /watch-
+            active``)
             precisely so this body keeps one absence rule instead of two.
 
     Raises:
@@ -228,9 +230,9 @@ async def asyncio_detailed(
     The stored document is the item's own intent; ``info.registry`` announces
     the resolved interval.
 
-    Cadence only. Pause state is ``PUT /watch-active``, which keeps this body to
-    one absence rule and keeps pausing from becoming a read-modify-write of a
-    document the operator did not mean to touch.
+    Cadence only. Whether the item is watched is ``PUT /watch-active``, which keeps
+    this body to one absence rule and keeps that switch from becoming a
+    read-modify-write of a document the operator did not mean to touch.
 
     The stored document is left untouched when validation fails — including for
     a pre-rework client that still nests ``active``, which the schema rejects
@@ -249,7 +251,8 @@ async def asyncio_detailed(
             how "inherit" is expressed (the host's default cadence, else Watcher's own),
             so a merge would make that state unreachable once an interval had been set.
 
-            Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+            Carries cadence only. Whether the item is watched has its own route (``PUT /watch-
+            active``)
             precisely so this body keeps one absence rule instead of two.
 
     Raises:
@@ -287,9 +290,9 @@ async def asyncio(
     The stored document is the item's own intent; ``info.registry`` announces
     the resolved interval.
 
-    Cadence only. Pause state is ``PUT /watch-active``, which keeps this body to
-    one absence rule and keeps pausing from becoming a read-modify-write of a
-    document the operator did not mean to touch.
+    Cadence only. Whether the item is watched is ``PUT /watch-active``, which keeps
+    this body to one absence rule and keeps that switch from becoming a
+    read-modify-write of a document the operator did not mean to touch.
 
     The stored document is left untouched when validation fails — including for
     a pre-rework client that still nests ``active``, which the schema rejects
@@ -308,7 +311,8 @@ async def asyncio(
             how "inherit" is expressed (the host's default cadence, else Watcher's own),
             so a merge would make that state unreachable once an interval had been set.
 
-            Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+            Carries cadence only. Whether the item is watched has its own route (``PUT /watch-
+            active``)
             precisely so this body keeps one absence rule instead of two.
 
     Raises:

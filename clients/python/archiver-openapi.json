@@ -1258,7 +1258,7 @@
                 "type": "null"
               }
             ],
-            "description": "The item's pause state from its first info.registry frame (archiver#661). false creates it registered-but-paused, so Watcher never schedules it; omitted or null keeps \"no opinion yet\", which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.",
+            "description": "Whether the item is watched, from its first info.registry frame (archiver#661). false creates it registered but not watched: Watcher never schedules it, though its source can still be retrieved (archiver#714); omitted or null keeps \"no opinion yet\", which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.",
             "title": "Watch Active"
           }
         },
@@ -1633,12 +1633,12 @@
                 "type": "null"
               }
             ],
-            "description": "Per-item pause state. True schedules, false is registered-but-paused, and null means the registry has no opinion yet (not imported from Watcher). A sibling of watch_spec rather than a key inside it: a policy document shared across items could not carry per-item pause state. Written via PUT /info-items/{id}/watch-active.",
+            "description": "Whether the item is watched. True: Watcher checks it on its schedule. False: not watched, still registered. null means the registry has no opinion yet (not imported from Watcher). A sibling of watch_spec rather than a key inside it: a policy document shared across items could not carry it per item. Written via PUT /info-items/{id}/watch-active.",
             "title": "Watch Active"
           },
           "watch_spec": {
             "additionalProperties": true,
-            "description": "Cadence policy for this item (WatchSpec v1): '{\"schema_version\": 1, \"interval\": \"1d\"}'. The item's own intent: `interval` is optional, and when absent the item inherits its host's default cadence, else Watcher's own. info.registry announces the resolved interval (archiver#364). Carries no pause state; see watch_active. Written via PUT /info-items/{id}/watch-spec.",
+            "description": "Cadence policy for this item (WatchSpec v1): '{\"schema_version\": 1, \"interval\": \"1d\"}'. The item's own intent: `interval` is optional, and when absent the item inherits its host's default cadence, else Watcher's own. info.registry announces the resolved interval (archiver#364). Doesn't say whether the item is watched; see watch_active. Written via PUT /info-items/{id}/watch-spec.",
             "title": "Watch Spec",
             "type": "object"
           }
@@ -1882,7 +1882,7 @@
         "description": "Request body for PUT /info-items/{id}/watch-active.\n\n``active`` is required: NULL on the column means \"the registry has no\nopinion yet\", which is reachable only by never having written, never by an\noperator asserting it.",
         "properties": {
           "active": {
-            "description": "True schedules the item; False is registered-but-paused (keep the item, stop scheduling). Distinct from removal, which is a deletion.",
+            "description": "True watches the item: Watcher checks it on its schedule. False is not watched: the item stays registered and its source can still be retrieved. Distinct from removal, which is a deletion.",
             "title": "Active",
             "type": "boolean"
           }
@@ -1895,7 +1895,7 @@
       },
       "InfoItemWatchSpecPut": {
         "additionalProperties": false,
-        "description": "Request body for PUT /info-items/{id}/watch-spec.\n\nReplaces the whole document \u2014 this is not a merge. Omitting ``interval`` is\nhow \"inherit\" is expressed (the host's default cadence, else Watcher's own),\nso a merge would make that state unreachable once an interval had been set.\n\nCarries cadence only. Pause state has its own route (``PUT /watch-active``)\nprecisely so this body keeps one absence rule instead of two.",
+        "description": "Request body for PUT /info-items/{id}/watch-spec.\n\nReplaces the whole document \u2014 this is not a merge. Omitting ``interval`` is\nhow \"inherit\" is expressed (the host's default cadence, else Watcher's own),\nso a merge would make that state unreachable once an interval had been set.\n\nCarries cadence only. Whether the item is watched has its own route (``PUT /watch-active``)\nprecisely so this body keeps one absence rule instead of two.",
         "properties": {
           "document": {
             "additionalProperties": true,
@@ -1937,7 +1937,7 @@
         "description": "Request body for POST /info-sources.",
         "properties": {
           "source_specs": {
-            "description": "Ordered list of extraction specs. First element is the primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All must share a content-kind family (html_text: css, xpath; json: jsonpath); full_page pairs with either. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint \u2014 no target section). [] means not extracted (archiver#696): the source is never announced, so Watcher never fetches it as a page.",
+            "description": "Ordered list of extraction specs. First element is the primary strategy; subsequent elements are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal, except under raw_bytes. All must share a content-kind family (html_text: css, xpath; json: jsonpath); full_page pairs with either. raw_bytes compares any file by its sha256, and must be the only spec or the last one after full_page (archiver#714): use [full_page, raw_bytes] for a document, which may have no readable text. Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint \u2014 no target section). [] means not extracted (archiver#696): the source is never announced, so Watcher never fetches it as a page.",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -4493,7 +4493,7 @@
                 "type": "null"
               }
             ],
-            "description": "Which source_specs index the producer extracted under; set only when spec_match is 'current'. 0 is the primary spec; anything higher means a fallback was used: specs are tried in order and the first whose extraction is non-empty wins, so the primary stopped matching (selector rot). Refreshed with spec_match on re-observation.",
+            "description": "Which source_specs index the producer extracted under; set only when spec_match is 'current'. 0 is the primary spec; anything higher means a fallback was used: specs are tried in order and the first whose extraction is non-empty wins, so the primary stopped matching (selector rot), or, when the spec used is raw_bytes, the file has no readable text. Refreshed with spec_match on re-observation.",
             "title": "Spec Position"
           }
         },
@@ -4679,7 +4679,7 @@
             "type": "boolean"
           },
           "post_action": {
-            "description": "Fired once, at the first daily boundary after the window: reduce_frequency sets the item's own interval to 1d if its base cadence is faster; deactivate pauses the item; archive archives its watch.",
+            "description": "Fired once, at the first daily boundary after the window: reduce_frequency sets the item's own interval to 1d if its base cadence is faster; deactivate stops watching the item; archive archives its watch.",
             "enum": [
               "reduce_frequency",
               "deactivate",
@@ -4935,7 +4935,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.69.0"
+    "version": "4.70.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7938,7 +7938,7 @@
     },
     "/api/v1/info-items/{info_item_id}/restore": {
       "post": {
-        "description": "Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.\n\nA paused item stays paused; an active one resumes, unless its host is\nsuspended. Restoring an item that is not archived does nothing.",
+        "description": "Clear an InfoItem's archive (archiver#361); it announces its own ``watch_active``.\n\nAn unwatched item stays unwatched; a watched one resumes, unless its host is\nsuspended. Restoring an item that is not archived does nothing.",
         "operationId": "restore_info_item_api_v1_info_items__info_item_id__restore_post",
         "parameters": [
           {
@@ -8877,7 +8877,7 @@
     },
     "/api/v1/info-items/{info_item_id}/watch-active": {
       "put": {
-        "description": "Pause or resume an InfoItem.\n\nIts own route rather than a field on the WatchSpec body: ``active`` is not\npolicy (a document shared across items could not carry per-item pause\nstate), and a single boolean keeps pausing from requiring a round-trip\nthrough the cadence document.\n\nIdempotent. ``active`` is required \u2014 the column's NULL means \"the registry\nhas no opinion yet\", which only the absence of any write can express.\n\nAnnounces like ``PUT /watch-spec``: stored always, announced only while the\nitem can announce live (archiver#167).",
+        "description": "Watch an InfoItem, or stop watching it.\n\nIts own route rather than a field on the WatchSpec body: ``active`` is not\npolicy (a document shared across items could not carry it per item), and a\nsingle boolean keeps the switch from requiring a round-trip through the\ncadence document.\n\nIdempotent. ``active`` is required \u2014 the column's NULL means \"the registry\nhas no opinion yet\", which only the absence of any write can express.\n\nAnnounces like ``PUT /watch-spec``: stored always, announced only while the\nitem can announce live (archiver#167).",
         "operationId": "put_watch_active_api_v1_info_items__info_item_id__watch_active_put",
         "parameters": [
           {
@@ -8996,7 +8996,7 @@
     },
     "/api/v1/info-items/{info_item_id}/watch-spec": {
       "put": {
-        "description": "Replace an InfoItem's cadence policy.\n\nA whole-document PUT rather than a general InfoItem PATCH: the document is\nvalidated as a unit, and omitting ``interval`` is the only way to express\n\"inherit\" \u2014 the host's default cadence, else Watcher's own (archiver#364) \u2014\nand a merge would make that state unreachable once an interval had been set.\nThe stored document is the item's own intent; ``info.registry`` announces\nthe resolved interval.\n\nCadence only. Pause state is ``PUT /watch-active``, which keeps this body to\none absence rule and keeps pausing from becoming a read-modify-write of a\ndocument the operator did not mean to touch.\n\nThe stored document is left untouched when validation fails \u2014 including for\na pre-rework client that still nests ``active``, which the schema rejects\nrather than silently dropping.\n\nOn an item that cannot announce live (no active binding, or a spec-less\nsource) the document is stored and **nothing is announced** (archiver#167):\npolicy cannot change announceability, so the key's announced state is\nunchanged, and the first live announcement after a bind carries it.",
+        "description": "Replace an InfoItem's cadence policy.\n\nA whole-document PUT rather than a general InfoItem PATCH: the document is\nvalidated as a unit, and omitting ``interval`` is the only way to express\n\"inherit\" \u2014 the host's default cadence, else Watcher's own (archiver#364) \u2014\nand a merge would make that state unreachable once an interval had been set.\nThe stored document is the item's own intent; ``info.registry`` announces\nthe resolved interval.\n\nCadence only. Whether the item is watched is ``PUT /watch-active``, which keeps\nthis body to one absence rule and keeps that switch from becoming a\nread-modify-write of a document the operator did not mean to touch.\n\nThe stored document is left untouched when validation fails \u2014 including for\na pre-rework client that still nests ``active``, which the schema rejects\nrather than silently dropping.\n\nOn an item that cannot announce live (no active binding, or a spec-less\nsource) the document is stored and **nothing is announced** (archiver#167):\npolicy cannot change announceability, so the key's announced state is\nunchanged, and the first live announcement after a bind carries it.",
         "operationId": "put_watch_spec_api_v1_info_items__info_item_id__watch_spec_put",
         "parameters": [
           {

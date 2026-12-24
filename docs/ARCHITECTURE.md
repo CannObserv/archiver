@@ -423,7 +423,7 @@ Phase 1b landed — **no more mirror discipline for the acquisition pipeline.**
   extractors, **synchronous**; `sha256` + `simhash` per `Chunk`). Requires the **`co-core[extract]`**
   extra; import parsers from their submodules (`co_core.pure.extract.html`, …) — they are not
   re-exported from `__init__`. `preview_extraction` dispatches as Processor does (#317):
-  `resolve_dispatch_essence` → `extractor_for_essence` (`co_core.pure.extract.dispatch`) →
+  `resolve_dispatch_essence` → `extractor_for_config` (`co_core.pure.extract.dispatch`) →
   `canonical_text_fingerprint`, in a worker thread.
 
 **The broker is CannObserv/broker's, not this repo's (#193 D6)**; the one seam

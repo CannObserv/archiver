@@ -128,7 +128,8 @@ class SourceRevisionOut(BaseModel):
             "Which source_specs index the producer extracted under; set only when "
             "spec_match is 'current'. 0 is the primary spec; anything higher means "
             "a fallback was used: specs are tried in order and the first whose "
-            "extraction is non-empty wins, so the primary stopped matching (selector rot). "
+            "extraction is non-empty wins, so the primary stopped matching (selector rot), or, "
+            "when the spec used is raw_bytes, the file has no readable text. "
             "Refreshed with spec_match on re-observation."
         ),
     )

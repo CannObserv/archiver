@@ -418,6 +418,9 @@ async def preview(
         # publishes it as an empty extraction rather than an error (processor#37). An
         # empty css selector is the whole page, so it has nothing to miss (CR 5).
         no_match = not result.chunks and bool(spec["extraction"].get("selector"))
+        # Only the first spec is previewed, so a file with no text needs to say what
+        # raw_bytes does about it, or would do (archiver#714 D1).
+        no_text = not result.chunks and spec["extraction"]["algorithm"] == "full_page"
 
         return _templates.TemplateResponse(
             request,
@@ -426,6 +429,8 @@ async def preview(
                 "user": user,
                 "text_preview": text_preview,
                 "no_match": no_match,
+                "no_text": no_text,
+                "raw_bytes_next": no_text and _has_raw_bytes(specs[1:]),
                 "fingerprint": (result.computed_fingerprint or "")[:24],
                 "errors": [],
                 "suggested_name": suggested_name,
@@ -452,6 +457,12 @@ async def preview(
                 "suggested_name": "",
             },
         )
+
+
+def _has_raw_bytes(specs: list[Any]) -> bool:
+    """Whether any spec is ``raw_bytes``. The list is as typed: only its first is validated."""
+    extractions = [s.get("extraction") for s in specs if isinstance(s, dict)]
+    return any(isinstance(e, dict) and e.get("algorithm") == "raw_bytes" for e in extractions)
 
 
 def _target_http_error_line(exc: TargetHttpError, spec: dict[str, Any]) -> str:
