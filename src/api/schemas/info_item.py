@@ -184,6 +184,8 @@ class InfoItemCreate(BaseModel):
         description=(
             "Extraction specs for the initial InfoSource. Required when initial_url is set. "
             "Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint). "
+            "For a document (PDF, Word file, image) use [full_page, raw_bytes]: one with no "
+            "readable text is kept only by raw_bytes (archiver#714). "
             "[] means not extracted (archiver#696): a URL-only item such as a media recording. "
             "Its source is bound but never announced, so Watcher never fetches it as a page; "
             "adding a spec later announces it. Omitting the field with initial_url is a 422: "
