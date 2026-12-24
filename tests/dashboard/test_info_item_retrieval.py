@@ -138,6 +138,7 @@ async def test_none_recorded_points_at_revision_history(client, session):
     item, _ = await _item(session)
     block = await _block(client, item)
     assert "No retrieval recorded" in block
+    assert "Any files kept" in block
     assert "Revision History" in block
 
 
