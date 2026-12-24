@@ -168,7 +168,8 @@ and here.
     (`src/core/services/revision_file.py`). `size_bytes` comes from `persist_commands` by digest,
     since `content_size_bytes` is the extracted text's and a revision of bytes already kept has no
     command of its own. `media_type_mismatch` names both types when `source_media_type` contradicts
-    the source URL's extension. Two types one co-core extractor reads are one kind, and
+    the source URL's extension. Two types one co-core extractor reads are one kind, and so are two
+    names of one type (`image/jpg`) and an Office file served as a zip.
     `application/octet-stream`, `text/plain` or no type contradict nothing.
   `content_cache_uri` / `content_cache_expires_at` are a **cache, not durable storage** — on the bus
   path Replicator's temp-store blob (`gs://co-gcs-blobs` since 2026-08-20; rows from before the
