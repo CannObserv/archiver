@@ -111,7 +111,10 @@ from before retrievals existed have none, and scheduled checks keep files too (R
 **In the Watcher panel** its command is a check, so while one is in flight Health reads
 `Retrieval in flight` and **Check now** is disabled: the same source isn't fetched twice. The panel
 refreshes when it ends, with no toast, since nobody clicked
-([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)).
+([INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md)). After 15 minutes with no answer the panel stops
+naming it and Check now is enabled again, as for any check. The Retrieval block goes on reading
+**in flight** until the 3 h horizon, because Watcher can still answer; if its fetch is still open,
+it refuses the click as `fetch_open`.
 
 **In the list**, an item that isn't watched reads **retrieval failed** when its active source's
 latest retrieval is `failed` or `abandoned`
