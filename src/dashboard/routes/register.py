@@ -46,7 +46,8 @@ from src.core.models.domain import Domain
 from src.core.power_map import OrgSnapshot, PowerMapClient, PowerMapUnavailableError
 from src.core.power_map.snapshots import OrgUnnamedError
 from src.core.services.registry_announcement import announce_info_item
-from src.core.source_spec_schema.validator import validate_source_spec
+from src.core.source_spec_schema.families import raw_bytes_order_errors
+from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 from src.core.tools.bind_info_source import InfoSourceAlreadyBoundError, bind_info_source
 from src.core.tools.create_info_source import (
     InvalidSourceSpecError,
@@ -60,7 +61,11 @@ from src.core.tools.link_org import (
     apply_org_link,
     fetch_linkable_org,
 )
-from src.core.tools.preview_extraction import SourceSpecValidationError, preview_extraction
+from src.core.tools.preview_extraction import (
+    ExtractionFailedError,
+    SourceSpecValidationError,
+    preview_extraction,
+)
 from src.core.tools.target_fetch import TargetHttpError, TargetUnreachableError
 from src.core.tools.update_info_source_specs import (
     InvalidSourceSpecError as UpdateInvalidSpecError,
@@ -344,38 +349,61 @@ async def suggest_specs(
             .all()
         )
         # Count (algorithm, selector, ignore_selectors) combos; keep a representative
-        # spec for each. ignore_selectors is in the key so a chip never carries
-        # another spec's exclusions (#378).
+        # for each. ignore_selectors is in the key so a chip never carries another
+        # spec's exclusions (#378). A chip is one spec, except a document's
+        # [full_page, raw_bytes]: either half alone is the wrong spec (#714 D1).
         counter: Counter = Counter()
-        spec_by_key: dict[tuple[str, str, tuple[str, ...]], dict] = {}
+        specs_by_key: dict[tuple, list[dict]] = {}
         for src in src_rows:
-            for spec in src.source_specs or []:
-                ext = spec.get("extraction", {})
-                algo = ext.get("algorithm", "")
-                selector = ext.get("selector", "") or ""
-                key = (algo, selector, tuple(ext.get("ignore_selectors") or ()))
+            for chip_specs in _chip_specs(src.source_specs or []):
+                key = tuple(_spec_key(spec) for spec in chip_specs)
                 counter[key] += 1
-                if key not in spec_by_key:
-                    spec_by_key[key] = {
-                        "schema_version": spec.get("schema_version", 1),
-                        "extraction": ext,
-                        "fingerprint": spec.get("fingerprint", {}),
-                    }
+                specs_by_key.setdefault(
+                    key,
+                    [
+                        {
+                            "schema_version": spec.get("schema_version", 1),
+                            "extraction": spec.get("extraction", {}),
+                            "fingerprint": spec.get("fingerprint", {}),
+                        }
+                        for spec in chip_specs
+                    ],
+                )
 
         for key, freq in counter.most_common(5):
-            algo, selector, ignore = key
-            display = f"{algo}: {selector}" if selector else algo
-            if ignore:
-                # As JSON: a selector may hold spaces or commas, and the chips key on the label.
-                display += f", ignoring {json.dumps(list(ignore), ensure_ascii=False)}"
-            value = json.dumps([spec_by_key[key]])
-            suggestions.append({"label": display, "frequency": freq, "value": value})
+            label = " + ".join(_spec_label(*part) for part in key)
+            value = json.dumps(specs_by_key[key])
+            suggestions.append({"label": label, "frequency": freq, "value": value})
 
     return _templates.TemplateResponse(
         request,
         "register/_spec_suggestions.html",
         {"user": user, "suggestions": suggestions, "hostname": hostname},
     )
+
+
+def _chip_specs(specs: list[dict]) -> list[list[dict]]:
+    """A source's specs as chips: one each, or the whole list when it ends in ``raw_bytes``."""
+    if specs and specs[-1].get("extraction", {}).get("algorithm") == "raw_bytes":
+        return [specs]
+    return [[spec] for spec in specs]
+
+
+def _spec_key(spec: dict) -> tuple[str, str, tuple[str, ...]]:
+    ext = spec.get("extraction", {})
+    return (
+        ext.get("algorithm", ""),
+        ext.get("selector", "") or "",
+        tuple(ext.get("ignore_selectors") or ()),
+    )
+
+
+def _spec_label(algorithm: str, selector: str, ignore: tuple[str, ...]) -> str:
+    label = f"{algorithm}: {selector}" if selector else algorithm
+    if ignore:
+        # As JSON: a selector may hold spaces or commas, and the chips key on the label.
+        label += f", ignoring {json.dumps(list(ignore), ensure_ascii=False)}"
+    return label
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +438,16 @@ async def preview(
     except (json.JSONDecodeError, ValueError):
         return HTMLResponse('<p class="text-muted text-sm">Invalid source_specs JSON.</p>')
 
+    if fallback_errors := _fallback_errors(specs):
+        return _templates.TemplateResponse(
+            request,
+            "register/_preview_result.html",
+            {
+                "user": user,
+                "errors": [f"{e['path']}: {e['message']}" for e in fallback_errors],
+            },
+        )
+
     try:
         result = await preview_extraction(fetch_driver, canonical, spec)
         text_preview = "\n".join(c.text[:200] for c in result.chunks[:3] if c.text)[:500]
@@ -418,6 +456,9 @@ async def preview(
         # publishes it as an empty extraction rather than an error (processor#37). An
         # empty css selector is the whole page, so it has nothing to miss (CR 5).
         no_match = not result.chunks and bool(spec["extraction"].get("selector"))
+        # Only the first spec is previewed, so a file with no text needs to say what
+        # raw_bytes does about it, or would do (archiver#714 D1).
+        no_text = not result.chunks and spec["extraction"]["algorithm"] == "full_page"
 
         return _templates.TemplateResponse(
             request,
@@ -426,6 +467,8 @@ async def preview(
                 "user": user,
                 "text_preview": text_preview,
                 "no_match": no_match,
+                "no_text": no_text,
+                "raw_bytes_next": no_text and _ends_in_raw_bytes(specs),
                 "fingerprint": (result.computed_fingerprint or "")[:24],
                 "errors": [],
                 "suggested_name": suggested_name,
@@ -449,9 +492,33 @@ async def preview(
                 "fingerprint": "",
                 "errors": errors,
                 "challenge": isinstance(exc, TargetHttpError) and exc.challenge,
+                # An error never reaches a raw_bytes fallback, as an empty file does (#714).
+                "unreadable": isinstance(exc, ExtractionFailedError)
+                and spec["extraction"]["algorithm"] == "full_page",
                 "suggested_name": "",
             },
         )
+
+
+def _fallback_errors(specs: list[Any]) -> list[ValidationError]:
+    """Why saving would refuse the specs after the first, which the preview never runs.
+
+    Empty when the first is itself invalid: ``preview_extraction`` reports that one.
+    A mix of families is still found on save.
+    """
+    errors = [
+        {"path": f"{i}{e['path']}", "message": e["message"]}
+        for i, spec in enumerate(specs[1:], start=1)
+        for e in validate_source_spec(spec)[1]
+    ]
+    if not errors and validate_source_spec(specs[0])[0]:
+        errors = [{**e, "path": e["path"].lstrip("/")} for e in raw_bytes_order_errors(specs)]
+    return [{**e, "path": f"/source_specs/{e['path']}"} for e in errors]
+
+
+def _ends_in_raw_bytes(specs: list[dict[str, Any]]) -> bool:
+    """For a list ``_fallback_errors`` passed, so every spec in it is valid."""
+    return specs[-1]["extraction"]["algorithm"] == "raw_bytes"
 
 
 def _target_http_error_line(exc: TargetHttpError, spec: dict[str, Any]) -> str:

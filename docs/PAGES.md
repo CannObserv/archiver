@@ -77,6 +77,7 @@ suggestions out of band and the island's `org_default` (#471, [REGISTER.md](REGI
 **GET `/dashboard/register/suggest-specs?url=`** - HTMX partial: top-5 selector
 suggestions from the URL's domain, grouped by algorithm, selector and
 `ignore_selectors` (#378), so a chip never carries another spec's exclusions.
+A document's `[full_page, raw_bytes]` is one chip (#714).
 
 Step 2 is one column (`.stack`, #484): chips (`.selector-chip`, wrapping), then
 the editor, preview, Back/Next.
@@ -85,11 +86,15 @@ the editor, preview, Back/Next.
 extraction for `url` + `source_specs`, through the extractor Processor would
 dispatch for the response's media type (#317). A spec that extractor refuses
 (`css` on XML, `jsonpath` on HTML, an invalid `xpath`) renders as an error, one `path: message` line per validation error.
+A file `full_page` can't open (a PDF that needs a password) also points to `raw_bytes` alone (#714).
 A non-2xx or unreachable target renders one line naming why, never "Retrieval successful." (#473). A
 selector that matches nothing (zero chunks) renders "The selector matched nothing", not an empty
-success (#356); `full_page` with no text keeps "No content extracted". Step 2's
+success (#356); `full_page` with no text keeps "No content extracted" and suggests a
+`raw_bytes` spec after it, or, when the list has one, says the file is compared by its digest
+(#714). Only the first spec is previewed; the rest are validated first, `raw_bytes`'s place
+included, so a list that saving would refuse for either is an error here. Step 2's
 help text names those limits: CSS for HTML pages, XPath for HTML pages, XML and
-feeds, JSONPath for JSON only (#356), full-page for anything (on JSON: keys sorted, compacted), and that JSONPath and full-page
+feeds, JSONPath for JSON only (#356), full-page for anything (on JSON: keys sorted, compacted), `raw_bytes` after full-page for a document (#714), and that JSONPath and full-page
 don't give the same text for a JSON string. It also names `extraction.ignore_selectors` (#378),
 typed into the JSON: HTML only, never with JSONPath, and left out rather than `[]`. Step 2 has no field
 of its own for it; a structured editor is #54's.

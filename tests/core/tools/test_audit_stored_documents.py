@@ -177,6 +177,23 @@ async def test_sweep_judges_family_only_once_every_entry_validates(session):
 
 
 @pytest.mark.asyncio
+async def test_sweep_finds_raw_bytes_after_a_selector(session):
+    """The write paths refuse the list (#714 D1), so a stored one cannot round-trip."""
+    raw = {"schema_version": 1, "extraction": {"algorithm": "raw_bytes"}, "fingerprint": {}}
+    bad = InfoSource(url="https://example.com/a714", source_specs=[_spec("css", "main"), raw])
+    good = InfoSource(url="https://example.com/b714", source_specs=[_valid_spec(), raw])
+    session.add_all([bad, good])
+    await session.flush()
+
+    report = await audit_stored_documents(session)
+
+    [finding] = _mine(report.findings, bad.info_source_id, good.info_source_id)
+    assert finding.row_id == str(bad.info_source_id)
+    assert finding.index is None
+    assert finding.errors[0]["path"] == "/1/extraction/algorithm"
+
+
+@pytest.mark.asyncio
 async def test_sweep_finds_invalid_watch_spec(session):
     # ``active`` in the document is the mistake the watch_spec schema exists to refuse.
     item = InfoItem(name="w164", watch_spec={"schema_version": 1, "active": False})

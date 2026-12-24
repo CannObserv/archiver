@@ -67,7 +67,7 @@ class InfoItemWatchSpecPut(BaseModel):
     how "inherit" is expressed (the host's default cadence, else Watcher's own),
     so a merge would make that state unreachable once an interval had been set.
 
-    Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+    Carries cadence only. Whether the item is watched has its own route (``PUT /watch-active``)
     precisely so this body keeps one absence rule instead of two.
     """
 
@@ -138,8 +138,9 @@ class InfoItemWatchActivePut(BaseModel):
     model_config = {"extra": "forbid"}
     active: bool = Field(
         description=(
-            "True schedules the item; False is registered-but-paused (keep the item, "
-            "stop scheduling). Distinct from removal, which is a deletion."
+            "True watches the item: Watcher checks it on its schedule. False is not "
+            "watched: the item stays registered and its source can still be retrieved. "
+            "Distinct from removal, which is a deletion."
         )
     )
 
@@ -183,6 +184,8 @@ class InfoItemCreate(BaseModel):
         description=(
             "Extraction specs for the initial InfoSource. Required when initial_url is set. "
             "Each element is a SourceSpec v1 document (schema_version, extraction, fingerprint). "
+            "For a document (PDF, Word file, image) use [full_page, raw_bytes]: one with no "
+            "readable text is kept only by raw_bytes (archiver#714). "
             "[] means not extracted (archiver#696): a URL-only item such as a media recording. "
             "Its source is bound but never announced, so Watcher never fetches it as a page; "
             "adding a spec later announces it. Omitting the field with initial_url is a 422: "
@@ -211,8 +214,9 @@ class InfoItemCreate(BaseModel):
     watch_active: bool | None = Field(
         default=None,
         description=(
-            "The item's pause state from its first info.registry frame (archiver#661). "
-            "false creates it registered-but-paused, so Watcher never schedules it; "
+            "Whether the item is watched, from its first info.registry frame (archiver#661). "
+            "false creates it registered but not watched: Watcher never schedules it, though "
+            "its source can still be retrieved (archiver#714); "
             'omitted or null keeps "no opinion yet", which Watcher reads as active '
             "on a new item. Later changes go through PUT /info-items/{id}/watch-active."
         ),
@@ -324,17 +328,18 @@ class InfoItemOut(BaseModel):
             '\'{"schema_version": 1, "interval": "1d"}\'. The item\'s own intent: '
             "`interval` is optional, and when absent the item inherits its host's default "
             "cadence, else Watcher's own. info.registry announces the resolved interval "
-            "(archiver#364). Carries no pause state; see watch_active. "
+            "(archiver#364). Doesn't say whether the item is watched; see watch_active. "
             "Written via PUT /info-items/{id}/watch-spec."
         )
     )
     watch_active: bool | None = Field(
         default=None,
         description=(
-            "Per-item pause state. True schedules, false is registered-but-paused, "
-            "and null means the registry has no opinion yet (not imported from Watcher). "
+            "Whether the item is watched. True: Watcher checks it on its schedule. False: not "
+            "watched, still registered. null means the registry has no opinion yet (not "
+            "imported from Watcher). "
             "A sibling of watch_spec rather than a key inside it: a policy document "
-            "shared across items could not carry per-item pause state. "
+            "shared across items could not carry it per item. "
             "Written via PUT /info-items/{id}/watch-active."
         ),
     )

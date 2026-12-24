@@ -20,6 +20,17 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.70.0 (2026-12-24)
+
+[service] **SourceSpec v1 accepts `raw_bytes`, so a file with no readable text can be kept** (archiver#714 slice E, D1; cannobserv#914). co-core and co-core-aio **0.59.0**, after Processor went live on it (CannObserv/processor#245). The `algorithm` enum widens, so `schema_version` stays 1. No migration. **SDK unchanged** (5.31.0): the regenerated client moves docstrings only.
+
+- **`raw_bytes`** reads any file as one line, `sha256:<hex of the file>`. It takes no `selector` and no `ignore_selectors`. **`[full_page, raw_bytes]` is the list for a document**: compared by its text when it has any, by its bytes when it has none.
+- **Its place in the list is checked:** alone, or last after `full_page` only. Anything else is a 422, `kind: "schema"`, with the path in `errors[]`, on every route that takes a list. After a selector it would hide one that has stopped matching.
+- **`POST /tools/preview-extraction`** previews it. Under `full_page`, Word and PowerPoint files, zips and images now preview as empty, not as garbage; a PDF that needs a password and a CSV that isn't UTF-8 are errors.
+- **`file.media_type_mismatch`** now knows Office, zip and image extensions, on files already kept too. Two names for one type aren't flagged (`image/jpg`), nor is a `.docx`, `.pptx` or `.xlsx` served as `application/zip`, nor a `.csv` or `.xlsx` served as `application/vnd.ms-excel`.
+- **`spec_position > 0` under `raw_bytes`** means the file has no readable text, not selector rot, and logs no warning.
+- **Wording only:** `watch_active` is described as watched or not watched; it no longer says "paused" (archiver#714 D2).
+
 ## v4.69.0 (2026-12-23)
 
 [both] **Retrievals over the API, and a read for one revision** (archiver#714 slice C, D4). A caller can ask for an item's source to be fetched and its raw file kept, and read what came back. Still dark: a retrieval waits `queued` until `ARCHIVER_RETRIEVAL_ISSUANCE` is set (slice F). No migration. **SDK 5.31.0** (tag `sdk-v5.31.0` after merge). Contract: [docs/RETRIEVAL.md](docs/RETRIEVAL.md).

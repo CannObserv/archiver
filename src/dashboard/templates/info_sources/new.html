@@ -36,7 +36,7 @@
                   placeholder='[{"schema_version":1,"extraction":{"algorithm":"full_page"},"fingerprint":{}}]'>{{ source_specs_raw }}</textarea>
         <p class="text-sm text-muted" id="source-specs-hint">
           JSON array of extraction specs. Each element: <code>{"schema_version":1,"extraction":{"algorithm":"..."},"fingerprint":{}}</code>.
-          All specs must use the same content-kind family: css (HTML), xpath (HTML and XML), or jsonpath (JSON); full_page pairs with either.
+          All specs must use the same content-kind family: css (HTML), xpath (HTML and XML), or jsonpath (JSON); full_page pairs with either. For a document, use full_page then raw_bytes, which compares the file itself when it has no readable text; raw_bytes can't follow the other three.
         </p>
         {% if errors.source_specs %}
         <p class="alert alert--error">{{ errors.source_specs }}</p>

@@ -132,6 +132,30 @@ async def test_post_mixed_families_returns_422(client):
 
 
 @pytest.mark.asyncio
+async def test_post_raw_bytes_is_a_fallback_for_full_page_only(client):
+    """``[full_page, raw_bytes]`` is a document's list; after a selector it is refused (#714 D1)."""
+    raw = {"schema_version": 1, "extraction": {"algorithm": "raw_bytes"}, "fingerprint": {}}
+    url = "https://example.com/agenda.pdf"
+
+    ok = await client.post(
+        "/api/v1/info-sources",
+        headers=HEADERS,
+        json={"url": url, "source_specs": [_spec("full_page"), raw]},
+    )
+    refused = await client.post(
+        "/api/v1/info-sources",
+        headers=HEADERS,
+        json={"url": url, "source_specs": [_spec("css"), raw]},
+    )
+
+    assert ok.status_code == 201, ok.text
+    assert refused.status_code == 422
+    detail = refused.json()["detail"]
+    assert detail["kind"] == "schema"
+    assert detail["errors"][0]["path"] == "/source_specs/1/extraction/algorithm"
+
+
+@pytest.mark.asyncio
 async def test_post_jsonpath_beside_full_page_returns_201(client):
     """``jsonpath`` is back (#356), and ``full_page`` pairs with it (D1)."""
     specs = [_spec("jsonpath", "$.items[*].title"), _spec("full_page")]

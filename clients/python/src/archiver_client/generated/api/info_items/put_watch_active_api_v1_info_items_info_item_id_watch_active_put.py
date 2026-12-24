@@ -102,12 +102,12 @@ def sync_detailed(
 ) -> Response[EnvelopeResponse | InfoItemOut]:
     r"""Put Watch Active
 
-     Pause or resume an InfoItem.
+     Watch an InfoItem, or stop watching it.
 
     Its own route rather than a field on the WatchSpec body: ``active`` is not
-    policy (a document shared across items could not carry per-item pause
-    state), and a single boolean keeps pausing from requiring a round-trip
-    through the cadence document.
+    policy (a document shared across items could not carry it per item), and a
+    single boolean keeps the switch from requiring a round-trip through the
+    cadence document.
 
     Idempotent. ``active`` is required — the column's NULL means \"the registry
     has no opinion yet\", which only the absence of any write can express.
@@ -151,12 +151,12 @@ def sync(
 ) -> EnvelopeResponse | InfoItemOut | None:
     r"""Put Watch Active
 
-     Pause or resume an InfoItem.
+     Watch an InfoItem, or stop watching it.
 
     Its own route rather than a field on the WatchSpec body: ``active`` is not
-    policy (a document shared across items could not carry per-item pause
-    state), and a single boolean keeps pausing from requiring a round-trip
-    through the cadence document.
+    policy (a document shared across items could not carry it per item), and a
+    single boolean keeps the switch from requiring a round-trip through the
+    cadence document.
 
     Idempotent. ``active`` is required — the column's NULL means \"the registry
     has no opinion yet\", which only the absence of any write can express.
@@ -195,12 +195,12 @@ async def asyncio_detailed(
 ) -> Response[EnvelopeResponse | InfoItemOut]:
     r"""Put Watch Active
 
-     Pause or resume an InfoItem.
+     Watch an InfoItem, or stop watching it.
 
     Its own route rather than a field on the WatchSpec body: ``active`` is not
-    policy (a document shared across items could not carry per-item pause
-    state), and a single boolean keeps pausing from requiring a round-trip
-    through the cadence document.
+    policy (a document shared across items could not carry it per item), and a
+    single boolean keeps the switch from requiring a round-trip through the
+    cadence document.
 
     Idempotent. ``active`` is required — the column's NULL means \"the registry
     has no opinion yet\", which only the absence of any write can express.
@@ -242,12 +242,12 @@ async def asyncio(
 ) -> EnvelopeResponse | InfoItemOut | None:
     r"""Put Watch Active
 
-     Pause or resume an InfoItem.
+     Watch an InfoItem, or stop watching it.
 
     Its own route rather than a field on the WatchSpec body: ``active`` is not
-    policy (a document shared across items could not carry per-item pause
-    state), and a single boolean keeps pausing from requiring a round-trip
-    through the cadence document.
+    policy (a document shared across items could not carry it per item), and a
+    single boolean keeps the switch from requiring a round-trip through the
+    cadence document.
 
     Idempotent. ``active`` is required — the column's NULL means \"the registry
     has no opinion yet\", which only the absence of any write can express.

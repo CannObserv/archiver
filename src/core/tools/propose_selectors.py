@@ -9,6 +9,8 @@ so every candidate pairs with an ``extraction.algorithm`` its extractor honours:
 - **PDF, CSV and XLSX** take ``full_page`` only. Their one candidate is that hint:
   an empty ``selector``, proposed when the full-page extract contains the
   description.
+- **A type with no text** (a Word file, a zip, an image) gives ``[]``: ``raw_bytes``
+  is its algorithm, and a digest matches no description (#714).
 
 Each proposer matches the description as a case-insensitive substring of the text
 the extractor would give, keeps the tightest match (a shallow child dedupe), and

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://cannabis.observer/schemas/archiver/source-spec/v1.json",
   "title": "Source Specification v1",
-  "description": "Extraction specification for an InfoSource. Each InfoSource holds a source_specs list; all specs are evaluated against the same fetch group (the InfoSource URL's fetched bytes, not chained off primary extracted output). The first spec is the primary extraction strategy; additional specs are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal. All specs in a list must share a content-kind family (html_text: css|xpath; json: jsonpath); full_page is family-neutral and pairs with either. Every algorithm here reaches a co-core extractor that honours it; which media types honour it is the extractor's to say: css on HTML only, xpath on HTML and XML (HTML since co-core 0.38, cannobserv#557), jsonpath on JSON only: application/json, application/ld+json and application/vnd.api+json, not other +json types (cannobserv#354, archiver#356), full_page on anything (one line per item on an RSS or Atom root, one canonical-JSON chunk on a JSON body). jsonpath is RFC 9535 in strict mode: one chunk per matched node, labelled with its normalized path; a string node's text is whitespace-normalized, any other node is canonical JSON. full_page on JSON keeps strings as they are, so the two do not give the same text. regex is refused by co-core. The URL is a separate InfoSource field, not part of this spec.",
+  "description": "Extraction specification for an InfoSource. Each InfoSource holds a source_specs list; all specs are evaluated against the same fetch group (the InfoSource URL's fetched bytes, not chained off primary extracted output). The first spec is the primary extraction strategy; additional specs are fallbacks, tried in order; the first spec whose extraction is non-empty wins. spec_position > 0 means a fallback was used, the selector-rot signal, except under raw_bytes, which means the file has no readable text. All specs in a list must share a content-kind family (html_text: css|xpath; json: jsonpath); full_page is family-neutral and pairs with either. raw_bytes stands alone or comes last after full_page only: after a selector it would hide one that has stopped matching. Every algorithm here reaches a co-core extractor that honours it; which media types honour it is the extractor's to say: css on HTML only, xpath on HTML and XML (HTML since co-core 0.38, cannobserv#557), jsonpath on JSON only: application/json, application/ld+json and application/vnd.api+json, not other +json types (cannobserv#354, archiver#356), full_page on anything (one line per item on an RSS or Atom root, one canonical-JSON chunk on a JSON body, nothing on a Word or PowerPoint file, a zip, an image other than SVG or a PDF with no text). raw_bytes works on any file (cannobserv#914): one line, sha256:<hex digest of the file>, with no selector or ignore_selectors, so any change to the file is a change. [full_page, raw_bytes] is the list for a document: its text when it has any, its digest when it has none. A file full_page fails on (a PDF that needs a password, a CSV that isn't UTF-8) is an extraction error and never reaches raw_bytes; give it raw_bytes alone. jsonpath is RFC 9535 in strict mode: one chunk per matched node, labelled with its normalized path; a string node's text is whitespace-normalized, any other node is canonical JSON. full_page on JSON keeps strings as they are, so the two do not give the same text. regex is refused by co-core. The URL is a separate InfoSource field, not part of this spec.",
   "type": "object",
   "required": ["schema_version", "extraction", "fingerprint"],
   "additionalProperties": false,
@@ -13,10 +13,10 @@
       "required": ["algorithm"],
       "additionalProperties": false,
       "properties": {
-        "algorithm": {"enum": ["css", "xpath", "jsonpath", "full_page"]},
+        "algorithm": {"enum": ["css", "xpath", "jsonpath", "full_page", "raw_bytes"]},
         "selector": {"type": "string"},
         "ignore_selectors": {
-          "description": "CSS selectors removed from the page before the selection, under css, xpath or full_page (never jsonpath, which co-core refuses with them): timestamps, 'last updated' footers, ads, session tokens (cannobserv#570, archiver#378). Only HTML honours them. On an XML feed, PDF or spreadsheet co-core refuses a spec that carries them; this schema can't see the media type, so the preview reports that at /extraction and Processor as extraction_error. Omit the key for none: [] extracts as an absent key does but fingerprints as a different spec, so it is refused here.",
+          "description": "CSS selectors removed from the page before the selection, under css, xpath or full_page (never jsonpath or raw_bytes, which co-core refuses with them): timestamps, 'last updated' footers, ads, session tokens (cannobserv#570, archiver#378). Only HTML honours them. On an XML feed, PDF or spreadsheet co-core refuses a spec that carries them; this schema can't see the media type, so the preview reports that at /extraction and Processor as extraction_error. Omit the key for none: [] extracts as an absent key does but fingerprints as a different spec, so it is refused here.",
           "type": "array",
           "minItems": 1,
           "items": {"type": "string", "pattern": "\\S"}
@@ -24,7 +24,7 @@
       },
       "allOf": [
         {
-          "if": {"properties": {"algorithm": {"const": "full_page"}}},
+          "if": {"properties": {"algorithm": {"enum": ["full_page", "raw_bytes"]}}},
           "then": {"not": {"required": ["selector"]}},
           "else": {"required": ["selector"]}
         },
@@ -38,6 +38,10 @@
             "properties": {"selector": {"minLength": 1}},
             "not": {"required": ["ignore_selectors"]}
           }
+        },
+        {
+          "if": {"properties": {"algorithm": {"const": "raw_bytes"}}},
+          "then": {"not": {"required": ["ignore_selectors"]}}
         }
       ]
     },

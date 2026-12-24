@@ -203,13 +203,12 @@ async def test_each_candidate_names_the_algorithm_to_pair_it_with(
 
 
 @pytest.mark.asyncio
-async def test_the_openapi_candidate_declares_algorithm_as_the_spec_enum(client):
+async def test_the_openapi_candidate_declares_every_algorithm_it_can_propose(client):
     schema = (await client.get("/openapi.json")).json()["components"]["schemas"]
     algorithm = schema["SelectorCandidateOut"]["properties"]["algorithm"]
     # Pinned to the SourceSpec schema, so a new algorithm there fails here (CR 5).
+    # raw_bytes is never proposed: a candidate matches text, and a digest has none (#714).
     source_spec = json.loads(SOURCE_SPEC_V1.read_text())
-    assert (
-        algorithm["enum"]
-        == source_spec["properties"]["extraction"]["properties"]["algorithm"]["enum"]
-    )
+    spec_enum = source_spec["properties"]["extraction"]["properties"]["algorithm"]["enum"]
+    assert algorithm["enum"] == [a for a in spec_enum if a != "raw_bytes"]
     assert "algorithm" in schema["SelectorCandidateOut"]["required"]

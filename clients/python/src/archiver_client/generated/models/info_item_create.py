@@ -35,17 +35,20 @@ class InfoItemCreate:
             are validated against each RepSpec's required_fields.
         initial_source_specs (list[InfoItemCreateInitialSourceSpecsType0Item] | None | Unset): Extraction specs for the
             initial InfoSource. Required when initial_url is set. Each element is a SourceSpec v1 document (schema_version,
-            extraction, fingerprint). [] means not extracted (archiver#696): a URL-only item such as a media recording. Its
-            source is bound but never announced, so Watcher never fetches it as a page; adding a spec later announces it.
-            Omitting the field with initial_url is a 422: the choice is stated, never implied.
+            extraction, fingerprint). For a document (PDF, Word file, image) use [full_page, raw_bytes]: one with no
+            readable text is kept only by raw_bytes (archiver#714). [] means not extracted (archiver#696): a URL-only item
+            such as a media recording. Its source is bound but never announced, so Watcher never fetches it as a page;
+            adding a spec later announces it. Omitting the field with initial_url is a 422: the choice is stated, never
+            implied.
         initial_url (None | str | Unset): Optional URL to atomically create an InfoSource binding for this item.
         owner (None | str | Unset):
         pm_org_id (None | str | Unset): Optional Power Map org to link at create, fetched from Power Map. While linked,
             rep_fields may not carry org.title or org.acronym: the org supplies them.
         rep_fields (InfoItemCreateRepFields | Unset):
-        watch_active (bool | None | Unset): The item's pause state from its first info.registry frame (archiver#661).
-            false creates it registered-but-paused, so Watcher never schedules it; omitted or null keeps "no opinion yet",
-            which Watcher reads as active on a new item. Later changes go through PUT /info-items/{id}/watch-active.
+        watch_active (bool | None | Unset): Whether the item is watched, from its first info.registry frame
+            (archiver#661). false creates it registered but not watched: Watcher never schedules it, though its source can
+            still be retrieved (archiver#714); omitted or null keeps "no opinion yet", which Watcher reads as active on a
+            new item. Later changes go through PUT /info-items/{id}/watch-active.
     """
 
     name: str

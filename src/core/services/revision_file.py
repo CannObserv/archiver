@@ -23,6 +23,18 @@ from ulid import ULID
 from src.core.models import InfoSource, PersistCommand, SourceRevision
 from src.core.replication.permanent_store import permanent_blob_uri
 
+# Other names servers send for a type ``extension_media_type`` returns. co-core has no
+# extractor for these types, so its map can't say they are one kind (cannobserv#914).
+_OTHER_NAMES = {
+    "application/x-zip-compressed": "application/zip",
+    "application/x-zip": "application/zip",
+    "application/vnd.ms-word": "application/msword",
+    "image/jpg": "image/jpeg",
+}
+_OOXML_PREFIX = "application/vnd.openxmlformats-officedocument."
+# Servers commonly send the old Excel type for these too.
+_SPREADSHEETS = frozenset({"text/csv", f"{_OOXML_PREFIX}spreadsheetml.sheet"})
+
 
 @dataclass(frozen=True, slots=True)
 class RevisionFile:
@@ -110,7 +122,11 @@ async def _kept_sizes(session: AsyncSession, digests: Collection[str]) -> dict[s
 def media_type_mismatch(url: str, served: str | None) -> str | None:
     """How ``served`` contradicts the kind of file ``url``'s extension names, or ``None``.
 
-    Two types one extractor reads are one kind (``text/xml`` and RSS). A type that
+    Two types one extractor reads are one kind (``text/xml`` and RSS), and so are two
+    names of one type (``image/jpg``). A ``.docx``, ``.pptx`` or ``.xlsx`` served as a
+    zip is one, so it passes; a different zip at that address passes too. So does a
+    ``.csv`` or ``.xlsx`` served as ``application/vnd.ms-excel``, and with it an old
+    ``.xls`` file at that address. A type that
     names no kind (absent, ``application/octet-stream``, ``text/plain``) and a URL
     whose extension implies none contradict nothing.
 
@@ -122,7 +138,12 @@ def media_type_mismatch(url: str, served: str | None) -> str | None:
     essence = media_type_essence_of(served)
     if expected is None or not essence or essence in AMBIGUOUS_MEDIA_TYPES:
         return None
-    if essence == expected:
+    kind = _OTHER_NAMES.get(essence, essence)
+    if kind == expected:
+        return None
+    if kind == "application/zip" and expected.startswith(_OOXML_PREFIX):
+        return None
+    if kind == "application/vnd.ms-excel" and expected in _SPREADSHEETS:
         return None
     extractor = EXTRACTOR_BY_ESSENCE.get(expected)
     if extractor is not None and extractor is EXTRACTOR_BY_ESSENCE.get(essence):

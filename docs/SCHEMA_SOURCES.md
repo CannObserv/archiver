@@ -12,9 +12,15 @@ and here.
   (mutable array): first element is the primary extraction spec; subsequent elements are
   fallbacks, tried in order; the first spec whose extraction is non-empty wins. Each spec: `{schema_version, extraction,
   fingerprint}` — no `target` section; URL is on the InfoSource directly. `extraction.algorithm`
-  is `css | xpath | jsonpath | full_page`; one list keeps to one family, `full_page` pairing
-  with any (#356; `families.py`, `v1.json`). Which media type honours which is co-core's
-  extractor's call (#317). Optional
+  is `css | xpath | jsonpath | full_page | raw_bytes`; one list keeps to one family, `full_page`
+  pairing with any (#356; `families.py`, `v1.json`). Which media type honours which is co-core's
+  extractor's call (#317).
+  **`raw_bytes`** (#714, cannobserv#914) reads any file as one line, `sha256:<hex of the file>`.
+  It stands alone or comes last after `full_page` only (`raw_bytes_order_errors`, 422
+  `kind: schema`): after a selector it would hide one that stopped matching.
+  **`[full_page, raw_bytes]` is the list for a document**: compared by its text when it has any,
+  by its bytes when it has none (a scan, a Word file, a zip, an image). Limits:
+  [RETRIEVAL.md](RETRIEVAL.md#known-limits). Optional
   `extraction.ignore_selectors` (#378, HTML only; contract in `v1.json`).
   **`[]` means not extracted** (#696): a URL-only item, such as a media recording that
   Replicator fetches and Watcher must never fetch as a page. Such a source is never
@@ -139,7 +145,8 @@ and here.
     mismatch is indistinguishable from the real condition the field exists to detect, so "cannot
     compare" and "compared, and it differs" must never collapse. `spec_position > 0` is its own
     signal: a fallback was used, so the primary spec stopped matching — selector rot in
-    progress. Both are logged at WARNING as well as stored.
+    progress. Both are logged at WARNING as well as stored. A `raw_bytes` fallback is neither
+    rot nor logged: the file has no readable text (#714).
     **All three `spec_*` columns describe the most recent observation of the pair, not the one
     that created the row.** A re-observation is an idempotent no-op for the revision itself, but
     it refreshes these three together (and emits no event — the identity is unchanged). Without
@@ -161,7 +168,9 @@ and here.
     (`src/core/services/revision_file.py`). `size_bytes` comes from `persist_commands` by digest,
     since `content_size_bytes` is the extracted text's and a revision of bytes already kept has no
     command of its own. `media_type_mismatch` names both types when `source_media_type` contradicts
-    the source URL's extension. Two types one co-core extractor reads are one kind, and
+    the source URL's extension. Two types one co-core extractor reads are one kind, and so are two
+    names of one type (`image/jpg`), an Office file served as a zip, and a `.csv` or `.xlsx` served
+    as `application/vnd.ms-excel`.
     `application/octet-stream`, `text/plain` or no type contradict nothing.
   `content_cache_uri` / `content_cache_expires_at` are a **cache, not durable storage** — on the bus
   path Replicator's temp-store blob (`gs://co-gcs-blobs` since 2026-08-20; rows from before the

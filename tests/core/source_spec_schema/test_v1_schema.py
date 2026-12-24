@@ -163,3 +163,22 @@ def test_malformed_ignore_selectors_rejected(validator, ignore_selectors):
     """What co-core's translator refuses, plus ``[]``: a second spelling of "none"."""
     with pytest.raises(jsonschema.ValidationError):
         validator.validate(_with_ignore("css", ignore_selectors))
+
+
+def test_raw_bytes_spec_valid(validator):
+    """The file's own digest, for a document with no readable text (cannobserv#914, #714 D1)."""
+    validator.validate(
+        {"schema_version": 1, "extraction": {"algorithm": "raw_bytes"}, "fingerprint": {}}
+    )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"selector": "main"}, {"selector": ""}, {"ignore_selectors": [".ad"]}],
+    ids=["selector", "empty-selector", "ignore-selectors"],
+)
+def test_raw_bytes_takes_nothing_beside_it(validator, extra):
+    """co-core refuses both keys, so every check of such a spec would fail."""
+    extraction = {"algorithm": "raw_bytes", **extra}
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate({"schema_version": 1, "extraction": extraction, "fingerprint": {}})

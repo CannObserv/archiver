@@ -8,7 +8,7 @@ from ulid import ULID
 from src.core.models import InfoSource
 from src.core.services.registry_announcement import source_is_announceable
 from src.core.services.retrievals import queue_for_source
-from src.core.source_spec_schema.families import families_of
+from src.core.source_spec_schema.families import families_of, raw_bytes_order_errors
 from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 
 
@@ -21,7 +21,7 @@ class InfoSourceNotFoundError(UpdateInfoSourceSpecsError):
 
 
 class InvalidSourceSpecError(UpdateInfoSourceSpecsError):
-    """One or more specs in the replacement list failed schema validation."""
+    """A spec in the replacement list failed schema validation, or raw_bytes is misplaced."""
 
     def __init__(self, errors: list[ValidationError]) -> None:
         self.errors = errors
@@ -40,7 +40,7 @@ async def update_info_source_specs(
 ) -> InfoSource:
     """Replace the source_specs list on an InfoSource. URL is immutable.
 
-    Validates each spec and enforces same-family constraint. Caller commits.
+    Validates each spec and the list's raw_bytes and family rules. Caller commits.
     ``[]`` sets the "not extracted" state (archiver#696); the caller's announce
     then revokes any item the source backed live. The reverse, ``[]`` becoming real
     specs, makes the source fetchable for the first time, so each item it backs
@@ -58,6 +58,11 @@ async def update_info_source_specs(
                 all_errors.append(
                     {"path": f"/source_specs/{i}{err['path']}", "message": err["message"]}
                 )
+    if not all_errors:
+        all_errors = [
+            {"path": f"/source_specs{err['path']}", "message": err["message"]}
+            for err in raw_bytes_order_errors(source_specs)
+        ]
     if all_errors:
         raise InvalidSourceSpecError(all_errors)
 

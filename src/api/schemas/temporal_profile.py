@@ -46,7 +46,7 @@ class TemporalProfilePut(BaseModel):
     post_action: PostAction = Field(
         description="Fired once, at the first daily boundary after the window: "
         "reduce_frequency sets the item's own interval to 1d if its base cadence is "
-        "faster; deactivate pauses the item; archive archives its watch."
+        "faster; deactivate stops watching the item; archive archives its watch."
     )
     is_active: bool = Field(
         default=True,

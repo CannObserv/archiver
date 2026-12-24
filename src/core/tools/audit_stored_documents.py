@@ -44,7 +44,7 @@ from src.core.models import (
 from src.core.notifications.content_config import validate_content_config
 from src.core.rep_fields_schema.validator import linked_org_key_errors, validate_rep_fields
 from src.core.rep_spec_schema.validator import validate_rep_spec
-from src.core.source_spec_schema.families import families_of
+from src.core.source_spec_schema.families import families_of, raw_bytes_order_errors
 from src.core.source_spec_schema.validator import ValidationError, validate_source_spec
 from src.core.watch_spec_schema.validator import validate_domain_watch_spec, validate_watch_spec
 
@@ -126,7 +126,7 @@ def _errors(validate: Callable[[object], tuple[bool, list[ValidationError]]], do
 
 
 def _source_specs_findings(row_id: str, specs: object) -> list[Finding]:
-    """The checks ``update_info_source_specs`` runs before it writes: each entry, then the mix.
+    """The checks ``update_info_source_specs`` runs before it writes: each entry, then the list.
 
     ``[]`` passes: it is the stated "not extracted" state (archiver#696).
     """
@@ -141,6 +141,8 @@ def _source_specs_findings(row_id: str, specs: object) -> list[Finding]:
     if findings:
         return findings
     # Only once every entry validates, as the write path orders it (#356 D3).
+    if errors := raw_bytes_order_errors(specs):
+        return [Finding("source_spec", row_id, None, errors)]
     families = families_of(spec["extraction"]["algorithm"] for spec in specs)
     if len(families) > 1:
         message = f"source_specs mix content-kind families: {sorted(families)!r}"
@@ -249,7 +251,7 @@ KINDS: tuple[DocumentKind, ...] = (
     DocumentKind(
         "source_spec",
         InfoSource.source_specs,
-        (validate_source_spec, families_of),
+        (validate_source_spec, raw_bytes_order_errors, families_of),
         select(InfoSource.info_source_id, InfoSource.source_specs, false()).order_by(
             InfoSource.info_source_id
         ),

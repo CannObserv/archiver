@@ -20,7 +20,7 @@ class InfoItemWatchSpecPut:
     how "inherit" is expressed (the host's default cadence, else Watcher's own),
     so a merge would make that state unreachable once an interval had been set.
 
-    Carries cadence only. Pause state has its own route (``PUT /watch-active``)
+    Carries cadence only. Whether the item is watched has its own route (``PUT /watch-active``)
     precisely so this body keeps one absence rule instead of two.
 
         Attributes:

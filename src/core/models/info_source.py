@@ -16,9 +16,11 @@ class InfoSource(Base):
     ``source_specs`` is a mutable ordered list of extraction specs. The first
     element is the primary strategy; subsequent elements are fallbacks, tried in
     order; the first spec whose extraction is non-empty wins. ``spec_position > 0``
-    means a fallback was used, the selector-rot signal. All specs must share a content-kind
-    family; ``full_page`` pairs with any (validated at write time by
-    ``create_info_source`` / ``update_info_source_specs``; ``families.py``).
+    means a fallback was used, the selector-rot signal, except under ``raw_bytes`` (the
+    file has no readable text). All specs must share a content-kind family;
+    ``full_page`` pairs with any, and ``raw_bytes`` stands alone or comes last after it
+    (validated at write time by ``create_info_source`` / ``update_info_source_specs``;
+    ``families.py``).
 
     Multiple InfoSources may share the same URL when different InfoItems derive
     distinct semantic content from that URL using different extraction strategies.

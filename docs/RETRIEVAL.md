@@ -70,7 +70,10 @@ had, in the usual page envelope. `GET …/retrievals/{retrieval_id}` reads one; 
 `file` is the object `/source-revisions` returns ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)):
 `content_fingerprint` (sha256 of the raw file, bare hex), `uri`, `size_bytes`, `media_type`, and
 `media_type_mismatch`, which flags the wrong kind of file, such as a `.pdf` that answered with an
-HTML page. That file is kept too, so **check the flag, not only the state**.
+HTML page. That file is kept too, so **check the flag, not only the state**. Two names for one
+type aren't flagged (`image/jpg`), nor is a `.docx`, `.pptx` or `.xlsx` served as
+`application/zip`, so a different zip at that address isn't either. The same goes for a `.csv` or
+`.xlsx` served as `application/vnd.ms-excel`, and so for an old `.xls` file there.
 
 `GET /source-revisions/{id}` (`read`) reads the revision itself: the extracted text's fingerprint,
 when it was captured, and the same `file`.
@@ -107,7 +110,14 @@ from before retrievals existed have none, and scheduled checks keep files too (R
 
 ## Known limits
 
+- **A document needs `[full_page, raw_bytes]`** ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)). Under
+  `full_page` alone a file with no readable text (a scan, a Word file, a zip, an image) gives no
+  revision, so it is never kept.
+- **A file `full_page` fails on never reaches `raw_bytes`:** a corrupt or password-protected PDF,
+  or a CSV that isn't UTF-8, is an `extraction_error`. Give that source `raw_bytes` alone.
+- **On a watched source `raw_bytes` can report changes that aren't real**: some sites build a
+  slightly different file on each download. Its diff shows only one digest replaced by another.
 - **A replaced file with the same text is not a new revision.** `refresh` then answers with the
-  file kept first.
+  file kept first. `raw_bytes` alone avoids it.
 - **Refreshing an item with a RepSpec replicates it too**, if its content changed.
 - **A URL with no file extension** can't be checked for a mismatch.

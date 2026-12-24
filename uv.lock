@@ -65,7 +65,7 @@ wheels = [
 
 [[package]]
 name = "archiver"
-version = "4.69.0"
+version = "4.70.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -120,8 +120,8 @@ requires-dist = [
     { name = "archiver-client", editable = "clients/python" },
     { name = "asyncpg", specifier = ">=0.30.0,<1" },
     { name = "beautifulsoup4", specifier = ">=4.12.0,<5" },
-    { name = "co-core", extras = ["extract"], specifier = ">=0.55.0,<0.56", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
-    { name = "co-core-aio", extras = ["bus"], specifier = ">=0.55.0,<0.56", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
+    { name = "co-core", extras = ["extract"], specifier = ">=0.59.0,<0.60", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
+    { name = "co-core-aio", extras = ["bus"], specifier = ">=0.59.0,<0.60", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
     { name = "fastapi", specifier = ">=0.115.0,<1" },
     { name = "google-cloud-storage", specifier = ">=2,<4" },
     { name = "httpx", specifier = ">=0.28.0,<1" },
@@ -494,15 +494,15 @@ wheels = [
 
 [[package]]
 name = "co-core"
-version = "0.55.0"
+version = "0.59.0"
 source = { registry = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" }
 dependencies = [
     { name = "dateparser" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.55.0.tar.gz", hash = "sha256:566f6d89a52eba9eaa5a69f830b1ded81e7b2808a2809ac2b1d3098107ae490b" }
+sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.59.0.tar.gz", hash = "sha256:b717ac47251ddf035d613ac7250161d5361761b2f2fb6f35788655d6b5af9806" }
 wheels = [
-    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.55.0-py3-none-any.whl", hash = "sha256:2fd295ef3341f19aa1cbb65f037b53dcd338ce1e87af9d2b2d2f9ed533cbf1ce" },
+    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.59.0-py3-none-any.whl", hash = "sha256:cf4379a7d7324c1734230b25bb2e937e1c8035729a9c801842e2ee50994de41e" },
 ]
 
 [package.optional-dependencies]
@@ -511,22 +511,22 @@ extract = [
     { name = "html5lib" },
     { name = "lxml" },
     { name = "openpyxl" },
-    { name = "pypdf" },
+    { name = "pypdf", extra = ["crypto"] },
     { name = "python-jsonpath" },
     { name = "soupsieve" },
 ]
 
 [[package]]
 name = "co-core-aio"
-version = "0.55.0"
+version = "0.59.0"
 source = { registry = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" }
 dependencies = [
     { name = "co-core" },
     { name = "httpx" },
 ]
-sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.55.0.tar.gz", hash = "sha256:c57d4aec11ac8374db6182775af9afb1602f7571379350e3fde5ff669dcdf56f" }
+sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.59.0.tar.gz", hash = "sha256:272b5d1438919aa134b80c116709ba9cf7b92135be2b7de41c54b82e8492962d" }
 wheels = [
-    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.55.0-py3-none-any.whl", hash = "sha256:fde7e055631d1f6574e135877bb840293a82b2296c3e5897cb3e8afe9f46f865" },
+    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.59.0-py3-none-any.whl", hash = "sha256:b4c1f8bdab9c34267daa0e57f260bc1f18e33c4e7d2ac3dc6ddf01088fe5f949" },
 ]
 
 [package.optional-dependencies]
@@ -1643,11 +1643,16 @@ wheels = [
 
 [[package]]
 name = "pypdf"
-version = "6.21.4"
+version = "7.4.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1e/e1/ec8f4d155c997c45917153a5521e60d6ee6389d68abdcbc8e44e564caffc/pypdf-6.21.4.tar.gz", hash = "sha256:c8817e3f888d47a087872ded69812c1ef30cacb871d6e053e0c00bbaf0bc2163", size = 7109255, upload-time = "2026-10-28T17:00:54.81Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/eb/29d0fc2724ebf0d78be78e6d3f48b2eb3bb44440136b666a0becc2ce99b9/pypdf-7.4.2.tar.gz", hash = "sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59", size = 7301874, upload-time = "2026-12-19T09:25:11.256Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3f/4b/77e8ad4ac42c9d93600f40541a50e9feb3a61d2bbee2d76f659346072051/pypdf-6.21.4-py3-none-any.whl", hash = "sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c", size = 410430, upload-time = "2026-10-28T17:00:53.146Z" },
+    { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
+]
+
+[package.optional-dependencies]
+crypto = [
+    { name = "cryptography" },
 ]
 
 [[package]]

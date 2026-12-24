@@ -16,6 +16,7 @@ import pytest
 from co_core.pure.extract import spec_fingerprint
 
 from src.core.spec_match import (
+    CURRENT,
     INCOMPARABLE,
     SUPERSEDED,
     SpecComparison,
@@ -140,3 +141,13 @@ def test_comparison_reports_whether_the_fallback_moved():
     assert compare_spec_fingerprint(spec_fingerprint(FALLBACK), SPECS).is_fallback is True
     assert compare_spec_fingerprint(None, SPECS).is_fallback is False
     assert compare_spec_fingerprint("garbage", SPECS).is_fallback is False
+
+
+def test_raw_bytes_after_full_page_is_not_selector_rot():
+    """The file has no readable text; no selector stopped matching (#714 D1)."""
+    raw = {"schema_version": 1, "extraction": {"algorithm": "raw_bytes"}, "fingerprint": {}}
+
+    comparison = compare_spec_fingerprint(spec_fingerprint(raw), [PRIMARY, raw])
+
+    assert (comparison.match, comparison.position) == (CURRENT, 1)
+    assert comparison.is_fallback is False

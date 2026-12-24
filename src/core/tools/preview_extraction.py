@@ -2,10 +2,11 @@
 
 Extracts as Processor does (#317): ``resolve_dispatch_essence`` picks the media
 type from the response's ``Content-Type`` (the URL's extension breaking an
-ambiguous one), ``extractor_for_essence`` picks the parser, and
-``canonical_text_fingerprint`` hashes the chunks. So a feed previews one line per
-item, a PDF previews through the PDF extractor, and the fingerprint is the one
-Processor will store. The exception is empty text: Processor stores no digest
+ambiguous one), ``extractor_for_config`` picks the parser (``raw_bytes`` from the
+spec, anything else from the media type), and ``canonical_text_fingerprint`` hashes
+the chunks. So a feed previews one line per item, a PDF previews through the PDF
+extractor, a ``raw_bytes`` spec previews the file's digest, and the fingerprint is
+the one Processor will store. The exception is empty text: Processor stores no digest
 there, and the preview still returns sha256 of ``b""``. Returns chunks + total
 chars + the computed fingerprint so an authoring agent can verify the spec
 yields the expected content before persisting.
@@ -26,7 +27,7 @@ from co_core.pure.extract import (
     resolve_dispatch_essence,
 )
 from co_core.pure.extract.base import ExtractionResult
-from co_core.pure.extract.dispatch import extractor_for_essence
+from co_core.pure.extract.dispatch import extractor_for_config
 from co_core.pure.extract.html import HtmlExtractor
 from co_core.pure.extract.xml_feed import XmlExtractor
 from co_core_aio.fetch import AsyncFetchDriver
@@ -72,7 +73,8 @@ class SourceSpecValidationError(Exception):
 def _page_title(content: bytes, extractor: Extractor) -> str:
     """The first ``<title>`` of an HTML page or XML document (a feed's channel title).
 
-    Empty for a PDF or spreadsheet, whose bytes the HTML parser would only misread.
+    Empty for a PDF or spreadsheet, whose bytes the HTML parser would only misread,
+    and under ``raw_bytes``, which parses nothing.
     """
     if isinstance(extractor, XmlExtractor):
         parser = "lxml-xml"
@@ -93,8 +95,8 @@ def _extract(
     the event loop also runs the bus publisher and consumers.
     """
     essence = resolve_dispatch_essence(content_type(headers), url)
-    extractor = extractor_for_essence(essence)
     config = extraction_config_from_spec(source_spec) | extraction_overrides_for_essence(essence)
+    extractor = extractor_for_config(config, essence)
     return extractor.extract(content, config=config), _page_title(content, extractor)
 
 
