@@ -96,7 +96,8 @@ keeps the registry tables; identifiers are verbatim there and here.
   304, stamped before extraction; check-now's completion reading), `health_reason` (an open
   token, verbatim) and `health_status_code` (for `http_status`). Levels: a frame without them
   writes `NULL`. Rows from before the migration fill on Watcher's next periodic republish.
-- **`WatchCheckCommand`** (`watch_check_commands`) — one check-now click (archiver#370 D2):
+- **`WatchCheckCommand`** (`watch_check_commands`) — one check-now click (archiver#370 D2), or a
+  retrieval's fetch (#714: `requested_by` null, and `retrievals.command_id` names it):
   `command_id` (PK), `info_item_id` (FK `CASCADE`), `requested_at` (Archiver's clock, stamped at
   the outbox write), `requested_by` (`app_users.id`, `SET NULL`; an id, so the read role needs no
   column allowlist), `created_at`, and the only outcome stored, `rejected_reason` /
