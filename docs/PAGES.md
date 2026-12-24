@@ -77,6 +77,7 @@ suggestions out of band and the island's `org_default` (#471, [REGISTER.md](REGI
 **GET `/dashboard/register/suggest-specs?url=`** - HTMX partial: top-5 selector
 suggestions from the URL's domain, grouped by algorithm, selector and
 `ignore_selectors` (#378), so a chip never carries another spec's exclusions.
+A document's `[full_page, raw_bytes]` is one chip (#714).
 
 Step 2 is one column (`.stack`, #484): chips (`.selector-chip`, wrapping), then
 the editor, preview, Back/Next.

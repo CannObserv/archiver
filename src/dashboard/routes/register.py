@@ -344,38 +344,61 @@ async def suggest_specs(
             .all()
         )
         # Count (algorithm, selector, ignore_selectors) combos; keep a representative
-        # spec for each. ignore_selectors is in the key so a chip never carries
-        # another spec's exclusions (#378).
+        # for each. ignore_selectors is in the key so a chip never carries another
+        # spec's exclusions (#378). A chip is one spec, except a document's
+        # [full_page, raw_bytes]: either half alone is the wrong spec (#714 D1).
         counter: Counter = Counter()
-        spec_by_key: dict[tuple[str, str, tuple[str, ...]], dict] = {}
+        specs_by_key: dict[tuple, list[dict]] = {}
         for src in src_rows:
-            for spec in src.source_specs or []:
-                ext = spec.get("extraction", {})
-                algo = ext.get("algorithm", "")
-                selector = ext.get("selector", "") or ""
-                key = (algo, selector, tuple(ext.get("ignore_selectors") or ()))
+            for chip_specs in _chip_specs(src.source_specs or []):
+                key = tuple(_spec_key(spec) for spec in chip_specs)
                 counter[key] += 1
-                if key not in spec_by_key:
-                    spec_by_key[key] = {
-                        "schema_version": spec.get("schema_version", 1),
-                        "extraction": ext,
-                        "fingerprint": spec.get("fingerprint", {}),
-                    }
+                specs_by_key.setdefault(
+                    key,
+                    [
+                        {
+                            "schema_version": spec.get("schema_version", 1),
+                            "extraction": spec.get("extraction", {}),
+                            "fingerprint": spec.get("fingerprint", {}),
+                        }
+                        for spec in chip_specs
+                    ],
+                )
 
         for key, freq in counter.most_common(5):
-            algo, selector, ignore = key
-            display = f"{algo}: {selector}" if selector else algo
-            if ignore:
-                # As JSON: a selector may hold spaces or commas, and the chips key on the label.
-                display += f", ignoring {json.dumps(list(ignore), ensure_ascii=False)}"
-            value = json.dumps([spec_by_key[key]])
-            suggestions.append({"label": display, "frequency": freq, "value": value})
+            label = " + ".join(_spec_label(*part) for part in key)
+            value = json.dumps(specs_by_key[key])
+            suggestions.append({"label": label, "frequency": freq, "value": value})
 
     return _templates.TemplateResponse(
         request,
         "register/_spec_suggestions.html",
         {"user": user, "suggestions": suggestions, "hostname": hostname},
     )
+
+
+def _chip_specs(specs: list[dict]) -> list[list[dict]]:
+    """A source's specs as chips: one each, or the whole list when it ends in ``raw_bytes``."""
+    if specs and specs[-1].get("extraction", {}).get("algorithm") == "raw_bytes":
+        return [specs]
+    return [[spec] for spec in specs]
+
+
+def _spec_key(spec: dict) -> tuple[str, str, tuple[str, ...]]:
+    ext = spec.get("extraction", {})
+    return (
+        ext.get("algorithm", ""),
+        ext.get("selector", "") or "",
+        tuple(ext.get("ignore_selectors") or ()),
+    )
+
+
+def _spec_label(algorithm: str, selector: str, ignore: tuple[str, ...]) -> str:
+    label = f"{algorithm}: {selector}" if selector else algorithm
+    if ignore:
+        # As JSON: a selector may hold spaces or commas, and the chips key on the label.
+        label += f", ignoring {json.dumps(list(ignore), ensure_ascii=False)}"
+    return label
 
 
 # ---------------------------------------------------------------------------
