@@ -31,7 +31,7 @@
     {%- elif reading == "held_host" %}<span class="badge badge--muted">held</span> <a href="/dashboard/domains/{{ retrieval.suspended_by }}">{{ retrieval.suspended_by }}</a> is paused or archived: nothing is sent until the domain resumes.
     {%- elif reading == "held_specs" %}<span class="badge badge--muted">held</span> The source has no extraction specs: nothing is sent until it has.
     {%- elif reading == "refused" %}<span class="badge badge--warning">queued</span> Watcher refused it: <code>{{ r.reason }}</code>. Next attempt after {{ when(r.next_attempt_at) }}.
-    {%- elif reading == "waiting" %}<span class="badge badge--neutral">queued</span> Waiting for a free slot, another check of this item, or Watcher to apply its latest announcement.
+    {%- elif reading == "waiting" %}<span class="badge badge--neutral">queued</span> Waiting for a free slot, another check of this item, or Watcher to lift a hold on the host or apply the latest announcement.
     {%- elif reading == "requested" %}<span class="badge badge--info">in flight</span> Sent to Watcher.
     {%- elif reading == "stalled" %}<span class="badge badge--warning">stalled</span> No answer for over {{ retrieval.horizon_text }}: it is abandoned on the next sweep.
     {%- elif reading == "retrieved" %}<span class="badge badge--info">retrieved</span> Fetched; its file is on its way to the permanent store.

@@ -97,7 +97,7 @@ source's retrievals; the API lists every source's.
 | **queued**, sending is off | the switch is off. Shown before any hold: nothing is sent whatever holds it |
 | **held** | `queued`, and the item is archived, its host suspended (linked), or its specs emptied |
 | **queued**, refused | until `next_attempt_at`, with Watcher's `reason` |
-| **queued**, waiting | none of those: a slot, another check, or Watcher's ack comes next |
+| **queued**, waiting | none of those: it waits for a slot, another check, Watcher's ack, or the end of a hold Watcher put on the host by refusing another item there |
 | **in flight**, or **stalled** past the 3 h horizon | `requested` |
 | **retrieved**, **kept**, **failed**, **abandoned**, **superseded** | as recorded. `kept` shows the file's type, size and permanent URI, and a **type mismatch** warning when `media_type_mismatch` is set |
 

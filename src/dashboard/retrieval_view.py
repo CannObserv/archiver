@@ -10,8 +10,9 @@ state reads as the service recorded it.
 - **held_archived**, **held_host**, **held_specs**: ``queued``, and ``dispatch`` skips
   it until the item is restored, the host resumes, or the source has specs again.
 - **refused**: ``queued`` until ``next_attempt_at``, for the ``reason`` Watcher gave.
-- **waiting**: ``queued`` with none of those. A free slot, another check of the item,
-  or Watcher applying its latest announcement comes next; the row can't tell which.
+- **waiting**: ``queued`` with none of those. It waits for a free slot, another check
+  of the item, Watcher to apply its latest announcement, or the end of a hold Watcher
+  put on the host by refusing another row there; the row can't tell which.
 - **stalled**: ``requested``, and ``issued_at <= now - horizon``, the comparison
   ``reap_open_retrievals`` makes. Its next sweep abandons the row.
 

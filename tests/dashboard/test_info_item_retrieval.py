@@ -182,7 +182,10 @@ async def test_queued_with_sending_off_says_so(client, session):
 async def test_queued_with_sending_on_waits_its_turn(client, session, sending_on):
     item, source = await _item(session)
     await _retrieval(session, item, source, "queued")
-    assert 'data-reading="waiting"' in await _block(client, item)
+    block = await _block(client, item)
+    assert 'data-reading="waiting"' in block
+    # One refusal of a host holds every queued row on it, this one included.
+    assert "Watcher to lift a hold on the host" in block
 
 
 @pytest.mark.asyncio
