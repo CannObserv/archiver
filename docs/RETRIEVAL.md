@@ -123,8 +123,9 @@ it records no retrieval, but a good fetch clears the word.
 - **A document needs `[full_page, raw_bytes]`** ([SCHEMA_SOURCES.md](SCHEMA_SOURCES.md)). Under
   `full_page` alone a file with no readable text (a scan, a Word file, a zip, an image) gives no
   revision, so it is never kept.
-- **Leave `ignore_selectors` out of a document's `full_page` spec.** They apply to HTML only. On a
-  Word file, a zip or an image the spec is refused with an error, so `raw_bytes` is never reached.
+- **Leave `ignore_selectors` out of a document's `full_page` spec.** Only HTML accepts them. On
+  any other file, a PDF or a Word file included, the spec is refused with an error, so `raw_bytes`
+  is never reached.
 - **A file `full_page` fails on never reaches `raw_bytes`:** a corrupt or password-protected PDF,
   or a CSV that isn't UTF-8, is an `extraction_error`. Give that source `raw_bytes` alone.
 - **On a watched source `raw_bytes` can report changes that aren't real**: some sites build a
