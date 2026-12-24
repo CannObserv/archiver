@@ -618,6 +618,8 @@ async def test_domain_detail_archive_in_danger_zone(client, session):
     assert r.status_code == 200
     assert "danger-zone" in r.text
     assert "/dashboard/domains/dz-active.example.com/archive" in r.text
+    # Archiving suspends the host as Pause does, so it says so too (#714).
+    assert "nothing on it is checked or retrieved until you restore it" in " ".join(r.text.split())
 
 
 @pytest.mark.asyncio
