@@ -84,9 +84,14 @@ async def test_tab_reaches_the_source_link_and_enter_opens_the_card(
     await page.locator(BLOCK).wait_for()
     # Section 2's last control; the swap panel after it is hidden, so out of the order.
     await page.get_by_role("button", name="Swap Primary").focus()
+    # The Retrieval block comes first (archiver#714): its one link here is to Media,
+    # for a source that is not extracted.
+    await page.keyboard.press("Tab")
+    href = await page.evaluate("document.activeElement.getAttribute('href')")
+    assert href == "#media", "Tab from Swap Primary did not land in the retrieval block"
     await page.keyboard.press("Tab")
     focused = await page.evaluate("document.activeElement.closest('#ii-capture') !== null")
-    assert focused, "Tab from Swap Primary did not land in the capture block"
+    assert focused, "Tab from the retrieval block did not land in the capture block"
     href = await page.evaluate("document.activeElement.getAttribute('href')")
     assert href.endswith("#capture-card")
 

@@ -7,15 +7,16 @@
    routes/domains.py). `swapped` is the save response's alone: it adds the
    script moving focus to `#domain-heading`, since the button clicked is gone.
 
-   Vocabulary: "paused" is `is_active = false`, the control's word, as the
-   InfoItem Watcher panel says it. An archived host can be paused as well, now
+   Vocabulary: "paused" is `is_active = false`, the control's word. A host really
+   is paused - nothing on it is checked or retrieved - where an InfoItem is only
+   watched or not (archiver#714). An archived host can be paused as well, now
    that Pause exists, so it wears both badges: Restore then brings it back
    paused, and the operator can see that before clicking. While archived only
    Restore is offered - the archive suspends the host either way, and the route
    refuses a flip under it.
 
    Pause confirms with the items whose announced `active` moves
-   (`count_items_following_host`): an item paused or archived on its own is not
+   (`count_items_following_host`): an item unwatched or archived on its own is not
    counted. Resume is recovery, like Restore, and asks nothing. Both are HTMX
    with a method/action fallback (POST→303). Restore stays a full-page POST→303
    (docs/SCREENS.md, allowed variant): it also brings back the danger zone. #}
@@ -42,14 +43,14 @@
       </form>
       {% else %}
       {% set pausing = domain.is_active %}
-      {% if follow_count == 0 %}{% set moves = "No watched items will be announced paused." %}
-      {% elif follow_count == 1 %}{% set moves = "Its 1 watched item will be announced paused." %}
-      {% else %}{% set moves = "Its " ~ follow_count ~ " watched items will be announced paused." %}
+      {% if follow_count == 0 %}{% set moves = "It has no watched items." %}
+      {% elif follow_count == 1 %}{% set moves = "Its 1 watched item stops being checked." %}
+      {% else %}{% set moves = "Its " ~ follow_count ~ " watched items stop being checked." %}
       {% endif %}
       <form method="post" action="/dashboard/domains/{{ domain.name }}/active"
             hx-post="/dashboard/domains/{{ domain.name }}/active"
             hx-target="#domain-status" hx-swap="outerHTML"
-            {% if pausing %}hx-confirm="Pause {{ domain.name }}? {{ moves }}"{% endif %}
+            {% if pausing %}hx-confirm="Pause {{ domain.name }}? {{ moves }} Nothing on it is retrieved until it resumes."{% endif %}
             style="display:inline;margin-left:var(--space-2);">
         <input type="hidden" name="active" value="{{ 'false' if pausing else 'true' }}">
         <button type="submit" class="btn btn--secondary btn--sm">{{ 'Pause' if pausing else 'Resume' }}</button>
@@ -62,10 +63,10 @@
     </div>
   </div>
 
-  {# Suspension is intent (archiver#360): say what it does on the wire. Its own
+  {# Suspension is intent (archiver#360): say what it stops. Its own
      line, not inside the Status cell, which is too narrow to hold it. #}
   {% if suspended %}
-  <p class="text-muted text-sm" style="margin:var(--space-2) 0 0;">Suspended: every item on this host is announced paused.</p>
+  <p class="text-muted text-sm" style="margin:var(--space-2) 0 0;">Suspended: no item on this host is checked or retrieved.</p>
   {% endif %}
 
   {% if swapped %}

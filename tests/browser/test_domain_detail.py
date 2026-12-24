@@ -66,8 +66,10 @@ async def test_pause_confirms_then_swaps_the_status_in_place(open_page: OpenPage
     await status.get_by_role("button", name="Pause").click()
 
     await expect(status.locator(".badge", has_text="paused")).to_be_visible()
-    await expect(status).to_contain_text("Suspended: every item on this host is announced paused.")
-    assert asked == [f"Pause {HOST}? No watched items will be announced paused."]
+    await expect(status).to_contain_text("Suspended: no item on this host is checked or retrieved.")
+    assert asked == [
+        f"Pause {HOST}? It has no watched items. Nothing on it is retrieved until it resumes."
+    ]
     await expect(page.locator("#domain-heading")).to_be_focused()
     await expect(page.locator("#flash-region")).to_contain_text(f"Paused {HOST}")
     assert await page.evaluate("window.__beforeNavigation") is True

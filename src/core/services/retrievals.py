@@ -503,6 +503,24 @@ async def list_retrievals(
     return rows[:limit], len(rows) > limit
 
 
+async def latest_for_source(
+    session: AsyncSession, info_item_id: ULID, info_source_id: ULID
+) -> tuple[Retrieval | None, int]:
+    """The item's newest retrieval of one source, and how many it has. Read-only."""
+    row = (
+        await session.execute(
+            select(Retrieval, func.count().over())
+            .where(
+                Retrieval.info_item_id == info_item_id,
+                Retrieval.info_source_id == info_source_id,
+            )
+            .order_by(Retrieval.created_at.desc(), Retrieval.retrieval_id.desc())
+            .limit(1)
+        )
+    ).first()
+    return (row[0], row[1]) if row is not None else (None, 0)
+
+
 # --- dispatch ---
 
 

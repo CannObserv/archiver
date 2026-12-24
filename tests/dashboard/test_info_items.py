@@ -509,6 +509,15 @@ async def test_list_status_filter_lists_only_that_status(client, session):
 
 
 @pytest.mark.asyncio
+async def test_list_status_paused_is_the_old_name_for_not_watched(client, session):
+    """A bookmark from before archiver#714 still filters, and the select shows the new word."""
+    await seed_states(session, "lp714")
+
+    page = await _get_list(client, "?q=lp714&status=paused&limit=100")
+    assert set(page.status_keys) == {"not_watched"}
+
+
+@pytest.mark.asyncio
 async def test_list_unknown_status_and_sort_values_are_ignored(client, session):
     await seed_states(session, "uk649")
     plain = await _get_list(client, "?q=uk649&limit=100")

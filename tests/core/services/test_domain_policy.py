@@ -97,9 +97,13 @@ ANNOUNCING_WRITES = [
 ]
 
 
-async def _item_on(session, host: str = HOST, *, watch_active: bool | None = True) -> InfoItem:
+async def _item_on(
+    session, host: str = HOST, *, watch_active: bool | None = True, specs: list | None = None
+) -> InfoItem:
     item = InfoItem(name=f"on {host}", watch_active=watch_active, announcement_generation=1)
-    source = InfoSource(url=f"https://{host}/x", source_specs=_SPECS, domain_name=host)
+    source = InfoSource(
+        url=f"https://{host}/x", source_specs=_SPECS if specs is None else specs, domain_name=host
+    )
     session.add_all([item, source])
     await session.flush()
     session.add(
@@ -142,7 +146,8 @@ async def test_deactivating_announces_inactive_for_every_item_whose_state_change
 @pytest.mark.asyncio
 async def test_the_following_count_is_what_a_pause_announces(session):
     """archiver#647: the dashboard's pause confirm names this count, so it must
-    match the fan-out: paused, archived, unbound and elsewhere items are out."""
+    match the fan-out: unwatched, archived, unbound, not-extracted and elsewhere
+    items are out."""
     session.add(Domain(name=HOST))
     on = await _item_on(session, watch_active=True)
     unknown = await _item_on(session, watch_active=None)
@@ -157,6 +162,7 @@ async def test_the_following_count_is_what_a_pause_announces(session):
     ).scalar_one()
     binding.deactivated_at = datetime.now(UTC)
     await _item_on(session, "other.example.test")
+    await _item_on(session, watch_active=True, specs=[])
     await session.flush()
 
     count = await count_items_following_host(session, HOST)

@@ -1,8 +1,8 @@
-"""An item registered paused, before Watcher's first report, in real Chromium (archiver#613).
+"""An item registered unwatched, before Watcher's first report, in real Chromium (archiver#613).
 
 The wizard's redirect renders the panel before Watcher's first status frame, so a
-paused registration landed on ``no_status``. That state had no toggle, and #603's
-blocked Check now said to resume. The HTML tests pin the Resume button, the
+unwatched registration landed on ``no_status``. That state had no toggle, and #603's
+blocked Check now said to resume. The HTML tests pin the Start watching button, the
 poll's 204s and its one swap (``tests/dashboard/test_watcher_section.py``). Here:
 the report lands while the page is open, and the panel must reach ``watching``
 without a reload and without a toast.
@@ -31,10 +31,10 @@ SETTLE_MS = 1_500
 
 @pytest.fixture
 async def item_id(test_engine) -> AsyncIterator[str]:
-    """Registered paused just now; Watcher hasn't reported on it."""
+    """Registered unwatched just now; Watcher hasn't reported on it."""
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     async with factory() as s:
-        item = InfoItem(name="browser-tier registered paused", watch_active=False)
+        item = InfoItem(name="browser-tier registered unwatched", watch_active=False)
         source = InfoSource(url="https://first-report.example.test/page", source_specs=_SPECS)
         s.add_all([item, source])
         await s.flush()
@@ -70,7 +70,7 @@ async def test_resume_is_offered_before_the_first_report(open_page: OpenPage, it
     page = await open_page(f"/dashboard/info-items/{item_id}")
     await page.locator(f"{PANEL} .badge--muted", has_text="NO STATUS YET").wait_for()
 
-    resume = page.locator(f"{HEADER} button", has_text="Resume")
+    resume = page.locator(f"{HEADER} button", has_text="Start watching")
     assert await resume.count() == 1
     assert await resume.is_enabled()
 
@@ -82,7 +82,7 @@ async def test_the_first_report_lands_without_a_reload(
     await page.locator(f"{PANEL} .badge--muted", has_text="NO STATUS YET").wait_for()
     navigations = await _record(page)
 
-    # Watcher's first status frame, seeded: paused as announced, never checked.
+    # Watcher's first status frame, seeded: unwatched as announced, never checked.
     async with test_engine.begin() as conn:
         await conn.execute(
             text(
@@ -99,7 +99,7 @@ async def test_the_first_report_lands_without_a_reload(
         timeout=OUTCOME_MS,
     )
     assert await page.locator(f"{PANEL} .badge--muted", has_text="NOT CHECKED YET").count() == 1
-    assert await page.locator(f"{HEADER} button", has_text="Resume").count() == 1
+    assert await page.locator(f"{HEADER} button", has_text="Start watching").count() == 1
     assert await page.locator("#watch-report-poll").count() == 0, "the poll outlived the report"
     assert navigations == [], "the panel moved on by reloading the page"
     await page.wait_for_timeout(SETTLE_MS)

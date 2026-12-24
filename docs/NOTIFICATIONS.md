@@ -44,9 +44,10 @@ scopes, each row once and in id order.
 - **item** matches that item.
 
 No scope overrides another, nothing opts out, and there is no channel-level dedup: two
-rows on one channel both match (watcher #200 F2). **Archive, pause and host suspension
-filter nothing.** Watcher doesn't check those items, so no event arrives, and one already
-in flight is still composed (#369 D2): it happened before the state changed. `notified_by` runs the matcher once per event for the
+rows on one channel both match (watcher #200 F2). **Archive, stopping a watch and host
+suspension filter nothing.** Watcher schedules no check of those items, so no event arrives,
+and one already in flight is still composed (#369 D2): it happened before the state changed.
+So is one from a check or retrieval asked for on an unwatched item (#714). `notified_by` runs the matcher once per event for the
 item page.
 
 ## Content options: `ContentConfig`
@@ -159,13 +160,13 @@ subscription (`SET NULL` on that row) waits for it, up to 30 s.
 
 **Error reminders** (`src/core/notifications/reminders.py`): a lifespan timer every 15 min,
 under `ARCHIVER_BUS_CONSUMER`. For each item whose cached `health` is `error` and that Watcher
-still checks (not archived, paused or host-suspended), the episode is its newest `watch_error`
+still checks (not archived, unwatched or host-suspended), the episode is its newest `watch_error`
 row with no newer `watch_recovered` row. Each subscription that still hears `watch_error` and
 has a row in the episode is reminded once its newest row there (edge or last reminder) is
 `ARCHIVER_ERROR_RENOTIFY_INTERVAL` old (default `24h`), keyed
 `archiver:watch_error_reminder:{subscription_id}:{episode_event_id}:{n}` and composed with
 `previously_notified_at`. An item in error with no episode row is skipped with an INFO line.
-Unlike Watcher, nothing reminds a paused or archived item.
+Unlike Watcher, nothing reminds an unwatched or archived item.
 **Residual:** episodes are known only from rows. An item that recovers while no subscription
 hears `watch_recovered`, then errors again, can be reminded once on the old episode if its
 `info.watch-status` level lands before the new edge fact: a window of one fact's delivery

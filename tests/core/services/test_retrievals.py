@@ -876,3 +876,19 @@ async def test_two_items_on_one_source_are_answered_by_one_fetch(session):
 
     assert (await _row(session, first)).state == "retrieved"
     assert (await _row(session, second)).state == "retrieved"
+
+
+# --- the dashboard's read ---
+
+
+async def test_latest_for_source_is_the_newest_of_that_source_with_its_count(session):
+    item, source = await _bound(session)
+    first = await _row(session, item)
+    first.state = rt.STATE_FAILED
+    await session.flush()
+    second = await rt.queue_retrieval(session, item.info_item_id)
+    other = await _source(session, host="b.example")
+
+    latest, total = await rt.latest_for_source(session, item.info_item_id, source.info_source_id)
+    assert (latest.retrieval_id, total) == (second.retrieval_id, 2)
+    assert await rt.latest_for_source(session, item.info_item_id, other.info_source_id) == (None, 0)

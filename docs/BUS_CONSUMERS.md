@@ -250,7 +250,7 @@ Watcher's observed edges (`change_detected`, `watch_error`, `watch_recovered`), 
 - **One row per matching subscription** in `notification_dispatches`, composed at consume
   ([SCHEMA_BUS.md](SCHEMA_BUS.md)), acked after the commit. A fact that already has rows is
   acked without composing.
-- **An archived, paused or host-suspended item still gets its fact**: it happened before the
+- **An archived, unwatched or host-suspended item still gets its fact**: it happened before the
   state changed.
 - Unknown or revoked `info_item_id` → ack + WARNING. A non-ULID one → handler poison.
   `check_rejected` → closes its check-now command (#370 D3): `rejected_reason` and

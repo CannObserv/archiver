@@ -4,7 +4,7 @@ Archive and Restore are plain POSTs that 303 back to the detail page (the
 Domain precedent, #360), so the Overview badge and the panel re-render
 together. Once archived, the panel replaces Pause/Resume with Restore - a
 toggle there would write a ``watch_active`` the wire ignores until
-restore - and the applied pause never reads as a pending resume.
+restore - and the applied pause never reads as a pending start.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ async def test_an_unarchived_watched_item_offers_archive_beside_the_toggle(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("bound", "status", "state"),
-    [(False, False, "Not watching"), (True, False, "NO STATUS YET")],
+    [(False, False, "Nothing to fetch"), (True, False, "NO STATUS YET")],
 )
 @pytest.mark.parametrize("archived", [True, False])
 async def test_the_lifecycle_control_renders_outside_the_watching_state(

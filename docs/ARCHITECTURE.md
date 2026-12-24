@@ -46,6 +46,7 @@ src/dashboard/                 HTML/HTMX admin dashboard (routes/, templates/, s
                                Destinations row warning, #654;
                                media_view.py — InfoItem detail's Media section, its
                                readings from each service's switch, cap and horizon, #687;
+                               retrieval_view.py — InfoItem detail's Retrieval block, #714;
                                replication_actions.py — manual-replication outcome→flash for
                                both screens offering it, and why a refusal is a 200, #171;
                                bus_triage.py — the Bus triage screen's outcome→flash per
@@ -104,7 +105,7 @@ src/core/                      Domain logic
                                — Replicator receives strings and never
                                interpolates. Do not write a second renderer.
   watch_spec_schema/           WatchSpec (cadence policy) v1 + validator. Cadence
-                               only — pause state is info_items.watch_active
+                               only — watched or not is info_items.watch_active
   changes/                     The background bus loops and their shared
                                pacing; each module, and why: docs/BUS_MODULES.md.
   services/                    Registry write paths shared by the HTTP surface

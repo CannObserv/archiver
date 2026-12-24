@@ -790,8 +790,8 @@ document.addEventListener("alpine:init", function () {
             cadence: "1d",
             // The Other… field's text (archiver#614), read when cadence is "other".
             cadenceOther: "",
-            // "Watch active immediately" — when false, the item is provisioned
-            // paused in Watcher. Defaults on; synced from the checkbox in init().
+            // "Watch for changes" — when false, nothing is checked on a schedule
+            // (archiver#714). Defaults on; synced from the checkbox in init().
             watchActive: true,
             // Last url-check result, delivered by the urlCheckDispatch data
             // island inside the HTMX #url-check-result fragment (#53).
@@ -825,9 +825,9 @@ document.addEventListener("alpine:init", function () {
                 return this.cadence;
             },
 
-            // Review-summary label for the active/paused choice.
+            // Review-summary label for the watched/not watched choice.
             get watchActiveLabel() {
-                return this.watchActive ? "Active immediately" : "Paused";
+                return this.watchActive ? "Watched" : "Not watched";
             },
 
             // Hostname derived client-side from the url field; empty when the

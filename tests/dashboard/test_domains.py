@@ -618,6 +618,8 @@ async def test_domain_detail_archive_in_danger_zone(client, session):
     assert r.status_code == 200
     assert "danger-zone" in r.text
     assert "/dashboard/domains/dz-active.example.com/archive" in r.text
+    # Archiving suspends the host as Pause does, so it says so too (#714).
+    assert "nothing on it is checked or retrieved until you restore it" in " ".join(r.text.split())
 
 
 @pytest.mark.asyncio
@@ -1106,7 +1108,7 @@ async def test_domain_detail_says_a_suspended_host_pauses_its_items(client, sess
 
     r = await client.get("/dashboard/domains/suspended-view.example.com", headers=_HEADERS)
 
-    assert "announced paused" in r.text
+    assert "no item on this host is checked or retrieved" in r.text
 
 
 @pytest.mark.asyncio
@@ -1345,7 +1347,7 @@ async def test_the_suspension_line_follows_domain_suspended(client, session, kwa
 
     r = await client.get(f"/dashboard/domains/{name}", headers=_HEADERS)
 
-    assert ("Suspended: every item on this host is announced paused." in r.text) is shown
+    assert ("Suspended: no item on this host is checked or retrieved." in r.text) is shown
 
 
 # ---------------------------------------------------------------------------
@@ -1420,8 +1422,8 @@ async def test_an_active_host_offers_pause_with_a_confirm_naming_the_items_that_
     assert 'name="active" value="false"' in status
     assert ">Pause</button>" in status
     assert (
-        'hx-confirm="Pause pause-offer.example.com? Its 1 watched item will be announced paused."'
-        in status
+        'hx-confirm="Pause pause-offer.example.com? Its 1 watched item stops being checked. '
+        'Nothing on it is retrieved until it resumes."' in status
     )
 
 
@@ -1429,8 +1431,8 @@ async def test_an_active_host_offers_pause_with_a_confirm_naming_the_items_that_
 @pytest.mark.parametrize(
     ("count", "sentence"),
     [
-        (0, "No watched items will be announced paused."),
-        (2, "Its 2 watched items will be announced paused."),
+        (0, "It has no watched items. Nothing on it is retrieved until it resumes."),
+        (2, "Its 2 watched items stop being checked. Nothing on it is retrieved until it resumes."),
     ],
 )
 async def test_the_pause_confirm_counts_in_words(client, session, count, sentence):
@@ -1456,7 +1458,7 @@ async def test_a_paused_host_offers_resume_without_a_confirm(client, session):
     assert ">Resume</button>" in status
     assert "hx-confirm" not in status
     # The suspended line rides the same swapped region.
-    assert "announced paused" in status
+    assert "no item on this host is checked or retrieved" in status
 
 
 @pytest.mark.asyncio

@@ -44,6 +44,7 @@ from src.core.services import (
     media_preservation,
     notification_subscriptions,
     processing_requests,
+    retrievals,
 )
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
@@ -63,7 +64,9 @@ from src.core.services.registry_announcement import (
     announce_info_item,
     announce_policy_change,
     announceable_specs_clause,
+    domain_suspended,
     is_announceable,
+    source_is_announceable,
 )
 from src.core.services.replication_issuance import (
     ManualIssuanceError,
@@ -77,6 +80,7 @@ from src.core.services.temporal_evaluation import utc_today
 from src.core.services.watch_check import (
     CheckAlreadyOpen,
     CheckNowDisabled,
+    CheckStopped,
     check_enabled,
     check_timeout,
     current_state,
@@ -154,6 +158,7 @@ from src.dashboard.replication_actions import (
     live_poll,
     outcome_flash_header,
 )
+from src.dashboard.retrieval_view import retrieval_row
 from src.dashboard.routes.info_sources import capture_read_context
 from src.dashboard.specs_field import SpecsFieldError, parse_specs_field
 from src.dashboard.stored_documents import finding_views
@@ -165,6 +170,7 @@ from src.dashboard.watch_panel import (
     TOGGLE_POLL_SECONDS,
     WatchPanelContext,
     build_watch_context,
+    check_block_reason,
 )
 
 router = APIRouter(prefix="/dashboard/info-items")
@@ -462,6 +468,42 @@ async def _item_capture_context(source: InfoSource | None, session: AsyncSession
     }
 
 
+async def _item_retrieval_context(
+    item: InfoItem, source: InfoSource | None, session: AsyncSession
+) -> dict:
+    """Everything ``info_items/_retrieval_summary.html`` reads (archiver#714).
+
+    The block's one builder. ``source`` is the item's active binding's source, or
+    ``None`` without one - then no block, and no read. A previous primary's
+    retrievals are the API's to list.
+    """
+    context = {
+        "retrieval_source": source,
+        "retrieval_fetchable": source_is_announceable(source),
+        "retrieval": None,
+        "retrieval_total": 0,
+    }
+    if source is None:
+        return context
+    latest, context["retrieval_total"] = await retrievals.latest_for_source(
+        session, item.info_item_id, source.info_source_id
+    )
+    if latest is None:
+        return context
+    [view] = await retrievals.views(session, [latest])
+    host = await session.scalar(select(Domain).where(Domain.name == source.domain_name))
+    context["retrieval"] = retrieval_row(
+        view,
+        issuance_on=retrievals.issuance_enabled(),
+        archived=item.archived_at is not None,
+        suspended_by=host.name if domain_suspended(host) else None,
+        fetchable=context["retrieval_fetchable"],
+        horizon=retrievals.reap_horizon(),
+        now=datetime.now(UTC),
+    )
+    return context
+
+
 # Rows per Media block (archiver#687): a backfill puts hundreds of processing
 # requests on the services, and an item's few should never be a wall.
 MEDIA_CAP = 20
@@ -591,9 +633,9 @@ async def detail_info_item(
     assignments_ctx = await _rep_spec_assignments_context(item.info_item_id, session)
     org_ctx = await _org_row_context(item, power_map, session)
     identifiers_ctx = await _identifiers_row_context(item, session)
-    capture_ctx = await _item_capture_context(
-        sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None, session
-    )
+    active_source = sources_by_id.get(iis_rows[0].info_source_id) if iis_rows else None
+    retrieval_ctx = await _item_retrieval_context(item, active_source, session)
+    capture_ctx = await _item_capture_context(active_source, session)
     fields_ctx = await _rep_fields_context(item, session)
     picker_ctx = await _rep_spec_picker_context(item, session)
 
@@ -654,6 +696,7 @@ async def detail_info_item(
             "spec_summary_by_source_id": spec_summary_by_source_id,
             **org_ctx,
             **identifiers_ctx,
+            **retrieval_ctx,
             **capture_ctx,
             **assignments_ctx,
             **fields_ctx,
@@ -2327,7 +2370,7 @@ def _format_spec_summary(source_specs: list) -> str:
 
 _POLICY_WRITE_FAILED_FLASH = "Couldn't update the watch state — the change was not saved."
 # The routes' own announceability gate (archiver#167); the copy names what
-# closes the gap, as the not-watching panel does.
+# closes the gap, as the nothing-to-fetch panel does.
 _UNANNOUNCEABLE_FLASH = (
     "Not saved — this item has no active source with extraction specs, "
     "so there is no watch policy to announce."
@@ -2351,7 +2394,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
     # `has_active_source` is announceability — `announceable_specs_clause`, the
     # SQL form of the one rule `_collect_full_set` and the announce service
     # apply (archiver#167): an active binding whose source carries non-empty
-    # specs. Pause/resume and the cadence editor are both gated on it (CR round
+    # specs. The watch toggle and the cadence editor are both gated on it (CR round
     # 1 finding 3, round 2 finding 9), and since archiver#167 so are their
     # routes: mutating policy on an item that cannot announce *live* used to
     # emit a **tombstone** and burn a generation. (That once read as drift on
@@ -2390,7 +2433,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
     last_changed_at = aggregate.last_changed_at
     has_active_source = aggregate.has_active_source
     # The announcing source's host, judged by the rules the announcement uses:
-    # a suspended host announces the item paused (archiver#360), and its default
+    # a suspended host announces the item inactive (archiver#360), and its default
     # cadence is the interval an item without its own inherits (archiver#364).
     host = (
         await session.execute(
@@ -2437,7 +2480,7 @@ async def _watch_template_context(session: AsyncSession, item: InfoItem) -> dict
         # The Temporal profile row (archiver#365), on the cadence editor's gate.
         "profile": profile_view(profile),
         # The check-now control (archiver#370, #485), on the same gate plus the F4
-        # switch, and the Health cell's pending badge; blocked while paused (#603).
+        # switch, and the Health cell's pending badge.
         **await _check_context(session, item, now=now, watch=watch),
     }
 
@@ -2449,7 +2492,7 @@ async def _check_context(
 
     Every render site of the section and of the control's poll reads these from
     here: a site without ``check`` would render a control that never polls, and
-    one without ``check_blocked`` would re-enable a check Watcher can only
+    one without ``check_blocked`` would re-enable a check the POST can only
     refuse (archiver#603).
     """
     enabled = check_enabled()
@@ -2516,8 +2559,8 @@ async def watcher_section(
     Only this answer toasts the landing, once (docs/HTMX.md: a polled outcome
     toasts from the poll's response alone): the swap replaces the section's
     live region, which a screen reader may not announce. Landed means Watcher's
-    applied state is the one the page waited on - a resume undone by a second
-    pause clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
+    applied state is the one the page waited on - a start undone by a second
+    stop clears ``pending`` too, and toasts nothing. No ``watcherUpdated``:
     the swap is the refresh.
 
     ``awaiting=report`` is ``no_status``'s poll for Watcher's first report
@@ -2552,13 +2595,13 @@ async def watcher_section(
 #: The toggle poll's landing toast, by the direction it waited on (archiver#604):
 #: the applied state that means it landed, and what the toast says.
 _TOGGLE_LANDED: dict[str, tuple[bool, str]] = {
-    "resume": (True, "Watcher resumed this item."),
-    "pause": (False, "Watcher paused this item."),
+    "start": (True, "Watcher started watching this item."),
+    "stop": (False, "Watcher stopped watching this item."),
 }
 
 
 # ---------------------------------------------------------------------------
-# POST /{item_id}/toggle-watch-active  (pause / resume)
+# POST /{item_id}/toggle-watch-active  (start / stop watching)
 # ---------------------------------------------------------------------------
 
 
@@ -2569,10 +2612,13 @@ async def toggle_watch_active(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """Pause or resume by writing ``watch_active`` locally and announcing it.
+    """Start or stop watching: write ``watch_active`` locally and announce it.
 
-    ``active`` is the desired target state ("true" → resume, anything else →
-    pause); the button submits the opposite of the current *applied* state.
+    It moves the schedule only (archiver#714): an unwatched item can still be
+    retrieved, and checked.
+
+    ``active`` is the desired target state ("true" → start, anything else →
+    stop); the button submits the opposite of the current *applied* state.
 
     **The control plane is local as of archiver#158.** This was a
     ``patch_watched_item`` over the SDK; it is now an ``UPDATE`` plus an
@@ -2676,19 +2722,19 @@ async def check_now(
     click while the item's latest command is pending writes nothing (D4). Not
     gated on announceability: Watcher's pre-flight is the authority on what it
     will run, and its ``check_rejected`` reason is the toast the poll fires.
-    The one exception is a pause (archiver#603), a refusal known before asking:
-    ``check_blocked`` writes nothing and toasts its reason.
+    An archived item or a suspended host is refused here, with the reason as the
+    toast (archiver#714): Watcher can't tell either from an unwatched item, which
+    it checks.
     """
     _require_check_now()
     item = await _resolve_item(item_id, session)
-    # archiver#603: the control is disabled where Watcher can only refuse; a
-    # stale tab or a script gets the same reason, and no command is written.
-    blocked = (await _watch_template_context(session, item))["check_blocked"]
-    if blocked is not None:
-        return _watcher_response(("warning", blocked))
     try:
         await request_check(session, item.info_item_id, requested_by=user.id)
         await session.commit()
+    except CheckStopped as e:
+        await session.rollback()
+        reason = check_block_reason(archived=e.archived, suspended_by=e.suspended_by)
+        flash = ("warning", reason)
     except CheckAlreadyOpen:
         await session.rollback()
         flash = ("warning", _CHECK_OPEN_FLASH)
@@ -2733,7 +2779,7 @@ async def restore_info_item(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> RedirectResponse:
-    """Restore the item's watch to its own pause state; redirect to detail."""
+    """Restore the item's watch to its own watch state; redirect to detail."""
     item = await _resolve_item(item_id, session)
     await info_item_lifecycle.restore_info_item(session, item.info_item_id)
     await session.commit()
@@ -2842,7 +2888,7 @@ async def set_watch_cadence(
     """
     item = await _resolve_item(item_id, session)
 
-    # Same server-side refusal as pause/resume, and likewise advisory: the
+    # Same server-side refusal as the watch toggle, and likewise advisory: the
     # service re-checks under the row lock (archiver#167).
     if not await is_announceable(session, item.info_item_id):
         return _watcher_response(("error", _UNANNOUNCEABLE_FLASH))

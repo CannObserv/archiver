@@ -2,9 +2,9 @@
 
 What the HTML tests can't see:
 
-- **Keyboard order and focus.** Check now sits beside Pause, a Tab apart. Its
+- **Keyboard order and focus.** Check now sits beside the watch toggle, a Tab apart. Its
   section refresh destroys the button, so focus must land on
-  ``#watcher-heading``, as Pause's does.
+  ``#watcher-heading``, as the toggle's does.
 - **The unwinding.** "Check requested" on the click; Health badged pending;
   then, once a reply is seeded (8001 has no Watcher, so the done rung is a row
   written here), the poll's one toast and a section refresh that moves Last
@@ -110,7 +110,7 @@ async def test_check_now_by_keyboard_unwinds_through_health_and_one_toast(
     open_page: OpenPage, test_engine, item_id: str
 ) -> None:
     page = await open_page(f"/dashboard/info-items/{item_id}")
-    await page.locator(f"{HEADER} button", has_text="Pause").wait_for()
+    await page.locator(f"{HEADER} button", has_text="Stop watching").wait_for()
     await htmx_bound(page, HEADER)
     await _record_flashes(page)
     navigations: list[str] = []
@@ -118,8 +118,8 @@ async def test_check_now_by_keyboard_unwinds_through_health_and_one_toast(
     check = page.locator(f"{HEADER} #watch-check button")
     assert "2 hr ago" in await page.locator("#watcher-section").inner_text()
 
-    # Beside Pause, a Tab apart; Enter requests, and focus lands on the heading.
-    await page.locator(f"{HEADER} button", has_text="Pause").focus()
+    # Beside the watch toggle, a Tab apart; Enter requests, and focus lands on the heading.
+    await page.locator(f"{HEADER} button", has_text="Stop watching").focus()
     await page.keyboard.press("Tab")
     assert await check.evaluate("(b) => b === document.activeElement")
     await page.keyboard.press("Enter")
@@ -162,7 +162,7 @@ async def test_the_header_wraps_inside_the_panel_at_phone_width(
     await page.locator(f"{HEADER} #watch-check button").wait_for()
 
     panel = await page.locator("#watcher-section").bounding_box()
-    for name in ("Pause", "Check now"):
+    for name in ("Stop watching", "Check now"):
         box = await page.locator(f"{HEADER} button", has_text=name).bounding_box()
         assert box is not None and panel is not None
         assert panel["x"] <= box["x"] and box["x"] + box["width"] <= panel["x"] + panel["width"]

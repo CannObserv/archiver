@@ -139,15 +139,17 @@ from the field, or `x-model` would wipe it (#53). The same vocabulary
 backs `_format_cadence` on the InfoItem Watcher section, so recognised cadences
 display with the same friendly labels in both places.
 
-A **Watch active immediately** checkbox (`<input type="checkbox"
+A **Watch for changes** checkbox (`<input type="checkbox"
 id="reg-watch-active" name="watch_active" value="on"`, `x-model="watchActive"`,
 `x-ref="watchActiveInput"`), checked by default. Checked → the server writes
 `watch_active=True`; unchecked (the checkbox sends nothing) → `watch_active=False`,
-announcing the item **paused**. Both are written before the announcement, so the
+so Watcher never schedules the item. Either way registering queues one
+retrieval, unless the source's file is already kept or its specs are `[]` (archiver#714,
+[RETRIEVAL.md](RETRIEVAL.md)); the help text says so. Both are written before the announcement, so the
 item's very first `info.registry` frame carries the policy the operator chose.
 The submit binds through `bind_info_source`, so a registration also stages one
 `info_item_primary_changed` on `info.changes` with a null `old_info_source_id`
 (archiver#390), in the same transaction.
 Sticky across validation re-renders (`watch_active_value` → `checked` attribute,
-defaulting to checked via `|default(true)`). Step 4 review shows "Active
-immediately" / "Paused" via `watchActiveLabel`.
+defaulting to checked via `|default(true)`). Step 4 review shows "Watched" /
+"Not watched" via `watchActiveLabel`.

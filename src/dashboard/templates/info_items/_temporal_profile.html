@@ -78,7 +78,7 @@
       </label>
       <label class="text-sm">Afterwards
         <select name="post_action" class="form-select form-select--sm">
-          {% for value, label in (("reduce_frequency", "reduce frequency"), ("deactivate", "pause"), ("archive", "archive watch")) %}
+          {% for value, label in (("reduce_frequency", "reduce frequency"), ("deactivate", "stop watching"), ("archive", "archive watch")) %}
           <option value="{{ value }}"{% if p.post_action == value %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>

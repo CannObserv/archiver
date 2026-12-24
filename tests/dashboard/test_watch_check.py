@@ -33,6 +33,8 @@ from src.core.models import (
     ChangesOutboxRow,
     Domain,
     InfoItem,
+    InfoItemSource,
+    InfoSource,
     WatchCheckCommand,
     WatchStatus,
 )
@@ -583,34 +585,66 @@ async def test_not_offered_outside_the_announced_set(client, session, check_on):
 
     r = await _section(client, item)
 
-    assert "Not watching" in r.text
+    assert "Nothing to fetch" in r.text
     assert 'id="watch-check"' not in r.text
 
 
 # ---------------------------------------------------------------------------
-# archiver#603 - not offered where Watcher can only refuse it
+# archiver#714 D2 - watching has no say; archived and a suspended host stop it
 # ---------------------------------------------------------------------------
+
+
+async def _stop(session, item, by: str) -> str:
+    """Archive the item or suspend its host; return the refusal the operator reads."""
+    if by == "archived":
+        item.archived_at = datetime.now(UTC)
+        reason = "Archived: restore the item to check it."
+    else:
+        source = (
+            await session.execute(
+                select(InfoSource)
+                .join(InfoItemSource, InfoItemSource.info_source_id == InfoSource.info_source_id)
+                .where(InfoItemSource.info_item_id == item.info_item_id)
+            )
+        ).scalar_one()
+        source.domain_name = "suspended.example.test"
+        session.add(Domain(name="suspended.example.test", is_active=False))
+        reason = "Host suspended: resume the host to check it."
+    await session.flush()
+    return reason
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("watch_active", "applied_active", "reason"),
-    [
-        (False, False, "Paused: resume watching to check it."),
-        (False, True, "Paused: resume watching to check it."),
-        (True, False, "Resume pending: Watcher hasn't applied it yet."),
-    ],
+    ("watch_active", "applied_active"),
+    [(True, True), (False, False), (False, True), (True, False)],
 )
-async def test_check_now_is_disabled_without_a_stated_reason_while_paused(
-    client, session, bind_source, check_on, watch_active, applied_active, reason
+async def test_an_item_can_be_checked_watched_or_not(
+    client, session, bind_source, check_on, watch_active, applied_active
 ):
-    """The paused state beside it says why; the operator found the line redundant.
-    The reason survives as the POST's refusal toast, for a stale tab."""
     item = await _watched(session, bind_source, applied_active=applied_active)
     item.watch_active = watch_active
     await session.flush()
 
-    header = _header((await _section(client, item)).text).replace("&#39;", "'")
+    header = _header((await _section(client, item)).text)
+    r = await _check_now(client, item)
+
+    assert "disabled" not in _check_button(header)
+    assert read_flash(r)["showFlash"]["body"].startswith("Check requested")
+    assert await _count(session, WatchCheckCommand.command_id) == 1
+    assert item.watch_active is watch_active, "a check never starts or stops watching"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by", ["archived", "suspended"])
+async def test_a_stopped_item_is_disabled_without_a_stated_reason(
+    client, session, bind_source, check_on, by
+):
+    """The state beside it says why; the operator found the line redundant (#603)."""
+    item = await _watched(session, bind_source, applied_active=False)
+    reason = await _stop(session, item, by)
+
+    header = _header((await _section(client, item)).text)
 
     button = _check_button(header)
     assert button.endswith(" disabled")
@@ -619,42 +653,31 @@ async def test_check_now_is_disabled_without_a_stated_reason_while_paused(
 
 
 @pytest.mark.asyncio
-async def test_a_running_item_offers_check_now_enabled(client, session, bind_source, check_on):
-    item = await _watched(session, bind_source)
-
-    header = _header((await _section(client, item)).text)
-
-    assert "disabled" not in _check_button(header)
-    assert "watch-check-blocked" not in header
-
-
-@pytest.mark.asyncio
-async def test_post_while_paused_sends_nothing_and_says_why(client, session, bind_source, check_on):
-    """A stale tab or a script: the server refuses too, before any command exists."""
+@pytest.mark.parametrize("by", ["archived", "suspended"])
+async def test_post_on_a_stopped_item_sends_nothing_and_says_why(
+    client, session, bind_source, check_on, by
+):
+    """A stale tab or a script. Only Archiver knows either fact: Watcher would run it."""
     item = await _watched(session, bind_source, applied_active=False)
-    item.watch_active = False
-    await session.flush()
+    reason = await _stop(session, item, by)
 
     r = await _check_now(client, item)
 
     assert r.status_code == 200
     assert await _count(session, WatchCheckCommand.command_id) == 0
     assert await _count(session, ChangesOutboxRow.id) == 0
-    flash = read_flash(r)["showFlash"]
-    assert flash["level"] == "warning"
-    assert flash["body"] == "Paused: resume watching to check it."
+    assert read_flash(r)["showFlash"] == {"level": "warning", "body": reason}
     assert "watcherUpdated" in json.loads(r.headers["HX-Trigger"])
 
 
 @pytest.mark.asyncio
-async def test_the_controls_own_poll_renders_it_disabled_while_paused(
+async def test_the_controls_own_poll_renders_it_disabled_while_archived(
     client, session, bind_source, check_on
 ):
     """The poll re-renders the control alone: it must not re-enable a blocked button."""
     item = await _watched(session, bind_source, applied_active=False)
-    item.watch_active = False
-    session.add(_command(item, rejected_reason="paused", rejected_at=datetime.now(UTC)))
-    await session.flush()
+    session.add(_command(item, rejected_reason="fetch_open", rejected_at=datetime.now(UTC)))
+    await _stop(session, item, "archived")
 
     r = await _block(client, item)
 

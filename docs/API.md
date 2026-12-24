@@ -65,7 +65,7 @@ which calls the same core functions without these routes.
 
 | Endpoint | HTTP | SDK method |
 |---|---|---|
-| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates paused: [IDENTIFIERS.md](IDENTIFIERS.md#created-paused); `initial_source_specs=[]` binds a not-extracted, never-announced source (archiver#696; omitting it with `initial_url` is a 422): [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) |
+| Atomic InfoItem create | `POST /info-items` | `create_info_item(name, ..., initial_url=None, initial_source_specs=None, initial_rep_spec_assignments=None, rep_fields=None, pm_org_id=None, identifiers=None, watch_active=None)`; `watch_active=False` creates unwatched: [IDENTIFIERS.md](IDENTIFIERS.md#created-unwatched); `initial_source_specs=[]` binds a not-extracted, never-announced source (archiver#696; omitting it with `initial_url` is a 422): [SCHEMA_SOURCES.md](SCHEMA_SOURCES.md) |
 | Identifiers (SDK 5.24.0, archiver#661): [IDENTIFIERS.md](IDENTIFIERS.md) | `GET /info-items?identifier_type=&identifier_value=`, `POST`/`DELETE /info-items/{id}/identifiers[/{identifier_id}]`, `GET`/`POST /identifier-types` | `find_info_item_by_identifier`, `add_identifier`, `remove_identifier`, `list_identifier_types`, `create_identifier_type` |
 | Media preservation (SDK 5.26.0, archiver#662; `kind_mismatch` 5.28.0, #699; `kept_uri` 5.29.0, #700): [MEDIA.md](MEDIA.md) | `POST /info-items/{id}/media-preservations`, `GET …/media-preservations/{preservation_id}` | `request_media_preservation(info_item_id, *, outputs, kind=None, info_source_id=None, refresh=False)`, `get_media_preservation(info_item_id, preservation_id)` |
 | Processing requests (SDK 5.27.0, archiver#662): [PROCESSING.md](PROCESSING.md) | `POST /processing-requests`, `GET /processing-requests/{request_id}` | `request_processing(processor, *, inputs, spec=None)`, `get_processing_request(request_id)` |
@@ -91,7 +91,7 @@ which calls the same core functions without these routes.
 | Replace an item's rep_fields bag | `PUT /info-items/{id}/rep-fields` | `set_rep_fields(info_item_id, rep_fields, allow_destination_change=False)` |
 | Link / unlink a Power Map org | `PUT /info-items/{id}/org` | `set_org(info_item_id, pm_org_id, allow_destination_change=False)` |
 | Replace an item's cadence policy | `PUT /info-items/{id}/watch-spec` | `set_watch_spec` (SDK 5.13.0, archiver#364) |
-| Pause / resume an item | `PUT /info-items/{id}/watch-active` | generated only (no hand-written wrapper — no SDK consumer yet) |
+| Start / stop watching an item | `PUT /info-items/{id}/watch-active` | generated only (no hand-written wrapper — no SDK consumer yet) |
 | Archive an item's watch | `POST /info-items/{id}/archive` | `archive_info_item(info_item_id)` (SDK 5.14.0, archiver#361) |
 | Restore an item's watch | `POST /info-items/{id}/restore` | `restore_info_item(info_item_id)` (SDK 5.14.0, archiver#361) |
 | Replace an item's tags (whole set; `[]` clears) | `PUT /info-items/{id}/tags` | `set_tags(info_item_id, tags)` (SDK 5.17.0, archiver#362); rule: [SCHEMA.md](SCHEMA.md) `info_items.tags` |
@@ -224,7 +224,7 @@ documents return the 422 envelope with per-field errors and leave the stored pol
 including a pre-rework document that still nests `active` (rejected, not silently dropped).
 
 **Both policy PUTs store on any item but announce only an announceable one** (archiver#167): an
-active binding whose source has non-empty `source_specs`. Pause and cadence cannot change
+active binding whose source has non-empty `source_specs`. Watching and cadence cannot change
 announceability, so on an unbound or spec-less item the write is stored and `info.registry` stays
 silent, with no tombstone and no generation bump. That includes a not-extracted media item
 (`source_specs: []`, archiver#696): `PUT …/watch-active` with `true` on one is stored and inert,
@@ -233,15 +233,15 @@ the stored policy, so configuring an item before binding it works.
 
 `PUT /info-items/{id}/watch-active` accepts `{active: bool}` — required, idempotent. **Two routes
 rather than one body** because the two fields need opposite absence rules: an omitted `interval`
-means "consumer default", while pause state has no omitted case at all (`NULL` is reachable only by
-never having written). Splitting them also keeps a dashboard pause from becoming a read-modify-write
+means "consumer default", while watch state has no omitted case at all (`NULL` is reachable only by
+never having written). Splitting them also keeps a dashboard toggle from becoming a read-modify-write
 of a cadence document it does not otherwise touch. `watch_spec` and `watch_active` are both additive
 on `InfoItemOut`. Contract and rationale: [SCHEMA.md](SCHEMA.md).
 
 **Watch lifecycle (archiver#361):** `POST /info-items/{id}/archive` and `/restore`, the Domain
 routes' shape, return the `InfoItemOut`; a missing item is a 404 envelope. Archive sets
 `archived_at` and announces `active=false`; restore clears it and announces the item's own
-`watch_active`, so a paused item stays paused. Both are idempotent - archive keeps its first
+`watch_active`, so an unwatched item stays unwatched. Both are idempotent - archive keeps its first
 timestamp, and a call that changes nothing announces nothing - and announce only an announceable
 item, like the policy PUTs. `PUT /watch-active` on an archived item is accepted and stored; the wire
 stays `active=false` until restore. Archive is watch-only and does not gate delete.

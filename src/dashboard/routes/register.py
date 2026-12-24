@@ -631,7 +631,7 @@ async def register_submit(
                 422, 3, "pm_org_id", "Power Map has no such organization.", canonical_url
             )
 
-    # 6. Atomic creation. Cadence and pause state are Archiver's own as of the
+    # 6. Atomic creation. Cadence and watch state are Archiver's own as of the
     # control-plane cutover (archiver#158): they are written here, *before* the
     # announcement, so the item's very first `info.registry` frame carries the
     # policy the operator actually chose — which, since archiver#142, is the only
