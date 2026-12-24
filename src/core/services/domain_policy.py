@@ -257,7 +257,7 @@ def _inherits_the_domain(item: InfoItem, profile: TemporalProfile | None) -> boo
 def _active_follows_host(watch_active: bool | None, *, archived: bool) -> bool:
     """Whether the item's announced ``active`` moves when its host's suspension does.
 
-    Asked of ``resolved_active`` itself, not hand-written: a paused or an
+    Asked of ``resolved_active`` itself, not hand-written: an unwatched or an
     archived item (archiver#361) is ``false`` on either side of the flip.
     """
     return resolved_active(watch_active, archived=archived, host_suspended=True) != (

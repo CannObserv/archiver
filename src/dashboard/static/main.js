@@ -791,7 +791,7 @@ document.addEventListener("alpine:init", function () {
             // The Other… field's text (archiver#614), read when cadence is "other".
             cadenceOther: "",
             // "Watch for changes" — when false, nothing is checked on a schedule
-            // (its first retrieval is queued either way, archiver#714). Defaults on; synced from the checkbox in init().
+            // (archiver#714). Defaults on; synced from the checkbox in init().
             watchActive: true,
             // Last url-check result, delivered by the urlCheckDispatch data
             // island inside the HTMX #url-check-result fragment (#53).

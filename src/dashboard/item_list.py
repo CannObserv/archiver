@@ -12,9 +12,10 @@ panel reads, and the first rule that matches wins:
 1. ``archived``: the item is archived (#361);
 2. ``host_archived``, then ``host_paused``: the host is suspended (#360), in
    #647's words;
-3. ``not_watching`` ("nothing to fetch"): outside the announced set. That means no active binding,
-   or a source without ``source_specs`` (``announceable_specs_clause``). It is
-   judged before the status row, which can outlive the fact it describes;
+3. ``not_watching`` ("nothing to fetch"): outside the announced set. That means no
+   active binding, or a source without ``source_specs``
+   (``announceable_specs_clause``). It is judged before the status row, which can
+   outlive the fact it describes;
 4. ``not_watched``: nothing is checked on a schedule - the item's own choice, or
    Watcher's applied one (a start in flight). It can still be retrieved (#714);
 5. ``no_status``: announced, but Watcher has never reported;
