@@ -61,7 +61,11 @@ from src.core.tools.link_org import (
     apply_org_link,
     fetch_linkable_org,
 )
-from src.core.tools.preview_extraction import SourceSpecValidationError, preview_extraction
+from src.core.tools.preview_extraction import (
+    ExtractionFailedError,
+    SourceSpecValidationError,
+    preview_extraction,
+)
 from src.core.tools.target_fetch import TargetHttpError, TargetUnreachableError
 from src.core.tools.update_info_source_specs import (
     InvalidSourceSpecError as UpdateInvalidSpecError,
@@ -488,6 +492,9 @@ async def preview(
                 "fingerprint": "",
                 "errors": errors,
                 "challenge": isinstance(exc, TargetHttpError) and exc.challenge,
+                # An error never reaches a raw_bytes fallback, as an empty file does (#714).
+                "unreadable": isinstance(exc, ExtractionFailedError)
+                and spec["extraction"]["algorithm"] == "full_page",
                 "suggested_name": "",
             },
         )
