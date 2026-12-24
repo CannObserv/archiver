@@ -116,7 +116,8 @@ refreshes when it ends, with no toast, since nobody clicked
 **In the list**, an item that isn't watched reads **retrieval failed** when its active source's
 latest retrieval is `failed` or `abandoned`
 ([INFO_ITEM_DETAIL.md](INFO_ITEM_DETAIL.md#the-lists-status)). The dashboard's retry is Check now:
-it records no retrieval, but a good fetch clears the word.
+it records no retrieval, but the word clears once Watcher reports a later fetch `ok` and the source
+has a kept file. Watcher also calls a file with no readable text `ok`, and nothing of that is kept.
 
 ## Known limits
 

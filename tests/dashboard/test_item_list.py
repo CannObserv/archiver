@@ -9,9 +9,9 @@ output for the same item, and both equal the case's expected word.
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from src.core.models import Domain, InfoItemSource, InfoSource, WatchStatus
+from src.core.models import Domain, InfoItemSource, InfoSource, SourceRevision, WatchStatus
 from src.core.services import retrievals
 from src.core.services.registry_announcement import source_is_announceable
 from src.dashboard.item_list import (
@@ -46,8 +46,16 @@ async def _panel_status(session, item) -> str:
         else None
     )
     status = await session.get(WatchStatus, item.info_item_id)
-    latest = None
+    latest, has_file = None, False
     if source is not None:
+        has_file = bool(
+            await session.scalar(
+                select(func.count()).where(
+                    SourceRevision.info_source_id == source.info_source_id,
+                    SourceRevision.persisted_at.is_not(None),
+                )
+            )
+        )
         latest, _ = await retrievals.latest_for_source(
             session, item.info_item_id, source.info_source_id
         )
@@ -60,7 +68,7 @@ async def _panel_status(session, item) -> str:
         last_changed_at=None,
         now=datetime.now(UTC),
     )
-    return status_from_watch(watch, host, status=status, retrieval=latest)
+    return status_from_watch(watch, host, status=status, retrieval=latest, has_file=has_file)
 
 
 @pytest.mark.asyncio

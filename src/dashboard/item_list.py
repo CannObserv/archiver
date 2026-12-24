@@ -20,8 +20,9 @@ panel reads, and the first rule that matches wins:
    the item's own choice, or Watcher's applied one (a start in flight). It can still
    be retrieved (#714), and its health is as old as its last fetch, so the active
    source's latest retrieval ending ``failed`` or ``abandoned`` is named here. A
-   later fetch that Watcher reports ``ok`` clears it: Check now, the dashboard's
-   retry, writes no retrieval;
+   later fetch that Watcher reports ``ok`` clears it, if the source has a kept file:
+   Check now, the dashboard's retry, writes no retrieval, and Watcher also calls a
+   file with no readable text ``ok``, though nothing of it is kept;
 5. ``no_status``: announced, but Watcher has never reported;
 6. ``ok``, ``unchecked`` or ``unhealthy``: the health Watcher reported. ``"ok"``
    is the only healthy value. NULL and ``"unknown"`` read as not checked yet.
@@ -40,7 +41,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import Select, and_, case, exists, func, or_, select
 
 from src.core.models import (
     Domain,
@@ -106,15 +107,21 @@ _NOT_KEPT = (STATE_FAILED, STATE_ABANDONED)
 
 
 def _retrieval_failed_expr() -> ColumnElement[bool]:
-    """Whether the active source's latest retrieval failed, with no good fetch since.
+    """Whether the active source's latest retrieval failed, with nothing good since.
 
     NULL with no retrieval. ``retrievals.latest_for_source``'s row, as a subquery.
     """
-    fetched_since = and_(
-        WatchStatus.health == "ok", WatchStatus.last_observed_at > Retrieval.closed_at
+    good_since = and_(
+        WatchStatus.health == "ok",
+        WatchStatus.last_observed_at > Retrieval.closed_at,
+        exists().where(
+            SourceRevision.info_source_id == Retrieval.info_source_id,
+            SourceRevision.blob_fingerprint.is_not(None),
+            SourceRevision.persisted_at.is_not(None),
+        ),
     )
     return (
-        select(and_(Retrieval.state.in_(_NOT_KEPT), ~func.coalesce(fetched_since, False)))
+        select(and_(Retrieval.state.in_(_NOT_KEPT), ~func.coalesce(good_since, False)))
         .where(
             Retrieval.info_item_id == InfoItem.info_item_id,
             Retrieval.info_source_id == InfoItemSource.info_source_id,
@@ -126,12 +133,15 @@ def _retrieval_failed_expr() -> ColumnElement[bool]:
     )
 
 
-def _retrieval_failed(retrieval: Retrieval | None, status: WatchStatus | None) -> bool:
+def _retrieval_failed(
+    retrieval: Retrieval | None, status: WatchStatus | None, has_file: bool
+) -> bool:
     """``_retrieval_failed_expr`` over loaded rows."""
     if retrieval is None or retrieval.state not in _NOT_KEPT:
         return False
     return not (
-        status is not None
+        has_file
+        and status is not None
         and status.health == "ok"
         and status.last_observed_at is not None
         and status.last_observed_at > retrieval.closed_at
@@ -162,12 +172,13 @@ def status_from_watch(
     *,
     status: WatchStatus | None,
     retrieval: Retrieval | None,
+    has_file: bool,
 ) -> str:
     """The same ladder, read off the panel's context: ``status_expr``'s reference.
 
     ``host`` tells an archived host from a paused one; the context names only
     that it is suspended (``suspended_by``). ``retrieval`` is the active source's
-    latest, which the panel doesn't read.
+    latest and ``has_file`` whether that source has a kept file; the panel reads neither.
     """
     if watch["archived"]:
         return "archived"
@@ -176,7 +187,8 @@ def status_from_watch(
     if watch["state"] == "not_watching":
         return "not_watching"
     if watch["desired_active"] is False or watch["applied_active"] is False:
-        return "retrieval_failed" if _retrieval_failed(retrieval, status) else "not_watched"
+        failed = _retrieval_failed(retrieval, status, has_file)
+        return "retrieval_failed" if failed else "not_watched"
     if watch["state"] == "no_status":
         return "no_status"
     if watch["health"] == "ok":

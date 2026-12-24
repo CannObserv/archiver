@@ -19,6 +19,7 @@ from src.core.models import (
     InfoItemSource,
     InfoSource,
     Retrieval,
+    SourceRevision,
     WatchStatus,
 )
 
@@ -46,7 +47,9 @@ class Case:
     inactive_binding: bool = False
     #: Retrieval states of the active source, oldest first (archiver#714).
     retrievals: tuple[str, ...] = ()
-    #: The same, for a source the item no longer uses.
+    #: Whether the active source has a file in the permanent store.
+    kept_file: bool = False
+    #: Retrieval states of a source the item no longer uses.
     past_retrievals: tuple[str, ...] = ()
 
 
@@ -108,6 +111,22 @@ CASES: tuple[Case, ...] = (
         item=_UNWATCHED,
         status={"last_observed_at": LATER},
         retrievals=("failed",),
+        kept_file=True,
+    ),
+    # Watcher calls a file with no readable text ok, and keeps nothing.
+    Case(
+        "failed-then-checked-empty",
+        "retrieval_failed",
+        item=_UNWATCHED,
+        status={"last_observed_at": LATER},
+        retrievals=("failed",),
+    ),
+    Case(
+        "failed-with-an-older-file",
+        "retrieval_failed",
+        item=_UNWATCHED,
+        retrievals=("failed",),
+        kept_file=True,
     ),
     Case(
         "failed-then-checked-error",
@@ -164,6 +183,16 @@ async def seed(session: AsyncSession, tag: str, cases=CASES) -> dict[str, InfoIt
                 binding.deactivated_at = STAMP
             session.add(binding)
             _add_retrievals(session, item, source, case.retrievals)
+            if case.kept_file:
+                session.add(
+                    SourceRevision(
+                        info_source_id=source.info_source_id,
+                        captured_at=STAMP,
+                        content_fingerprint="cd" * 32,
+                        blob_fingerprint="ab" * 32,
+                        persisted_at=STAMP,
+                    )
+                )
             if case.past_retrievals:
                 past = InfoSource(
                     url=f"https://{host}/old", source_specs=case.specs, domain_name=host
