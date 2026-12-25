@@ -70,6 +70,7 @@ from src.core.services.fetch_discontinuity import (
     record_fetch_discontinuities,
 )
 from src.core.services.registry_announcement import announce_for_info_source
+from src.core.services.revision_order import newest_first
 
 logger = get_logger(__name__)
 
@@ -208,12 +209,12 @@ async def _active_item_ids(session: AsyncSession, info_source_id: ULID) -> tuple
 
 
 async def _latest_media_type(session: AsyncSession, info_source_id: ULID) -> str | None:
-    """The newest revision's ``source_media_type``, the order the source page lists."""
+    """The current revision's ``source_media_type``: the one fetched last."""
     return (
         await session.execute(
             select(SourceRevision.source_media_type)
             .where(SourceRevision.info_source_id == info_source_id)
-            .order_by(SourceRevision.captured_at.desc(), SourceRevision.source_revision_id.desc())
+            .order_by(*newest_first(), SourceRevision.source_revision_id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()

@@ -635,6 +635,32 @@ async def test_latest_revision_for_item_is_the_one_a_manual_issue_replicates(ses
 
 
 @pytest.mark.asyncio
+async def test_a_file_that_changed_back_is_what_replicate_now_sends(session, info_source):
+    """A, then B, then A again: the source holds A, though B was captured last (archiver#725)."""
+
+    def seen(fingerprint: str, *, day: int) -> RevisionFacts:
+        at = CAPTURED_AT + timedelta(days=day)
+        return RevisionFacts(
+            info_source_id=info_source.info_source_id,
+            content_fingerprint=fingerprint,
+            captured_at=at,
+            content_cache_uri=f"gs://co-gcs-blobs/blobs/{fingerprint[-64:]}.bin",
+            content_cache_expires_at=at + timedelta(days=3650),
+            source_media_type="text/html",
+        )
+
+    current, _ = await record_revision(session, seen(FP_A, day=0))
+    await record_revision(session, seen(FP_B, day=1))
+    await record_revision(session, seen(FP_A, day=2))
+    assignment = await _assigned_item(session, info_source)
+
+    command = await issue_for_assignment(session, assignment, requested_by=None)
+
+    assert command.source_revision_id == current.source_revision_id
+    assert await preview_occasion(session, assignment.info_item_id) == occasion_for(current)
+
+
+@pytest.mark.asyncio
 async def test_latest_revision_for_item_is_none_with_no_capture(session, info_source):
     assignment = await _assigned_item(session, info_source)
 

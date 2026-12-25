@@ -577,6 +577,23 @@ async def test_a_row_recorded_without_a_blob_takes_the_first_reference_offered(
 
 
 @pytest.mark.asyncio
+async def test_a_cleared_reference_is_refilled_but_its_horizon_never_moves_back(
+    session, info_source
+):
+    """Clear Cache keeps the horizon: it says which revision was fetched last (archiver#725)."""
+    source_id = info_source.info_source_id
+    row, _ = await record_revision(session, _cached(source_id, BLOB_URI, LATER_HORIZON))
+    row.content_cache_uri = None
+    await session.flush()
+
+    await record_revision(session, _cached(source_id, BLOB_URI, HORIZON))
+    assert (row.content_cache_uri, row.content_cache_expires_at) == (None, LATER_HORIZON)
+
+    await record_revision(session, _cached(source_id, BLOB_URI, LATER_HORIZON))
+    assert (row.content_cache_uri, row.content_cache_expires_at) == (BLOB_URI, LATER_HORIZON)
+
+
+@pytest.mark.asyncio
 async def test_blob_refresh_emits_no_event_and_issues_no_replication(session, info_source):
     """The revision's identity is unchanged: no outbox row, and no second occasion."""
     with patch("src.core.services.source_revision.issue_for_revision") as issue:

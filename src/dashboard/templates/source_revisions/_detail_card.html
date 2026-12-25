@@ -81,16 +81,16 @@
 
   {% if rev.content_cache_uri %}
   <div class="danger-zone" style="margin-top:var(--space-3);">
-    <h3 style="margin-top:0;">Clear Cache Fields</h3>
+    <h3 style="margin-top:0;">Clear Cache Reference</h3>
     <p class="text-sm text-muted">
-      Removes <code>content_cache_uri</code> and <code>content_cache_expires_at</code>.
+      Removes <code>content_cache_uri</code>. The expiry stays: it records the last fetch.
       Use when the cached content is stale or the URI is no longer valid.
     </p>
     {# HTMX swaps the card in place + fires a success toast (flash.js). The
        method/action fallback keeps it working as a plain POST→303 without JS. #}
     <form hx-post="/dashboard/source-revisions/{{ rev.source_revision_id }}/clear-cache"
           hx-target="#revision-card" hx-swap="outerHTML"
-          hx-confirm="Clear cache fields for this revision?"
+          hx-confirm="Clear the cache reference for this revision?"
           method="POST"
           action="/dashboard/source-revisions/{{ rev.source_revision_id }}/clear-cache">
       <button type="submit" class="btn btn--danger btn--sm">Clear Cache</button>

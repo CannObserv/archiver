@@ -385,6 +385,34 @@ async def test_a_skip_warns_on_the_row_with_its_reason(client, session):
 
 
 @pytest.mark.asyncio
+async def test_after_a_change_back_the_path_and_warning_are_the_current_revisions(client, session):
+    """The version in between was captured last but fetched earlier (archiver#725)."""
+    now = datetime.now(UTC)
+    item, (assignment,), current = await _item(
+        session,
+        "Changed back",
+        captured_at=now - timedelta(days=9),
+        content_cache_expires_at=now + timedelta(hours=3),
+    )
+    between = SourceRevision(
+        info_source_id=current.info_source_id,
+        content_fingerprint="sha256:" + "e" * 64,
+        captured_at=now - timedelta(days=5),
+        content_cache_expires_at=now - timedelta(days=1),
+        content_cache_uri="gs://co-gcs-blobs/blobs/" + "e" * 64 + ".bin",
+        source_media_type="text/html",
+    )
+    session.add(between)
+    await session.flush()
+
+    row = _row(await _section(client, item), assignment)
+
+    assert f"items/{current.source_revision_id}.json" in row
+    assert str(between.source_revision_id) not in row
+    assert "temp copy" in row and "blob_expired" not in row
+
+
+@pytest.mark.asyncio
 async def test_a_persisted_revision_puts_no_warning_on_the_row(client, session):
     item, (assignment,), _ = await _item(session, "Warn none", persisted_at=T0)
 

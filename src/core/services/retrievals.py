@@ -100,6 +100,7 @@ from src.core.services.registry_announcement import (
     suspended_clause,
 )
 from src.core.services.revision_file import RevisionFile, load_revision_files
+from src.core.services.revision_order import newest_first
 from src.core.services.watch_check import check_timeout, current_state, issue_check
 
 logger = get_logger(__name__)
@@ -374,12 +375,7 @@ async def _answer(
 
 
 async def _newest_kept(session: AsyncSession, info_source_id: ULID) -> ULID | None:
-    """The source's kept revision that was fetched last.
-
-    By the blob's expiry, which every full fetch moves forward. ``captured_at`` stays
-    the first capture's, so a file that changed and changed back would lose to the
-    version in between. It decides only between revisions with no expiry.
-    """
+    """The source's kept revision that was fetched last (``revision_order``)."""
     return await session.scalar(
         select(SourceRevision.source_revision_id)
         .where(
@@ -387,11 +383,7 @@ async def _newest_kept(session: AsyncSession, info_source_id: ULID) -> ULID | No
             SourceRevision.blob_fingerprint.is_not(None),
             SourceRevision.persisted_at.is_not(None),
         )
-        .order_by(
-            SourceRevision.content_cache_expires_at.desc().nulls_last(),
-            SourceRevision.captured_at.desc(),
-            SourceRevision.source_revision_id.desc(),
-        )
+        .order_by(*newest_first(), SourceRevision.source_revision_id.desc())
         .limit(1)
     )
 
