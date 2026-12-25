@@ -43,7 +43,8 @@ Refusals are `kind: "domain"`, with the code in `errors[].code`; nothing is writ
 - **An answer comes before a refusal.** A kept file still answers 200 on an archived item, and an
   open retrieval is returned even while something holds it.
 - **Registration is never refused.** On a suspended host its retrieval waits.
-- **Newest means fetched last.** A file that changed and then changed back is the newest again. A
+- **Newest means fetched last.** A file that changed and then changed back is the newest again
+  (`src/core/services/revision_order.py`, shared with Replicate now, archiver#725). A
   fetch still on its way isn't kept yet: until it is, the file before it answers. A new kept file
   gets its own `kept` retrieval the first time it answers, so each one names one file for good.
 - **Once a file is kept, only `refresh` asks the site again.** On an unwatched item the newest kept file is as old as its last

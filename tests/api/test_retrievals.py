@@ -276,6 +276,19 @@ async def test_a_file_changed_back_is_the_newest_again(client, session):
     assert out["source_revision_id"] == str(back.source_revision_id)
 
 
+async def test_the_newest_file_still_answers_with_its_cache_cleared(client, session):
+    """Its bytes are kept for good; only the temporary copy's expiry is gone (archiver#725)."""
+    item, source = await _item(session)
+    await _kept_revision(session, source, digest="1" * 64, captured=T0 - timedelta(days=1))
+    newest = await _kept_revision(session, source)
+    newest.content_cache_expires_at = None
+    await session.flush()
+
+    out = (await _post(client, item)).json()
+
+    assert out["source_revision_id"] == str(newest.source_revision_id)
+
+
 @pytest.mark.parametrize("state", ["queued", "requested", "retrieved"])
 async def test_a_kept_file_answers_while_a_refresh_is_unfinished(client, session, state):
     item, source = await _item(session)

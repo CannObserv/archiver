@@ -124,6 +124,8 @@ src/core/                      Domain logic
                                which occasion wrote it.
                                revision_file.py is another: the raw file kept
                                for a revision, and its type check (#714).
+                               revision_order.py: which revision is the
+                               current one (#725).
                                domain_policy.py (update_domain) is the one write
                                that can suspend or resume a host (#360) or change
                                its default cadence (#364): API

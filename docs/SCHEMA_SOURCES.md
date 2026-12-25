@@ -187,6 +187,12 @@ and here.
   event is emitted — the identity is unchanged. The producer half is Watcher's (re-announcing an
   unchanged fingerprint whose horizon moved; linked from #201); until it lands this branch only
   sees at-least-once redeliveries.
+  **The current revision is the one fetched last, not captured last** (archiver#725).
+  `captured_at` stays the first capture's, so a file that changed and changed back would lose to
+  the version in between. The expiry above moves on every full fetch, so it decides
+  (`src/core/services/revision_order.py`: Replicate now and its previews, retrievals, the fetch
+  mode warning). With no expiry a revision sorts last, unless it is the source's last captured:
+  Clear Cache blanks a current revision's expiry too. History lists stay on `captured_at`.
 - **`InfoItemSource`** (`info_item_sources`) — operator-declared item↔source binding. No `role`
   column — every binding is a primary binding. Two distinct states:
   - **Current primary** — the one active row (`deactivated_at IS NULL`). Enforced one-per-InfoItem

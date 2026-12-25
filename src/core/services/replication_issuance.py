@@ -59,6 +59,7 @@ from src.core.replication.destination import (
 from src.core.replication.errors import ReplicationRenderError
 from src.core.replication.permanent_store import permanent_blob_uri
 from src.core.replication.template import PURPOSE_MEDIA, document_purpose
+from src.core.services.revision_order import newest_first
 
 logger = get_logger(__name__)
 
@@ -226,6 +227,11 @@ async def issue_for_revision(
 
     Does not commit: rows are added to ``session`` so they land in the caller's
     transaction alongside the revision.
+
+    **Content that changes back issues nothing**, by decision (archiver#725). Its
+    revision already replicated, and a path that carries the revision's id, as every
+    template in use does, still holds it. A template with a fixed "latest" path would
+    keep the version in between, and would reopen this.
     """
     targets = await _active_targets(session, revision)
     if not targets:
@@ -311,7 +317,7 @@ async def latest_revision_for_item(
 ) -> SourceRevision | None:
     """The revision ``issue_for_assignment`` would replicate for this item, or ``None``.
 
-    The active binding's newest capture. ``None`` covers both of the manual
+    The active binding's current revision. ``None`` covers both of the manual
     path's refusals - no active binding, nothing captured yet - because a
     caller previewing a path (the dashboard's spec picker, archiver#308) has
     the same answer for each: there is no revision to render against.
@@ -357,7 +363,11 @@ async def _active_binding(session: AsyncSession, info_item_id: ULID) -> InfoItem
 async def latest_revision_for_source(
     session: AsyncSession, info_source_id: ULID
 ) -> SourceRevision | None:
-    """A source's newest capture: what a manual issue replicates for its binding.
+    """A source's current revision: what a manual issue replicates for its binding.
+
+    The one fetched last, not the one captured last (``revision_order``). Kept or
+    not: a revision whose bytes are gone is refused and recorded, never passed over
+    for an older one.
 
     Public for InfoItem detail's Destinations row warning (archiver#654, once
     #299's Persistence block), which says what *Replicate now* would read.
@@ -366,7 +376,7 @@ async def latest_revision_for_source(
         await session.execute(
             select(SourceRevision)
             .where(SourceRevision.info_source_id == info_source_id)
-            .order_by(SourceRevision.captured_at.desc(), SourceRevision.source_revision_id.desc())
+            .order_by(*newest_first(), SourceRevision.source_revision_id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()

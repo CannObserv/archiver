@@ -391,6 +391,26 @@ async def test_a_change_to_browser_names_a_non_html_latest_revision(session):
 
 
 @pytest.mark.asyncio
+async def test_a_change_to_browser_reads_the_revision_fetched_last(session):
+    """A page that became a PDF and changed back is a page again (archiver#725)."""
+    source = await _bound_source(session)
+    now = datetime.now(UTC)
+    page = _revision(source, "text/html", at=now - timedelta(days=2))
+    page.content_cache_expires_at = now + timedelta(days=7)
+    document = _revision(source, "application/pdf", at=now - timedelta(days=1))
+    document.content_cache_expires_at = now + timedelta(days=6)
+    session.add_all([page, document])
+    await session.flush()
+
+    with pytest.raises(RenderDiscontinuity) as caught:
+        await set_render(
+            session, source.info_source_id, "browser", acknowledge_discontinuity=False, actor=ACTOR
+        )
+
+    assert caught.value.change.latest_source_media_type == "text/html"
+
+
+@pytest.mark.asyncio
 async def test_an_html_latest_revision_raises_no_media_type_flag(session):
     source = await _bound_source(session)
     session.add(_revision(source, "text/html", at=datetime.now(UTC)))

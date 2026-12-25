@@ -2129,7 +2129,7 @@ async def test_the_move_flash_and_the_picker_preview_one_path(client, session):
     )
     assert r.status_code == 409
     assert f"<code>{expected}</code> → <code>{revision_path('new_name', revision)}</code>" in r.text
-    assert "latest revision, captured 2025-05-02 10:11 UTC" in r.text
+    assert "latest revision, first captured 2025-05-02 10:11 UTC" in r.text
     assert "example revision" not in r.text
 
 
