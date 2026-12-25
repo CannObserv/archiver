@@ -62,8 +62,8 @@ async def test_with_no_expiry_anywhere_the_last_captured_is_the_newest(session):
     assert await _order(session, source) == ["B", "A"]
 
 
-async def test_the_last_captured_stays_the_newest_with_its_cache_cleared(session):
-    """Clear Cache blanks the expiry; it must not hand the source to an older version."""
+async def test_the_last_captured_stays_the_newest_with_no_expiry(session):
+    """One posted over HTTP with no blob must not lose to an older version."""
     source = await _source(session)
     await _add(session, source, "A", captured=T0, expires=T0 + 7 * DAY)
     await _add(session, source, "B", captured=T0 + DAY, expires=None)

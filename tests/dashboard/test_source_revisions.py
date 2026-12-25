@@ -1,6 +1,6 @@
 """Tests for /dashboard/source-revisions/ routes."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from ulid import ULID
@@ -9,6 +9,7 @@ from src.core.models import (
     InfoSource,
     SourceRevision,
 )
+from src.core.services.replication_issuance import latest_revision_for_source
 
 _HEADERS = {"X-ExeDev-UserID": "ext-revisions", "X-ExeDev-Email": "revisions@example.com"}
 _LIST_URL = "/dashboard/source-revisions/"
@@ -351,7 +352,7 @@ async def test_clear_cache_unauthenticated_redirects(client, session):
 
 
 @pytest.mark.asyncio
-async def test_clear_cache_clears_fields_and_redirects(client, session):
+async def test_clear_cache_drops_the_reference_and_redirects(client, session):
     src = _make_source("https://example.com/cache-clear")
     session.add(src)
     await session.flush()
@@ -373,7 +374,7 @@ async def test_clear_cache_clears_fields_and_redirects(client, session):
     assert r.status_code in (302, 303)
     await session.refresh(rev)
     assert rev.content_cache_uri is None
-    assert rev.content_cache_expires_at is None
+    assert rev.content_cache_expires_at == datetime(2026, 4, 1, tzinfo=UTC)
 
 
 @pytest.mark.asyncio
@@ -404,4 +405,35 @@ async def test_clear_cache_htmx_returns_partial_and_flash(client, session):
     assert 'getElementById("revision-heading")' in r.text
     await session.refresh(rev)
     assert rev.content_cache_uri is None
-    assert rev.content_cache_expires_at is None
+    assert rev.content_cache_expires_at == datetime(2026, 4, 1, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cleared", ["current", "between"])
+async def test_clear_cache_never_changes_which_revision_is_current(client, session, cleared):
+    """A file that changed and changed back, with either version cleared (archiver#725)."""
+    src = _make_source("https://example.com/cache-order")
+    session.add(src)
+    await session.flush()
+    t0 = datetime(2026, 3, 1, tzinfo=UTC)
+    revisions = {
+        name: SourceRevision(
+            info_source_id=src.info_source_id,
+            content_fingerprint="sha256:" + digit * 64,
+            captured_at=t0 + timedelta(days=captured),
+            content_cache_uri=f"gs://bucket/{name}.bin",
+            content_cache_expires_at=t0 + timedelta(days=expires),
+        )
+        for name, digit, captured, expires in (("current", "1", 0, 9), ("between", "2", 1, 8))
+    }
+    session.add_all(revisions.values())
+    await session.flush()
+
+    await client.post(
+        f"/dashboard/source-revisions/{revisions[cleared].source_revision_id}/clear-cache",
+        headers=_HEADERS,
+        follow_redirects=False,
+    )
+
+    latest = await latest_revision_for_source(session, src.info_source_id)
+    assert latest.content_fingerprint == revisions["current"].content_fingerprint

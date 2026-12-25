@@ -341,6 +341,10 @@ def _refresh_cache_reference(row: SourceRevision, facts: RevisionFacts) -> bool:
             return False
         if stored_at is not None and offered_at <= stored_at:
             return False
+    elif stored_at is not None and (offered_at is None or offered_at < stored_at):
+        # Clear Cache dropped the URI and kept the horizon: the same emission may
+        # refill it, an older one may not move it back.
+        return False
     uri_changed = facts.content_cache_uri != row.content_cache_uri
     previous_digest = row.blob_fingerprint
     row.content_cache_uri = facts.content_cache_uri

@@ -276,7 +276,7 @@ async def test_a_file_changed_back_is_the_newest_again(client, session):
     assert out["source_revision_id"] == str(back.source_revision_id)
 
 
-async def test_the_newest_file_still_answers_with_its_cache_cleared(client, session):
+async def test_the_newest_file_still_answers_with_no_expiry(client, session):
     """Its bytes are kept for good; only the temporary copy's expiry is gone (archiver#725)."""
     item, source = await _item(session)
     await _kept_revision(session, source, digest="1" * 64, captured=T0 - timedelta(days=1))

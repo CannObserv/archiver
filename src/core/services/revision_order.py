@@ -18,9 +18,9 @@ def newest_first() -> tuple[ColumnElement, ...]:
     """``ORDER BY`` terms that put a source's current revision first.
 
     Fetched last, by expiry. A revision with no expiry sorts last, unless it is the
-    source's last captured: then it stays the newest, because Clear Cache blanks the
-    expiry of a current revision too, and an older version must not take its place.
-    ``captured_at`` decides the rest.
+    source's last captured: one posted over HTTP with no blob is still the newest.
+    ``captured_at`` decides the rest. Clear Cache keeps the expiry, so it never
+    changes the answer; a ``PATCH`` that nulls it can.
 
     Not a total order: end the ``order_by`` in ``source_revision_id``, in sight of
     the guard that checks each one (``tests/core/test_order_by_guard.py``).

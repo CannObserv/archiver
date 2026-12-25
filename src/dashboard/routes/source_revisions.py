@@ -146,7 +146,10 @@ async def clear_revision_cache(
     user=Depends(get_dashboard_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Clear content_cache_uri and content_cache_expires_at.
+    """Clear content_cache_uri, and keep content_cache_expires_at.
+
+    The expiry is the only record of when the revision was last fetched, which is
+    what decides the source's current one (``revision_order``, archiver#725).
 
     HTMX requests get the re-rendered header card swapped in place plus a
     ``showFlash`` success toast (archiver#73). Non-HTMX requests (JS disabled)
@@ -154,7 +157,6 @@ async def clear_revision_cache(
     """
     rev = await _resolve_revision(rev_id, session)
     rev.content_cache_uri = None
-    rev.content_cache_expires_at = None
     await session.commit()
 
     if request.headers.get("HX-Request"):
@@ -171,7 +173,7 @@ async def clear_revision_cache(
             },
         )
         response.headers["HX-Trigger"] = json.dumps(
-            {"showFlash": {"level": "success", "body": "Cache fields cleared."}}
+            {"showFlash": {"level": "success", "body": "Cache reference cleared."}}
         )
         return response
 
