@@ -184,9 +184,8 @@ and here.
   since no later revision arrives to correct it. So a re-observation refreshes the two together
   under a forward-only horizon: an older or equal `blob_expires_at` is ignored, an absent
   reference never erases a stored one, and an unknown horizon never replaces a known one. No
-  event is emitted — the identity is unchanged. The producer half is Watcher's (re-announcing an
-  unchanged fingerprint whose horizon moved; linked from #201); until it lands this branch only
-  sees at-least-once redeliveries.
+  event is emitted — the identity is unchanged. The producer half is Watcher's: it re-announces an
+  unchanged fingerprint whose horizon moved (linked from #201).
   **The current revision is the one fetched last, not captured last** (archiver#725).
   `captured_at` stays the first capture's, so a file that changed and changed back would lose to
   the version in between. The expiry above moves on every full fetch, so it decides
