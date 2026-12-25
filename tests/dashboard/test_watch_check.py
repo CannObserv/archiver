@@ -545,6 +545,39 @@ async def test_a_dead_link_says_why_and_frees_the_button(client, session, bind_s
 
 
 @pytest.mark.asyncio
+async def test_a_rejection_after_a_failed_fetch_toasts_nothing_more(
+    client, session, bind_source, check_on
+):
+    """archiver#730: a scheduled fetch open at the click fails, then Watcher's slower
+    ``fetch_open`` lands. The page toasted done and stopped polling, so nothing repeats."""
+    item = await _watched(
+        session,
+        bind_source,
+        last_attempt_at=datetime.now(UTC),
+        health="error",
+        health_reason="http_status",
+        health_status_code=404,
+    )
+    command = _command(item)
+    session.add(command)
+    await session.flush()
+
+    done = await _poll(client, item, command=command.command_id, shown="pending")
+    assert read_flash(done)["showFlash"]["body"].startswith("Check done")
+    assert "hx-trigger" not in done.text
+
+    command.rejected_reason = "fetch_open"
+    command.rejected_at = datetime.now(UTC)
+    await session.flush()
+
+    section = await _section(client, item)
+    assert "HX-Trigger" not in section.headers
+    assert "Check pending" not in _health_cell(section.text)
+    assert "disabled" not in _check_button(section.text)
+    assert "watch-check?command=" not in section.text
+
+
+@pytest.mark.asyncio
 async def test_rejected_toasts_the_reason_verbatim(client, session, bind_source, check_on):
     item = await _watched(session, bind_source)
     command = _command(item, rejected_reason="some_future_token", rejected_at=datetime.now(UTC))

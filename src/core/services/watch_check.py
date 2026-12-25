@@ -21,13 +21,14 @@ A command sent for a retrieval (archiver#714) is also ``done`` once that retriev
 ``failed``, whatever the status says since (:func:`current_state`).
 
 A scheduled fetch that lands after ``requested_at`` also completes the check.
-That is correct: the content is fresh, whoever asked. A scheduled fetch that fails
-can end a check early only if it does so before Watcher reads the command, about a
-second: from then on Watcher holds one fetch per item, and a fetch already open gets
-the command rejected ``fetch_open``. What the check then says is still true, and its
-own fetch goes on to update the status (archiver#730). The two clocks differ
-(``requested_at`` is Archiver's, the status stamps Watcher's) and no slack is
-added.
+That is correct: the content is fresh, whoever asked. So does a scheduled fetch that
+fails (archiver#730), and what the check then says is still true of the item. Three
+ways: it failed before Watcher read the command, whose own fetch then goes on to
+update the status; it was open when Watcher read it, and its failure arrives before
+the ``fetch_open`` rejection, which Watcher sends from a once-a-minute drain (the
+state is ``rejected`` from then on); or the command was dead-lettered, and any later
+failure ends it. The two clocks differ (``requested_at`` is Archiver's, the status
+stamps Watcher's) and no slack is added.
 
 **No answer is not a verdict** (D5). A dead-lettered command
 (``info.watch-check.dlq``) gets no answer at all, and a down Watcher answers on
