@@ -228,10 +228,11 @@ async def issue_for_revision(
     Does not commit: rows are added to ``session`` so they land in the caller's
     transaction alongside the revision.
 
-    **Content that changes back issues nothing**, by decision (archiver#725). Its
-    revision already replicated, and a path that carries the revision's id, as every
-    template in use does, still holds it. A template with a fixed "latest" path would
-    keep the version in between, and would reopen this.
+    **Content that changes back issues nothing**, by decision (archiver#725). A
+    destination assigned when the revision was first captured holds it already, at a
+    path that carries its id, as every template in use does. One assigned later, or
+    whose copy was skipped, waits for Replicate now. A template with a fixed "latest"
+    path would keep the version in between, and would reopen this.
     """
     targets = await _active_targets(session, revision)
     if not targets:
