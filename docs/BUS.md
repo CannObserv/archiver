@@ -380,8 +380,8 @@ idempotency key the bare `command_id`. `src/core/services/watch_check.py`.
   admit `XADD … MAXLEN`, so only the code keeps a cap off it.
 - **No ack path.** Done is a level on `info.watch-status` (`last_full_fetch_at` passing
   `requested_at`, or `error` with `last_attempt_at` passing it, #730); a refusal is
-  `check_rejected` on `info.watch-events` ([BUS_CONSUMERS.md](BUS_CONSUMERS.md)); a dead-lettered command (`info.watch-check.dlq`,
-  Watcher's) gets no answer at all. The state ladder: [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md).
+  `check_rejected` on `info.watch-events` ([BUS_CONSUMERS.md](BUS_CONSUMERS.md)); a
+  dead-lettered command (`info.watch-check.dlq`, Watcher's) gets no answer at all. The state ladder: [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md).
 
 **`content.capture` - viewport capture (archiver#380).** The seventh producer
 surface, *command* kind: one `ContentCaptureCommandEmit` per occasion, to Replicator's one
