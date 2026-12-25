@@ -4,25 +4,30 @@ The operator asks Watcher to check an item now. Archiver outboxes a
 ``WatchCheckCommand`` (a forced full fetch, co-core 0.38) beside a
 ``watch_check_commands`` row, in one transaction. There is no ack path: the
 outcome is a level on ``info.watch-status`` (``last_full_fetch_at`` passing
-``requested_at``, plus ``health``), or a ``check_rejected`` fact on
-``info.watch-events`` correlated by ``command_id``.
+``requested_at``, or a failed attempt after it, plus ``health``), or a
+``check_rejected`` fact on ``info.watch-events`` correlated by ``command_id``.
 
 **The state ladder** (D2), first match wins:
 
 1. a rejection is recorded → ``rejected``, the reason verbatim;
 2. ``last_full_fetch_at > requested_at`` → ``done``, plus ``health`` and
-   ``health_reason`` (a 200 whose extraction then failed is done + error);
+   ``health_reason`` (a 200 whose extraction then failed is done + error). So is
+   an attempt after ``requested_at`` that failed (archiver#730, :func:`failed_since`):
+   a dead link delivers no bytes, so it never moves ``last_full_fetch_at``;
 3. older than the timeout → ``no_answer``;
 4. otherwise ``pending``.
 
 A command sent for a retrieval (archiver#714) is also ``done`` once that retrieval
-``failed``: a dead link never moves ``last_full_fetch_at``, and the item's next
-command would wait out the timeout (:func:`current_state`).
+``failed``, whatever the status says since (:func:`current_state`).
 
 A scheduled fetch that lands after ``requested_at`` also completes the check.
-That is correct: the content is fresh, whoever asked. The two clocks differ
-(``requested_at`` is Archiver's, ``last_full_fetch_at`` Watcher's) and no
-slack is added.
+That is correct: the content is fresh, whoever asked. A scheduled fetch that fails
+can end a check early only if it does so before Watcher reads the command, about a
+second: from then on Watcher holds one fetch per item, and a fetch already open gets
+the command rejected ``fetch_open``. What the check then says is still true, and its
+own fetch goes on to update the status (archiver#730). The two clocks differ
+(``requested_at`` is Archiver's, the status stamps Watcher's) and no slack is
+added.
 
 **No answer is not a verdict** (D5). A dead-lettered command
 (``info.watch-check.dlq``) gets no answer at all, and a down Watcher answers on
@@ -61,7 +66,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from co_core.pure.adapters.bus.streams import INFO_WATCH_CHECK
-from co_core.pure.models.changes import CheckRejectedEvent, WatchCheckCommandEmit
+from co_core.pure.models.changes import (
+    CheckRejectedEvent,
+    WatchCheckCommandEmit,
+    WatchStatusState,
+)
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
@@ -162,6 +171,19 @@ class CheckState:
         return self.health == "ok"
 
 
+def failed_since(status: WatchStatus | WatchStatusState, moment: datetime) -> bool:
+    """Whether Watcher reports a fetch that failed after ``moment``.
+
+    Only ``error``: ``last_attempt_at`` moves on every outcome, a scheduled 304's
+    included, and an error from before ``moment`` stays on the status until the next one.
+    """
+    return (
+        status.health == "error"
+        and status.last_attempt_at is not None
+        and status.last_attempt_at > moment
+    )
+
+
 def check_state(
     command: WatchCheckCommand,
     status: WatchStatus | None,
@@ -173,11 +195,17 @@ def check_state(
     base = {"command_id": command.command_id, "requested_at": command.requested_at}
     if command.rejected_reason is not None:
         return CheckState(kind="rejected", reason=command.rejected_reason, **base)
-    fetched = status.last_full_fetch_at if status is not None else None
-    if fetched is not None and fetched > command.requested_at:
+    completed = None
+    if status is not None:
+        fetched = status.last_full_fetch_at
+        if fetched is not None and fetched > command.requested_at:
+            completed = fetched
+        elif failed_since(status, command.requested_at):
+            completed = status.last_attempt_at
+    if completed is not None:
         return CheckState(
             kind="done",
-            completed_at=fetched,
+            completed_at=completed,
             health=status.health,
             health_reason=status.health_reason,
             health_status_code=status.health_status_code,
@@ -222,7 +250,7 @@ async def current_state(
     if retrieval is None:
         return state
     if retrieval.state == "failed" and state.kind in ("pending", "no_answer"):
-        # A fetch that failed delivers no bytes, so only the retrieval says it ended.
+        # The status is a level, so a later 304 can clear the error; the retrieval keeps it.
         state = replace(
             state,
             kind="done",

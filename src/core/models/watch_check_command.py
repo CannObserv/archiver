@@ -21,7 +21,8 @@ class WatchCheckCommand(Base):
 
     - ``rejected_reason`` set → **rejected**, the reason verbatim (Watcher's
       vocabulary is closed on its side and open here);
-    - ``watch_status.last_full_fetch_at`` past ``requested_at`` → **done**;
+    - ``watch_status.last_full_fetch_at`` past ``requested_at``, or a failed attempt
+      past it → **done**;
     - older than the timeout → **no answer yet**;
     - else **pending**.
 
@@ -30,7 +31,7 @@ class WatchCheckCommand(Base):
     the ``check_rejected`` fact (first write wins).
 
     ``requested_at`` is Archiver's clock, stamped at the outbox write; Watcher's
-    ``last_full_fetch_at`` is compared against it across two VMs, with no slack.
+    stamps are compared against it across two VMs, with no slack.
     """
 
     __tablename__ = "watch_check_commands"

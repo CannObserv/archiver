@@ -102,7 +102,8 @@ keeps the registry tables; identifiers are verbatim there and here.
   the outbox write), `requested_by` (`app_users.id`, `SET NULL`; an id, so the read role needs no
   column allowlist), `created_at`, and the only outcome stored, `rejected_reason` /
   `rejected_at` (the fact's `occurred_at`), first write wins. Success is not stored: it is read
-  at render from `watch_status.last_full_fetch_at > requested_at`. Written with its
+  at render from `watch_status.last_full_fetch_at > requested_at`. Nor is a failed fetch: `error`
+  with `last_attempt_at > requested_at` (#730). Written with its
   `info.watch-check` outbox row in one transaction. Ladder: [INFO_ITEM_ACTIONS.md](INFO_ITEM_ACTIONS.md).
 - **`CaptureCommand`** (`capture_commands`) — one `content.capture` command (archiver#380);
   `PersistCommand`'s shape. States `requested` → `stored` | `failed` | `abandoned`

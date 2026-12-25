@@ -70,7 +70,8 @@ class WatchStatus(Base, TimestampMixin):
     )
     """Bytes arrived: a 200, never a 304, stamped before extraction (C-c,
     archiver#370 D1). Check-now's completion reading: a commanded check is done
-    once this passes the command's ``requested_at``."""
+    once this passes the command's ``requested_at``, or once ``last_attempt_at`` does
+    with ``health`` ``"error"`` (archiver#730)."""
     health_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     """Why the item is in error now - an open ``WatchHealthReason`` token, rendered
     verbatim. ``None`` outside error, and may be ``None`` in it."""
