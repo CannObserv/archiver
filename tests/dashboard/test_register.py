@@ -930,7 +930,9 @@ async def test_preview_no_suggested_name_when_no_title(client):
 # longer uses would pass whatever it said (#733).
 _NO_TEXT_MATCHED = "The selector matched no text: no content extracted."
 
-_EMPTY_MATCH_HTML = b'<html><body><p class="empty"></p><p class="empty"> </p></body></html>'
+_EMPTY_MATCH_HTML = (
+    b'<html><body><p class="empty" title=""></p><p class="empty" title=" "> </p></body></html>'
+)
 
 
 async def _preview(client, fetcher: _StubFetcher, *extractions: str):
@@ -966,8 +968,19 @@ async def test_preview_shows_jsonpath_matches_on_json(client):
         (_PREVIEW_HTML, "text/html", '{"algorithm":"css","selector":".nope"}'),
         (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"css","selector":".empty"}'),
         (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"xpath","selector":"//p"}'),
+        (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"xpath","selector":"//p/@title"}'),
+        (b"<r><a/><a> </a></r>", "application/xml", '{"algorithm":"xpath","selector":"//a"}'),
+        (b'["", " "]', "application/json", '{"algorithm":"jsonpath","selector":"$[*]"}'),
     ],
-    ids=["jsonpath-no-match", "css-no-match", "css-empty-match", "xpath-empty-match"],
+    ids=[
+        "jsonpath-no-match",
+        "css-no-match",
+        "css-empty-match",
+        "xpath-empty-match",
+        "xpath-empty-attributes",
+        "xml-empty-match",
+        "jsonpath-empty-match",
+    ],
 )
 async def test_preview_says_a_selector_matched_no_text(client, content, content_type, extraction):
     """Zero chunks is not an error (processor#37), but must not read as a good empty page (#356).
