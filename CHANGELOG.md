@@ -20,6 +20,16 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.71.0 (2026-12-26)
+
+[service] **`align` requests run at `algorithm_version` 3** (archiver#718). co-core and co-core-aio **0.60.1** (cannobserv#906, cannobserv#924), after Processor went live on version 3 (CannObserv/processor#239). No contract path changes, but the default spec on the wire does. No migration. **SDK unchanged** (5.31.0): the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
+
+- **API:** a `POST /processing-requests` for `align` whose `spec` names no `algorithm_version` is stored, sent and returned with `algorithm_version: 3`, and its `spec_fingerprint` moves. No earlier version's result answers it, so the first such request over an input set already aligned runs again (**202**).
+- **A spec that names version 1 or 2** is still answered by a result stored at that version. With none stored, Processor refuses it, and the refusal is cached as a verdict.
+- **The alignment document** gains `start_reason` / `end_reason` and `start_located` / `end_located` on each Segment: why a boundary was refused. Archiver doesn't model the document, so nothing changes here. `*_windows` and `*_agreeing` now mean something narrower: don't compare them across versions.
+- **`POST /tools/preview-extraction`:** an `xpath` or `jsonpath` whose matches all have no text gives `chunks: []`, as Processor reports it. It gave one empty chunk per match, and two or more had newlines for text. No stored revision's fingerprint moves.
+- **Dashboard:** the registration preview says "The selector matched no text", true of a miss and of empty matches (archiver#733).
+
 ## v4.70.0 (2026-12-24)
 
 [service] **SourceSpec v1 accepts `raw_bytes`, so a file with no readable text can be kept** (archiver#714 slice E, D1; cannobserv#914). co-core and co-core-aio **0.59.0**, after Processor went live on it (CannObserv/processor#245). The `algorithm` enum widens, so `schema_version` stays 1. No migration. **SDK unchanged** (5.31.0): the regenerated client moves docstrings only.
