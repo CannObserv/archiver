@@ -170,6 +170,50 @@ class TestLadder:
         state = check_state(_command(), status, now=T0 + timedelta(seconds=5))
         assert state.kind == "pending"
 
+    def test_done_when_an_attempt_after_the_request_failed(self):
+        """A dead link delivers no bytes, so ``last_full_fetch_at`` stays put (#730)."""
+        status = _status(
+            last_attempt_at=T0 + timedelta(seconds=2),
+            last_full_fetch_at=T0 - timedelta(days=1),
+            health="error",
+            health_reason="http_status",
+            health_status_code=404,
+        )
+        state = check_state(_command(), status, now=T0 + timedelta(seconds=5))
+        assert state.kind == "done"
+        assert state.completed_at == T0 + timedelta(seconds=2)
+        assert (state.health, state.health_reason, state.health_status_code) == (
+            "error",
+            "http_status",
+            404,
+        )
+
+    @pytest.mark.parametrize(
+        ("health", "offset"),
+        [("error", 0), ("error", -5), ("error", None), ("ok", 5), ("unknown", 5)],
+        ids=["at-the-click", "before-the-click", "never-attempted", "a-304", "unchecked"],
+    )
+    def test_an_attempt_that_is_no_failure_after_the_request_leaves_it_pending(
+        self, health, offset
+    ):
+        """An older error is still on the row at the click; a scheduled 304 moves the attempt."""
+        status = _status(
+            last_attempt_at=None if offset is None else T0 + timedelta(seconds=offset),
+            health=health,
+        )
+        state = check_state(_command(), status, now=T0 + timedelta(seconds=10))
+        assert state.kind == "pending"
+
+    def test_a_rejection_wins_over_a_failed_attempt(self):
+        """A scheduled fetch open at the click: Watcher rejects the check, then that fetch fails."""
+        status = _status(last_attempt_at=T0 + timedelta(seconds=2), health="error")
+        command = _command(rejected_reason="fetch_open", rejected_at=T0)
+        assert check_state(command, status, now=T0 + timedelta(seconds=5)).kind == "rejected"
+
+    def test_a_failure_past_the_timeout_is_done(self):
+        status = _status(last_attempt_at=T0 + timedelta(minutes=40), health="error")
+        assert check_state(_command(), status, now=T0 + timedelta(hours=1)).kind == "done"
+
     def test_no_answer_past_the_timeout(self):
         state = check_state(_command(), None, now=T0 + DEFAULT_TIMEOUT + timedelta(seconds=1))
         assert state.kind == "no_answer"
@@ -327,6 +371,25 @@ class TestRequest:
         await session.commit()
 
         assert (await session.execute(select(func.count(CommandRow.command_id)))).scalar() == 2
+
+    async def test_a_new_click_after_a_failed_fetch_is_allowed(self, session: AsyncSession):
+        item = await _item(session)
+        first = await request_check(session, item.info_item_id, requested_by=None, environ=ON)
+        session.add(
+            WatchStatus(
+                info_item_id=item.info_item_id,
+                applied_generation=1,
+                applied_active=True,
+                health="error",
+                last_attempt_at=first.requested_at + timedelta(seconds=2),
+                occurred_at=first.requested_at + timedelta(seconds=2),
+            )
+        )
+        await session.commit()
+
+        second = await request_check(session, item.info_item_id, requested_by=None, environ=ON)
+
+        assert second.command_id != first.command_id
 
     async def test_latest_check_reads_the_newest_command(self, session: AsyncSession):
         item = await _item(session)

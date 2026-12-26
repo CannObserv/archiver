@@ -515,6 +515,69 @@ async def test_done_with_an_error_toasts_the_reason_and_code(
 
 
 @pytest.mark.asyncio
+async def test_a_dead_link_says_why_and_frees_the_button(client, session, bind_source, check_on):
+    """archiver#730: no bytes arrive, so only the failed attempt says the check ended."""
+    item = await _watched(
+        session,
+        bind_source,
+        last_full_fetch_at=datetime.now(UTC) - timedelta(days=1),
+        last_attempt_at=datetime.now(UTC),
+        health="error",
+        health_reason="http_status",
+        health_status_code=404,
+    )
+    command = _command(item)
+    session.add(command)
+    await session.flush()
+
+    r = await _poll(client, item, command=command.command_id, shown="pending")
+
+    triggers = read_flash(r)
+    assert "watcherUpdated" in triggers
+    assert triggers["showFlash"]["level"] == "warning"
+    assert "http_status · 404" in triggers["showFlash"]["body"]
+    assert "disabled" not in r.text
+    assert "every " not in r.text
+
+    html = (await _section(client, item)).text
+    assert "Check pending" not in _health_cell(html)
+    assert "disabled" not in _check_button(html)
+
+
+@pytest.mark.asyncio
+async def test_a_rejection_after_a_failed_fetch_toasts_nothing_more(
+    client, session, bind_source, check_on
+):
+    """archiver#730: a scheduled fetch open at the click fails, then Watcher's slower
+    ``fetch_open`` lands. The page toasted done and stopped polling, so nothing repeats."""
+    item = await _watched(
+        session,
+        bind_source,
+        last_attempt_at=datetime.now(UTC),
+        health="error",
+        health_reason="http_status",
+        health_status_code=404,
+    )
+    command = _command(item)
+    session.add(command)
+    await session.flush()
+
+    done = await _poll(client, item, command=command.command_id, shown="pending")
+    assert read_flash(done)["showFlash"]["body"].startswith("Check done")
+    assert "hx-trigger" not in done.text
+
+    command.rejected_reason = "fetch_open"
+    command.rejected_at = datetime.now(UTC)
+    await session.flush()
+
+    section = await _section(client, item)
+    assert "HX-Trigger" not in section.headers
+    assert "Check pending" not in _health_cell(section.text)
+    assert "disabled" not in _check_button(section.text)
+    assert "watch-check?command=" not in section.text
+
+
+@pytest.mark.asyncio
 async def test_rejected_toasts_the_reason_verbatim(client, session, bind_source, check_on):
     item = await _watched(session, bind_source)
     command = _command(item, rejected_reason="some_future_token", rejected_at=datetime.now(UTC))

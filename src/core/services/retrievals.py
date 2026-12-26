@@ -101,7 +101,7 @@ from src.core.services.registry_announcement import (
 )
 from src.core.services.revision_file import RevisionFile, load_revision_files
 from src.core.services.revision_order import newest_first
-from src.core.services.watch_check import check_timeout, current_state, issue_check
+from src.core.services.watch_check import check_timeout, current_state, failed_since, issue_check
 
 logger = get_logger(__name__)
 
@@ -777,11 +777,7 @@ async def on_status(
         if newly_applied:
             await _fill_slots(session)
         return
-    if (
-        state.health != "error"
-        or state.last_attempt_at is None
-        or state.last_attempt_at <= row.issued_at
-    ):
+    if not failed_since(state, row.issued_at):
         return
     row.http_status = state.health_status_code
     _fail(row, state.health_reason or "error")
