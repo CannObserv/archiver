@@ -1007,6 +1007,16 @@ async def test_preview_with_no_selector_says_no_content(client, extraction):
     assert _NO_TEXT_MATCHED not in r.text
 
 
+@pytest.mark.asyncio
+async def test_preview_excerpt_skips_matches_with_no_text(client):
+    """Three empty matches before one with text read as "No content extracted" (#718 CR 3)."""
+    fetcher = _StubFetcher(b'["", "", "", "Agenda"]', "application/json")
+    r = await _preview(client, fetcher, '{"algorithm":"jsonpath","selector":"$[*]"}')
+    assert "Extraction successful" in r.text
+    assert "Agenda" in r.text
+    assert "No content extracted" not in r.text
+
+
 _IMAGE = _StubFetcher(b"\x89PNG not text", "image/png")
 
 

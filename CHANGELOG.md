@@ -28,7 +28,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **A spec that names version 1 or 2** is still answered by a result stored at that version. With none stored, Processor refuses it, and the refusal is cached as a verdict.
 - **The alignment document** gains `start_reason` / `end_reason` and `start_located` / `end_located` on each Segment: why a boundary was refused. A read that carries the document inline (`GET /processing-requests/{id}`) shows them; Archiver doesn't model it, so no schema moves. `*_windows` and `*_agreeing` now mean something narrower: don't compare them across versions.
 - **`POST /tools/preview-extraction`:** an `xpath` or `jsonpath` whose matches all have no text gives `chunks: []`, as Processor reports it. It gave one empty chunk per match, and two or more had newlines for text. No stored revision's fingerprint moves.
-- **Dashboard:** the registration preview says "The selector matched no text", true of a miss and of empty matches (archiver#733).
+- **Dashboard:** the registration preview says "The selector matched no text", true of a miss and of empty matches (archiver#733). Its excerpt is the first three matches that have text, not the first three.
 
 ## v4.70.0 (2026-12-24)
 

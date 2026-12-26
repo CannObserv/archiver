@@ -450,7 +450,9 @@ async def preview(
 
     try:
         result = await preview_extraction(fetch_driver, canonical, spec)
-        text_preview = "\n".join(c.text[:200] for c in result.chunks[:3] if c.text)[:500]
+        # The first three with text: empty matches may come before them (#718 CR 3).
+        with_text = [c.text[:200] for c in result.chunks if c.text]
+        text_preview = "\n".join(with_text[:3])[:500]
         suggested_name = result.page_title[:200]
         # Zero chunks under a selector is a miss, or matches with no text (#733), not an
         # empty page (#356): Processor publishes both as an empty extraction rather than
