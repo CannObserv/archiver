@@ -452,10 +452,11 @@ async def preview(
         result = await preview_extraction(fetch_driver, canonical, spec)
         text_preview = "\n".join(c.text[:200] for c in result.chunks[:3] if c.text)[:500]
         suggested_name = result.page_title[:200]
-        # Zero chunks under a selector is a miss, not an empty page (#356): Processor
-        # publishes it as an empty extraction rather than an error (processor#37). An
-        # empty css selector is the whole page, so it has nothing to miss (CR 5).
-        no_match = not result.chunks and bool(spec["extraction"].get("selector"))
+        # Zero chunks under a selector is a miss, or matches with no text (#733), not an
+        # empty page (#356): Processor publishes both as an empty extraction rather than
+        # an error (processor#37). An empty css selector is the whole page, so it has
+        # nothing to miss (CR 5).
+        empty_selection = not result.chunks and bool(spec["extraction"].get("selector"))
         # Only the first spec is previewed, so a file with no text needs to say what
         # raw_bytes does about it, or would do (archiver#714 D1).
         no_text = not result.chunks and spec["extraction"]["algorithm"] == "full_page"
@@ -466,7 +467,7 @@ async def preview(
             {
                 "user": user,
                 "text_preview": text_preview,
-                "no_match": no_match,
+                "empty_selection": empty_selection,
                 "no_text": no_text,
                 "raw_bytes_next": no_text and _ends_in_raw_bytes(specs),
                 "fingerprint": (result.computed_fingerprint or "")[:24],

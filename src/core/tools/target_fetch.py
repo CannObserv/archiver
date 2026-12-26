@@ -3,7 +3,7 @@
 ``AsyncFetchDriver`` captures a non-2xx response into its ``FetchResult`` rather
 than raising (co-core-aio): the caller inspects the status. A tool that parses
 whatever came back previews or proposes from an error page, and a bot
-challenge then reads as "the selector matched nothing" (#473). So
+challenge then reads as "the selector matched no text" (#473). So
 ``preview_extraction`` and ``propose_selectors`` fetch through
 :func:`fetch_2xx`, which refuses both a transport failure and a non-2xx before
 anything reads the body.

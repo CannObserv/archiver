@@ -25,8 +25,8 @@
   {% if fingerprint %}
   <p class="text-sm text-muted">Fingerprint: <code>{{ fingerprint }}…</code></p>
   {% endif %}
-  {% elif no_match %}
-  <p class="text-sm text-danger">The selector matched nothing: no content extracted.</p>
+  {% elif empty_selection %}
+  <p class="text-sm text-danger">The selector matched no text: no content extracted.</p>
   {% elif raw_bytes_next %}
   <p class="text-sm text-muted">No readable text, so <code>raw_bytes</code> compares this file by its digest: any change to the file is a change.</p>
   {% else %}
