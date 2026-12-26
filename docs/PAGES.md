@@ -88,8 +88,8 @@ dispatch for the response's media type (#317). A spec that extractor refuses
 (`css` on XML, `jsonpath` on HTML, an invalid `xpath`) renders as an error, one `path: message` line per validation error.
 A file `full_page` can't open (a PDF that needs a password) also points to `raw_bytes` alone (#714).
 A non-2xx or unreachable target renders one line naming why, never "Retrieval successful." (#473). A
-selector that matches nothing (zero chunks) renders "The selector matched nothing", not an empty
-success (#356); `full_page` with no text keeps "No content extracted" and suggests a
+selector that matches nothing, or nothing with text (zero chunks), renders "The selector matched
+no text", not an empty success (#356, #733); `full_page` with no text keeps "No content extracted" and suggests a
 `raw_bytes` spec after it, or, when the list has one, says the file is compared by its digest
 (#714). Only the first spec is previewed; the rest are validated first, `raw_bytes`'s place
 included, so a list that saving would refuse for either is an error here. Step 2's

@@ -926,6 +926,15 @@ async def test_preview_no_suggested_name_when_no_title(client):
     assert "Suggested name" not in r.text
 
 
+# One name for the presence and absence checks: an absence check on wording the page no
+# longer uses would pass whatever it said (#733).
+_NO_TEXT_MATCHED = "The selector matched no text: no content extracted."
+
+_EMPTY_MATCH_HTML = (
+    b'<html><body><p class="empty" title=""></p><p class="empty" title=" "> </p></body></html>'
+)
+
+
 async def _preview(client, fetcher: _StubFetcher, *extractions: str):
     original = app.state.fetch_driver
     app.state.fetch_driver = fetcher
@@ -957,14 +966,31 @@ async def test_preview_shows_jsonpath_matches_on_json(client):
     [
         (b'{"a": 1}', "application/json", '{"algorithm":"jsonpath","selector":"$.nope"}'),
         (_PREVIEW_HTML, "text/html", '{"algorithm":"css","selector":".nope"}'),
+        (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"css","selector":".empty"}'),
+        (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"xpath","selector":"//p"}'),
+        (_EMPTY_MATCH_HTML, "text/html", '{"algorithm":"xpath","selector":"//p/@title"}'),
+        (b"<r><a/><a> </a></r>", "application/xml", '{"algorithm":"xpath","selector":"//a"}'),
+        (b'["", " "]', "application/json", '{"algorithm":"jsonpath","selector":"$[*]"}'),
     ],
-    ids=["jsonpath", "css"],
+    ids=[
+        "jsonpath-no-match",
+        "css-no-match",
+        "css-empty-match",
+        "xpath-empty-match",
+        "xpath-empty-attributes",
+        "xml-empty-match",
+        "jsonpath-empty-match",
+    ],
 )
-async def test_preview_says_a_selector_matched_nothing(client, content, content_type, extraction):
-    """Zero chunks is not an error (processor#37), but must not read as a good empty page (#356)."""
+async def test_preview_says_a_selector_matched_no_text(client, content, content_type, extraction):
+    """Zero chunks is not an error (processor#37), but must not read as a good empty page (#356).
+
+    Zero chunks can't tell a miss from a match with no text, so the message is true of
+    both (#733).
+    """
     r = await _preview(client, _StubFetcher(content, content_type), extraction)
     assert r.status_code == 200
-    assert "The selector matched nothing" in r.text
+    assert _NO_TEXT_MATCHED in r.text
     assert "Extraction successful" not in r.text
 
 
@@ -978,7 +1004,17 @@ async def test_preview_with_no_selector_says_no_content(client, extraction):
     """No selector to blame: ``full_page``, or an empty css selector (the whole page; CR 5)."""
     r = await _preview(client, _StubFetcher(b"<html><body></body></html>"), extraction)
     assert "No content extracted" in r.text
-    assert "matched nothing" not in r.text
+    assert _NO_TEXT_MATCHED not in r.text
+
+
+@pytest.mark.asyncio
+async def test_preview_excerpt_skips_matches_with_no_text(client):
+    """Three empty matches before one with text read as "No content extracted" (#718 CR 3)."""
+    fetcher = _StubFetcher(b'["", "", "", "Agenda"]', "application/json")
+    r = await _preview(client, fetcher, '{"algorithm":"jsonpath","selector":"$[*]"}')
+    assert "Extraction successful" in r.text
+    assert "Agenda" in r.text
+    assert "No content extracted" not in r.text
 
 
 _IMAGE = _StubFetcher(b"\x89PNG not text", "image/png")
@@ -1080,7 +1116,7 @@ async def test_preview_of_a_bot_challenge_is_one_status_error(client, extraction
     for absent in (
         "Retrieval successful",
         "Extraction successful",
-        "matched nothing",
+        _NO_TEXT_MATCHED,
         "No content extracted",
         "Just a moment",
         "Enable JavaScript",

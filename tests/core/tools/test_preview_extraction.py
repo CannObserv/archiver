@@ -691,6 +691,27 @@ class TestPreviewExtractionJson:
         assert result.chunks == []
 
     @pytest.mark.asyncio
+    async def test_matches_that_all_lack_text_are_zero_chunks(self):
+        """co-core 0.60.1 (cannobserv#924): two joined to a newline, which counted as text."""
+        result = await preview_extraction(
+            _stub_fetcher(b'{"v": ["", " "]}', content_type="application/json"),
+            DEFAULT_URL,
+            self._spec("$.v[*]"),
+        )
+        assert result.chunks == []
+        assert result.computed_fingerprint == f"sha256:{hashlib.sha256(b'').hexdigest()}"
+
+    @pytest.mark.asyncio
+    async def test_an_empty_match_beside_text_is_kept(self):
+        """cannobserv#924 moves no byte of a result that has text."""
+        result = await preview_extraction(
+            _stub_fetcher(b'{"v": ["", "t"]}', content_type="application/json"),
+            DEFAULT_URL,
+            self._spec("$.v[*]"),
+        )
+        assert [c.text for c in result.chunks] == ["", "t"]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("content", "content_type", "spec"),
         [
