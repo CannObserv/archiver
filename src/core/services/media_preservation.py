@@ -80,7 +80,8 @@ store, at the bucket's default class, and reports it as that output's
 the issuer's policy (#693 R1), so it is decided here, not by Replicator. A
 Replicator without the field decodes it away and reports no ``kept_uri``: no flag
 day. A stored preservation with no kept copies still covers a repeat; its copies
-come from a server-side backfill, never a re-download.
+come from a server-side backfill, never a re-download. The six outputs stored
+before option D have theirs (archiver#709, migration ``709c4e8a1d36``).
 
 **Never capped.** ``content.media`` is a command stream, so it stays out of the
 publisher's ``trim_topics`` (broker#185: never XTRIMmed).
