@@ -192,7 +192,9 @@ class MediaOutput(Base):
 
     ``kept_uri`` (archiver#700) is a kept output's copy in Replicator's permanent
     store, as reported, never derived. It is independent of ``status``: a
-    ``failed`` output whose destination copy failed may still have one.
+    ``failed`` output whose destination copy failed may still have one. Six rows
+    stored before archiver#700 have theirs from Replicator's manifest, not a fact
+    (archiver#709, migration ``709c4e8a1d36``).
     """
 
     __tablename__ = "media_outputs"
