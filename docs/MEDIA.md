@@ -131,8 +131,8 @@ A media assignment is **never a replication target**: revisions skip it, and
   (`PreservationView.kind_mismatch`), so no column, and a row stored before the check is judged
   too. Longer term `kind` belongs on the source, as the issuer's `media_policy` (#693 §1, R1).
 
-Tables `media_preservations`, `media_commands`, `media_outputs` (migrations `a696349b2223`, `e30ea13b876d`, `709c4e8a1d36`):
-[SCHEMA_BUS.md](SCHEMA_BUS.md).
+Tables `media_preservations`, `media_commands`, `media_outputs` (migrations `a696349b2223`,
+`e30ea13b876d`, `709c4e8a1d36`): [SCHEMA_BUS.md](SCHEMA_BUS.md).
 
 ## Not yet
 
