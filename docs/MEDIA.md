@@ -112,9 +112,12 @@ A media assignment is **never a replication target**: revisions skip it, and
     (#698's rule): a derived URI could name absent bytes.
   - **No flag day:** a Replicator without the field decodes it away, and its facts carry no
     `kept_uri`, so the column says plainly that nothing was kept.
-  - **Coverage is unchanged:** a stored preservation with no kept copies (before option D, or
-    from a Replicator without it) still answers a `refresh=false` repeat. Its copies come from a
-    server-side backfill, publication → permanent, never a re-download (operator, #700).
+  - **Coverage is unchanged:** a stored preservation with no kept copies still answers a
+    `refresh=false` repeat. Its copies come from a server-side backfill, publication →
+    permanent, never a re-download (operator, #700).
+  - **The outputs from before option D have theirs** (#709): Replicator copied all six
+    (replicator#406), and migration `709c4e8a1d36` recorded each `kept_uri` from its manifest,
+    as text. They are the only values no fact reported.
 - **A caller's `kind` is checked against the stored bytes** (#699). `kind` is the caller's
   assertion, and it names `full`'s stem before anything is fetched; Replicator never receives it
   and reads the bytes. `kind_contradiction` reads the stored outputs for evidence against it:
@@ -128,8 +131,8 @@ A media assignment is **never a replication target**: revisions skip it, and
   (`PreservationView.kind_mismatch`), so no column, and a row stored before the check is judged
   too. Longer term `kind` belongs on the source, as the issuer's `media_policy` (#693 §1, R1).
 
-Tables `media_preservations`, `media_commands`, `media_outputs` (migrations `a696349b2223`, `e30ea13b876d`):
-[SCHEMA_BUS.md](SCHEMA_BUS.md).
+Tables `media_preservations`, `media_commands`, `media_outputs` (migrations `a696349b2223`,
+`e30ea13b876d`, `709c4e8a1d36`): [SCHEMA_BUS.md](SCHEMA_BUS.md).
 
 ## Not yet
 
