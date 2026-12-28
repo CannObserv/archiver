@@ -22,7 +22,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 
 ## v4.71.1 (2026-12-27)
 
-[service] **The six kept media outputs stored before v4.65.0 have their `kept_uri`** (archiver#709). Data migration `709c4e8a1d36` records the permanent copies Replicator made of them (replicator#406), each URI copied from its manifest. It fills nulls only, on `full`, `audio_track` and `audio_rendition`. `GET …/media-preservations/{preservation_id}` and the dashboard's Media section now show the copy for those four preservations. No schema or contract change; downgrade is a no-op. **SDK unchanged** (5.31.0). Contract: [docs/MEDIA.md](docs/MEDIA.md).
+[service] **The six kept media outputs stored before v4.64.0 have their `kept_uri`** (archiver#709). Data migration `709c4e8a1d36` records the permanent copies Replicator made of them (replicator#406), each URI copied from its manifest. It fills nulls only, on `full`, `audio_track` and `audio_rendition`. `GET …/media-preservations/{preservation_id}` and the dashboard's Media section now show the copy for those four preservations. No schema or contract change; downgrade is a no-op. **SDK unchanged** (5.31.0). Contract: [docs/MEDIA.md](docs/MEDIA.md).
 
 ## v4.71.0 (2026-12-26)
 
