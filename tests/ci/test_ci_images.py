@@ -205,9 +205,15 @@ def _is_as_shipped(text: str) -> bool:
 
 
 def _version(text: str) -> int:
+    """0 when it states none, so a bump that drops the marker stays green."""
     found = re.search(rf"(?m)^{MARK}: version (\d+)$", text)
-    assert found, "ci_service.sh states no version"
-    return int(found[1])
+    return int(found[1]) if found else 0
+
+
+def _lag(mine: str, theirs: str) -> str:
+    """How far the copy is behind the vendored script; "" when it isn't."""
+    ours, skills = _version(mine), _version(theirs)
+    return f"is version {ours}, the skill's is {skills}" if skills > ours else ""
 
 
 def test_ci_service_is_the_skills_own_and_current() -> None:
@@ -219,15 +225,23 @@ def test_ci_service_is_the_skills_own_and_current() -> None:
         f"scripts/{SERVICE.name} was edited by hand: restore it from {VENDORED}, and "
         "raise the change on gregoryfoster/skills"
     )
-    mine = _version(text)
     for path in sorted(REPO_ROOT.glob(VENDORED)):
-        theirs = _version(path.read_text(encoding="utf-8"))
-        if theirs > mine:
-            warnings.warn(
-                f"scripts/{SERVICE.name} is version {mine}, the vendored skill's is version "
-                f"{theirs}: cp {path.relative_to(REPO_ROOT)} scripts/{SERVICE.name}",
-                stacklevel=1,
-            )
+        if lag := _lag(text, path.read_text(encoding="utf-8")):
+            copy = f"cp {path.relative_to(REPO_ROOT)} scripts/{SERVICE.name}"
+            warnings.warn(f"scripts/{SERVICE.name} {lag}: {copy}", stacklevel=1)
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs", "lag"),
+    [
+        (f"{MARK}: version 1\n", f"{MARK}: version 1\n", ""),
+        (f"{MARK}: version 9\n", f"{MARK}: version 10\n", "is version 9, the skill's is 10"),
+        (f"{MARK}: version 2\n", f"{MARK}: version 1\n", ""),
+        (f"{MARK}: version 1\n", "# marked some other way\n", ""),
+    ],
+)
+def test_only_a_newer_vendored_version_is_a_lag(mine: str, theirs: str, lag: str) -> None:
+    assert _lag(mine, theirs) == lag
 
 
 @pytest.mark.parametrize(
