@@ -36,6 +36,11 @@ def _given(job_id: str, option: str) -> list[str]:
     return [value for flag, value in zip(words, words[1:], strict=False) if flag == option]
 
 
+def test_every_job_with_a_database_is_held_here() -> None:
+    with_one = {job_id for job_id, job in _jobs().items() if "TEST_DATABASE_URL" in str(job)}
+    assert with_one == set(FIRST_USE)
+
+
 def test_no_job_has_a_services_block() -> None:
     assert [job_id for job_id, job in _jobs().items() if "services" in job] == []
 
