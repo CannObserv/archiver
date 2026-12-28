@@ -244,15 +244,10 @@ def test_only_a_newer_vendored_version_is_a_lag(mine: str, theirs: str, lag: str
     assert _lag(mine, theirs) == lag
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        ("mirror.gcr.io/library/$1", "docker.io/library/$1"),
-        ("WAIT=60", "WAIT=90"),
-        (f"{MARK}-sha256: ", "# sha256: "),
-    ],
-)
-def test_an_edited_copy_is_seen(old: str, new: str) -> None:
+def test_an_edited_copy_is_seen() -> None:
+    """Edits any version of the script can take, so a clean update stays green."""
     text = SERVICE.read_text(encoding="utf-8")
-    assert old in text
-    assert not _is_as_shipped(text.replace(old, new))
+    assert _is_as_shipped(text)
+    assert not _is_as_shipped(text + "# a line more\n")
+    assert not _is_as_shipped(text.replace("\n", "\n\n", 1))
+    assert not _is_as_shipped(text.replace(f"{MARK}-sha256: ", "# sha256: "))
