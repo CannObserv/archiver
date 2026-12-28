@@ -40,6 +40,10 @@ unreachable in exactly the failure mode it repairs. It re-syncs itself from
 `skills-vendor/gregoryfoster-skills/skills/managing-skills/scripts/doctor.sh` on
 every run, and the `SessionStart` hook commits the refreshed copy on `main`.
 
+It also repoints the links of a skill its vendor retired to the replacement
+(archiver#675). That lands unstaged in whichever checkout ran it, so commit it alone,
+with this page's mentions of the old name, or run the undo command it prints.
+
 ```bash
 bash .skills/doctor.sh --version    # diagnostic version stamp
 bash .skills/doctor.sh --verbose    # resolution details even when healthy
@@ -79,7 +83,7 @@ A committed directory in `skills/` completely supersedes the vendor version (no 
 |---|---|
 | `brainstorming` | Project conventions (docs/plans/ path, commit format); invokes using-git-worktrees after design approval; FastAPI stack context; proactive-suggestion mode |
 
-`shipping-work` and `using-git-worktrees` are whole-directory symlinks since archiver#457: what their overrides carried is now `scripts/pre-ship.sh` and `.skills/` knobs (**Ship gate**, below) and **Worktrees**. `reviewing-code` is consumed via a symlink to upstream `reviewing-code-python-fastapi` (FastAPI stack variant) - no override needed. `writing-plans` is consumed via a direct symlink to upstream (vendor now defaults to `docs/plans/`, so the historical override-reason no longer applies).
+`shipping-work` and `using-git-worktrees` are whole-directory symlinks since archiver#457: what their overrides carried is now `scripts/pre-ship.sh` and `.skills/` knobs (**Ship gate**, below) and **Worktrees**. `reviewing-code` is a direct symlink to upstream, which detects the stack and loads the matching references (archiver#675) - no override needed. `writing-plans` is consumed via a direct symlink to upstream (vendor now defaults to `docs/plans/`, so the historical override-reason no longer applies).
 
 ## Ship gate (`shipping-work`)
 
@@ -198,7 +202,7 @@ Which skill fires on which phrase. Invoke by name via the Skill tool.
 
 | Skill | Triggers / when to invoke |
 |---|---|
-| `reviewing-code-python-fastapi` | CR, code review |
+| `reviewing-code` | CR, code review, perform a review |
 | `reviewing-architecture` | AR, architecture review |
 | `enforcing-architecture` | add a fitness function, enforce this contract, lock this rule (delegated to by `reviewing-architecture` on a `fitness` directive) |
 | `shipping-work` | ship it, push GH, close GH, wrap up |
