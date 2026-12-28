@@ -316,8 +316,10 @@ running it tells the two apart.
 Archiver holds no delta over the installer's render (archiver#525): `bash
 .claude/skills/curating-context/scripts/install-cadence.sh --check` reads
 `re-render: none` and `merge mode: pr`. Under `pr` the row goes to one standing
-PR from `context/weekly-measurement`, opened with `GITHUB_TOKEN`, so no CI starts
-on it: close and reopen it to run the checks.
+PR from `context/weekly-measurement`, pushed with `GITHUB_TOKEN`, so GitHub holds
+its `pull_request` runs for approval (`action_required`). The `start-checks` job
+approves the runs held on the commit just pushed (#720). It alone holds
+`actions: write`, with no checkout and no secret.
 
 ## httpx2 - Power Map's and Notifier's transport
 
@@ -446,6 +448,7 @@ refuses a commit without green, so a bad combination lands but never deploys
   in the UI drops the whole required-checks rule (CannObserv/broker#182, V1).
 - **Dependabot:** `@dependabot rebase` only on a conflict. Never *Update
   branch*: Dependabot stops maintaining the PR (`@dependabot recreate` after).
-- **The cadence PR** (`context-cadence.yml`) is opened with `GITHUB_TOKEN`, so
-  no check runs on it and it reads `BLOCKED`. Close and reopen it just before
-  merging; each weekly append resets its head to no checks.
+- **The cadence PR** (`context-cadence.yml`): the workflow starts its checks on
+  each weekly push (#720), so merge it on green like any other. A green
+  `start-checks` doesn't prove they started: read the PR's own checks. Still
+  `action_required`: approve the held runs, or close and reopen the PR.
