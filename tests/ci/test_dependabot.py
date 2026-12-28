@@ -4,15 +4,16 @@ and the workflow pins it moves.
 Dependabot's config fails silently: a mistyped ecosystem, a bad directory or a
 missing schedule stops producing PRs without erroring anywhere a person looks,
 and a quiet bot reads like "no updates available". Ported from
-CannObserv/watcher's ``tests/ci/test_dependabot.py``, with broker's exclusion:
+CannObserv/watcher's ``tests/ci/test_dependabot.py``:
 
 * **``github-actions`` only.** ``uv`` version updates stay out: co-core moves
   by hand (#454), and uv security updates need no entry (#498, #437). npm's
   ``"latest"`` specifiers and ``skills-vendor/``'s deliberate submodule bumps
   stay out too. Any second block fails here.
-* **``context-cadence.yml`` is excluded.** ``install-cadence.sh`` generates it,
-  and a re-render reverts any bump made in it (gregoryfoster/skills#373). Its
-  pin moves with the installer, so the pin rule reads every *other* workflow.
+* **No workflow is excluded**, the generated ``context-cadence.yml`` included
+  (#655). ``install-cadence.sh`` keeps whatever SHA pin the file holds
+  (gregoryfoster/skills#373), so a bump survives a re-render, and an excluded
+  pin would never move at all.
 * **The open-PR limit outlasts a full batch.** Past the limit (default 5)
   Dependabot opens nothing and says so nowhere (notifier#103). One PR per
   action, so the bound is derived from the workflows rather than transcribed.
@@ -37,7 +38,6 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG = REPO_ROOT / ".github" / "dependabot.yml"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-GENERATED = ".github/workflows/context-cadence.yml"
 
 # CLAUDE.md → Conventions → Commit Messages.
 COMMIT_TYPES = {"feat", "fix", "refactor", "docs", "test", "chore"}
@@ -73,12 +73,8 @@ def _directories(block: dict) -> set[str]:
 
 
 def _scanned() -> list[Path]:
-    """The workflows Dependabot reads: all but the generated one."""
-    return [
-        path
-        for path in sorted(WORKFLOWS.glob("*.y*ml"))
-        if path.relative_to(REPO_ROOT).as_posix() != GENERATED
-    ]
+    """The workflows Dependabot reads: all of them."""
+    return sorted(WORKFLOWS.glob("*.y*ml"))
 
 
 def _uses(node: object) -> list[str]:
@@ -148,11 +144,12 @@ def test_actions_block_covers_the_workflows(actions_block: dict) -> None:
     assert _directories(actions_block) == {"/"}
 
 
-def test_actions_block_excludes_only_the_generated_workflow(actions_block: dict) -> None:
-    """A re-render of the cadence workflow reverts a bump (skills#373); nothing
-    else is excluded, or its pins would go stale with nobody told."""
-    assert actions_block.get("exclude-paths") == [GENERATED]
-    assert (REPO_ROOT / GENERATED).is_file(), f"{GENERATED} moved: re-point the exclusion"
+def test_actions_block_excludes_no_workflow(actions_block: dict) -> None:
+    """An excluded workflow's pins go stale with nobody told (#655)."""
+    assert "exclude-paths" not in actions_block, (
+        "every workflow's pins are Dependabot's to move, the generated "
+        "context-cadence.yml's too: its installer keeps an installed SHA pin (#655)"
+    )
 
 
 def test_actions_block_runs_weekly(actions_block: dict) -> None:
