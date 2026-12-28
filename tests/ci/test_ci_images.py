@@ -42,8 +42,9 @@ DOCKER_HUB = {
 # An image this repo pulls from Docker Hub on purpose, the reason beside it.
 DOCKER_HUB_ALLOWED: set[str] = set()
 HUB_ADVICE = (
-    "pulled from Docker Hub, whose auth outages fail the job before any step "
-    "runs; use another registry or name it in DOCKER_HUB_ALLOWED"
+    "pulled from Docker Hub, whose auth outages fail the job; start it with "
+    "scripts/ci_service.sh, which has two other registries to try, or name it "
+    "in DOCKER_HUB_ALLOWED"
 )
 
 
