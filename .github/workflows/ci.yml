@@ -283,23 +283,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    services:
-      postgres:
-        # ECR Public's copy of the Official Image: a Docker Hub auth outage
-        # fails the pull before any step runs (#680; tests/ci/test_ci_images.py).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: archiver_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/archiver_test
 
@@ -339,6 +322,20 @@ jobs:
       - name: fetch the vendored skills
         run: git submodule update --init --depth 1 skills-vendor/gregoryfoster-skills
 
+      # A step, not `services:`, which takes one image: when its registry refuses
+      # the pull, the job fails before any step (#732). This one tries
+      # mirror.gcr.io, then ECR Public, never Docker Hub (#680), and says which
+      # served it. The skill's own script, never edited here: both rules are
+      # held by tests/ci/test_ci_images.py.
+      - name: start Postgres
+        id: postgres
+        run: >-
+          bash "$GITHUB_WORKSPACE/scripts/ci_service.sh" --image postgres:16 --name postgres
+          --publish 5432:5432
+          --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres
+          --env POSTGRES_DB=archiver_test
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d archiver_test"
+
       # Independent migration smoke-check; conftest also runs upgrade inside
       # the session fixture (idempotent at head).
       - name: alembic upgrade head
@@ -351,6 +348,10 @@ jobs:
 
       - name: pytest (integration)
         run: uv run pytest -v -m integration
+
+      - name: Postgres's log
+        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        run: docker logs postgres
 
   # The real-browser tier (archiver#546): headless Chromium against the app on a
   # loopback port, for what happy-dom cannot see (layout, focus, real taps). Its
@@ -367,23 +368,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    services:
-      postgres:
-        # ECR Public's copy of the Official Image: a Docker Hub auth outage
-        # fails the pull before any step runs (#680; tests/ci/test_ci_images.py).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: archiver_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/archiver_test
 
@@ -423,5 +407,19 @@ jobs:
       - name: install Chromium
         run: bash scripts/install_browser.sh --with-deps
 
+      # As in `test`: a second registry when the first refuses the pull (#732).
+      - name: start Postgres
+        id: postgres
+        run: >-
+          bash "$GITHUB_WORKSPACE/scripts/ci_service.sh" --image postgres:16 --name postgres
+          --publish 5432:5432
+          --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres
+          --env POSTGRES_DB=archiver_test
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d archiver_test"
+
       - name: pytest (browser)
         run: uv run --group browser pytest tests/browser -m browser -v
+
+      - name: Postgres's log
+        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        run: docker logs postgres

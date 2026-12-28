@@ -4,7 +4,7 @@ Its own job, not a step in ``test``: it runs beside ``test`` rather than after i
 so it adds no wall time while it finishes first, and the ``browser`` group stays
 out of every other job's sync. ``scripts/deploy.sh``'s gate needs no edit to
 honour it: a run fails the gate on any job that did not pass, listed in
-``CI_JOBS`` or not.
+``CI_JOBS`` or not. Its database: ``test_ci_postgres.py``.
 """
 
 from pathlib import Path
@@ -36,12 +36,6 @@ def test_it_syncs_the_browser_group_installs_chromium_then_runs_the_tier() -> No
     assert sync < install < pytest_run
     assert "-m browser" in runs[pytest_run]
     assert "tests/browser" in runs[pytest_run].split()
-
-
-def test_it_has_its_own_test_database() -> None:
-    job = _jobs()["browser"]
-    assert job["services"]["postgres"]["env"]["POSTGRES_DB"] == "archiver_test"
-    assert job["env"]["TEST_DATABASE_URL"].endswith("/archiver_test")
 
 
 def test_no_other_job_syncs_the_browser_group() -> None:

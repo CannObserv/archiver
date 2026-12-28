@@ -412,8 +412,10 @@ The checks behind every rule above, by file (moved from the layout tree in
                                opt out via `no-changelog` PR label; then
                                scripts/sdk_tag.py check: every SDK release on
                                the base has its sdk-v tag, #409), test job
-                               (Postgres service container, alembic upgrade,
-                               pytest), browser job (#546).
+                               (alembic upgrade, pytest), browser job (#546).
+                               Both start Postgres with scripts/ci_service.sh:
+                               mirror.gcr.io, then ECR Public (#732); the
+                               skill's own copy, never edited here.
                                Triggers on push/PR to main.
                                audit.yml — scripts/audit_lock.sh on push, PR, weekly
                                and dispatch; report-only, outside deploy.sh's gate

@@ -22,9 +22,9 @@ Phase 4 (the current model — Archiver v2) shipped 2026-05-09 on branch `phase-
   end to end, installed units against the live release, the needrestart drop-in
   and the memory reservation, the production read role (#348), and the SocratiCode
   client config and server pin. `tests/ci/` pins `.github/`: the Dependabot config,
-  the action SHA pins, the runner image and the uv cache prune (#192), and the
-  setup-node major, the host's (#428), and the service images' registry, never
-  Docker Hub (#680).
+  the action SHA pins, the runner image and the uv cache prune (#192), the
+  setup-node major, the host's (#428), the service images' registries, never
+  Docker Hub (#680), and the step that starts Postgres from either of two (#732).
 
 ```
 src/api/                       FastAPI routes, deps, schemas, serializers
@@ -333,6 +333,8 @@ scripts/                       deploy.sh (build a release from a pushed main com
                                switch back on failure; archiver#330, DEPLOYMENT.md) +
                                ci_tested.sh (tested-tree rule, merge-check +
                                deploy.sh; #460) +
+                               ci_service.sh (CI's Postgres, #732; the skill's,
+                               never edited) +
                                co-pypi.sh + co_pypi_token.py (run one uv command with a
                                co-pypi index token; a checkout's sync, and deploy.sh's
                                in each release; archiver#498) +
