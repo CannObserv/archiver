@@ -450,5 +450,5 @@ refuses a commit without green, so a bad combination lands but never deploys
   branch*: Dependabot stops maintaining the PR (`@dependabot recreate` after).
 - **The cadence PR** (`context-cadence.yml`): the workflow starts its checks on
   each weekly push (#720), so merge it on green like any other. A green
-  `start-checks` doesn't prove they started: read the PR's own checks. Still
-  `action_required`: approve the held runs, or close and reopen the PR.
+  `start-checks` doesn't prove they started: read the PR's own checks. If one
+  reads `action_required`, approve the held runs or close and reopen the PR.
