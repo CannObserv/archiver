@@ -333,6 +333,8 @@ scripts/                       deploy.sh (build a release from a pushed main com
                                switch back on failure; archiver#330, DEPLOYMENT.md) +
                                ci_tested.sh (tested-tree rule, merge-check +
                                deploy.sh; #460) +
+                               ci_service.sh (CI's Postgres, #732; the skill's,
+                               never edited) +
                                co-pypi.sh + co_pypi_token.py (run one uv command with a
                                co-pypi index token; a checkout's sync, and deploy.sh's
                                in each release; archiver#498) +
