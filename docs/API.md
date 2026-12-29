@@ -148,9 +148,11 @@ archiver#334 - judged before the bag, since no bag fixes it, and the same on `PO
 the dashboard picker; existing assignments and issuance are never re-judged),
 `code="rep_fields_incomplete"` (one error per missing
 `required_fields` key) or `code="rep_fields_unrenderable"` (path `/rep_fields`; the bag is present
-but cannot render `path_template`, e.g. `"WA LCB"` as a path segment). A required `_slug` whose raw value slugs to nothing is the second kind wherever the
-bag is checked against a spec - here, `POST /info-items` and `PUT …/rep-fields` - and its message
-names the raw field: `org.title "!!!" slugs to nothing (org.title_slug)` (archiver#312); **409** `kind="conflict"` when the spec is already actively assigned to the item, with
+but cannot render `path_template`, e.g. `"WA LCB"` as a path segment). A required `_slug` whose raw
+value slugs to nothing is the second kind wherever the bag is checked against a spec - here,
+`POST /info-items` and `PUT …/rep-fields` - and its message names the raw field:
+`org.title "!!!" slugs to nothing (org.title_slug)` (archiver#312); **409** `kind="conflict"` when
+the spec is already actively assigned to the item, with
 `data.existing_assignment_id` - deactivate it first. `POST /info-items` refuses the same spec listed
 twice in `initial_rep_spec_assignments` (422, `code="duplicate_assignment"`). One active row per
 `(item, spec)` is a database invariant ([SCHEMA.md](SCHEMA.md) § `InfoItemRepSpec`).
