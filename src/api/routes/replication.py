@@ -28,7 +28,6 @@ from src.core.services.replication_issuance import (
     issue_for_assignment,
     lock_assignment,
     manual_issuance_refusal,
-    skip_refusal,
 )
 from src.core.services.replication_status import command_view
 
@@ -89,9 +88,9 @@ async def replicate_assignment(
         )
     # Before a skip is raised, or its row is lost with the error.
     await session.commit()
-    if outcome.skipped is not None:
-        row = outcome.skipped
-        code, message = skip_refusal(row.reason)
+    if outcome.refusal is not None:
+        row = outcome.command
+        code, message = outcome.refusal
         raise_envelope(
             422,
             "domain",

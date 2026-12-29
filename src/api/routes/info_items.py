@@ -79,7 +79,6 @@ from src.core.services.replication_issuance import (
     ManualIssuanceError,
     issue_for_assignment,
     manual_issuance_refusal,
-    skip_refusal,
 )
 from src.core.services.replication_status import command_view
 from src.core.tools.assign_rep_spec import (
@@ -869,13 +868,11 @@ async def _replicate_now(
     except ManualIssuanceError as e:
         code, message = manual_issuance_refusal(e)
         return ReplicateNowOut(outcome="refused", code=code, message=message, command=None)
-    code = message = None
-    if outcome.skipped is not None:
-        code, message = skip_refusal(outcome.skipped.reason)
+    code, message = outcome.refusal or (None, None)
     await session.flush()
     view = await command_view(session, assignment.id, command_id=outcome.command.command_id)
     return ReplicateNowOut(
-        outcome="requested" if outcome.issued is not None else "refused",
+        outcome="requested" if outcome.refusal is None else "refused",
         code=code,
         message=message,
         command=replication_command_to_out(view),

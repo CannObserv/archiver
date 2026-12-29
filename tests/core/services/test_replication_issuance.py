@@ -1164,6 +1164,7 @@ async def test_an_open_or_stored_copy_answers_a_repeat(session, info_source, sta
 
     assert (again.new, again.command) == (False, first.command)
     assert again.issued is None and again.skipped is None
+    assert first.refusal is None and again.refusal is None
     assert len(await _commands(session)) == 1
     assert len(await _replicate_outbox(session)) == 1
 
@@ -1282,6 +1283,7 @@ async def test_a_skip_comes_back_with_its_row(session, info_source, setup, reaso
     assert (outcome.new, outcome.issued) == (True, None)
     assert outcome.skipped is outcome.command
     assert outcome.skipped.reason == reason
+    assert outcome.refusal == skip_refusal(reason)
     assert [c.command_id for c in await _commands(session)] == [outcome.command.command_id]
 
 

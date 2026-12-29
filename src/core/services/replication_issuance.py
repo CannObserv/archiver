@@ -240,6 +240,11 @@ class ManualIssuance:
         """The row recording why this ask issued nothing, if it was refused."""
         return self.command if self.new and self.command.state == STATE_SKIPPED else None
 
+    @property
+    def refusal(self) -> tuple[str, str] | None:
+        """``(code, message)`` when ``skipped``: ``manual_issuance_refusal``'s shape."""
+        return None if self.skipped is None else skip_refusal(self.skipped.reason)
+
 
 @dataclass(frozen=True, slots=True)
 class _Origin:
