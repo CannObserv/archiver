@@ -91,7 +91,8 @@ way, so a cache hit carries its alignment.
 
 **Reading a version-4 alignment.** `start_method` and `end_method` on each Segment name the rule
 that gave the offset: `windows`, `fine`, `neighbours` or `shared` today, null on a refused
-boundary. Under `fine`, `*_windows`, `*_located` and `*_agreeing` count short slices, not windows,
+boundary. Documents from versions 1 to 3 have neither field, even where a boundary has an offset:
+`start_status` and `end_status` say what was refused, never a missing method. Under `fine`, `*_windows`, `*_located` and `*_agreeing` count short slices, not windows,
 `*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. Under
 `neighbours` or `shared` the uncertainty is copied from a neighbour, so it may be a `fine` one. The
 document is co-core's (`AlignmentDocument`); Archiver passes it through and doesn't model it.
