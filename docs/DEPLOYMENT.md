@@ -280,8 +280,7 @@ A rollback to a pre-floor release trusts the root again.
 
 `.github/dependabot.yml` bumps the workflows' SHA-pinned actions weekly; `uv` version updates are
 out (co-core moves by hand; § Lock audit covers the locks), security updates need the org
-registry to admit this repo (#437). The generated
-`context-cadence.yml` excluded. A bot PR lands
+registry to admit this repo (#437). No workflow is excluded (#655). A bot PR lands
 like any other, merge commit on green CI, with **no CHANGELOG entry and no deploy**: it
 touches only `.github/`. Red at WIF auth: suspect the bot run's credentials, not the bump.
 Read release notes for silent default flips (setup-uv v9 `prune-cache`,
