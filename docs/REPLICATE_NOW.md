@@ -41,7 +41,7 @@ optional: `{"refresh": true}` sends the copy again even when this version is alr
 - **On a 200, read `public_url` on the command.** The assignment's own `public_url` belongs to its
   newest command, which can be another version's after content changes back.
 
-Refusals are `kind: "domain"`, with the code in `errors[].code`. Four mean there is nothing to
+Refusals are `kind: "domain"`, with the code in `errors[].code`. These mean there is nothing to
 copy, and write nothing:
 
 | Code | When |
@@ -50,6 +50,7 @@ copy, and write nothing:
 | `media_assignment` | its RepSpec files preserved media, not versions ([MEDIA.md](MEDIA.md)) |
 | `no_active_source` | the item has no active source |
 | `no_revision` | the source has not been captured yet. The first version will be copied by itself |
+| `assignment_unreachable` | a safeguard: no known request reaches it |
 
 The rest are **recorded** as a `skipped` command, which the dashboard shows too. `data` holds its
 `command_id`, `source_revision_id` and, if there is more to say, `detail`:
@@ -62,8 +63,8 @@ The rest are **recorded** as a `skipped` command, which the dashboard shows too.
 | `destination_collision` | another active assignment renders the same path |
 | `unsupported_command` | the RepSpec doesn't make a command Replicator accepts |
 
-- **A 200 comes before these five**: a stored copy answers even after its temporary bytes expire.
-- `assignment_unreachable` is a defensive fifth of the first kind. No known request reaches it.
+- **A 200 comes before a recorded refusal**: a stored copy answers even after its temporary bytes
+  expire.
 - **There is no expiry warning.** Bytes that can't be read are a refusal; bytes that expire soon are
   copied at once.
 
@@ -95,7 +96,7 @@ follow your own.** A new version issues its own command, which is then the lates
 | `requested` | on its way. **With a `reason`, an attempt failed and Replicator is still retrying** |
 | `complete` | stored at `public_url` |
 | `failed` | Replicator gave up: `reason` and `detail` say why |
-| `abandoned` | no answer within 6 h. A late success still turns it `complete` |
+| `abandoned` | no answer within 6 h, the default (`ARCHIVER_REPLICATION_REAP_HORIZON`). A late success still turns it `complete` |
 | `skipped` | refused before anything was sent: `reason` is the code above |
 
 `reason` is an open vocabulary: Replicator adds to it without notice.
