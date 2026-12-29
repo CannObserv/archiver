@@ -29,6 +29,7 @@ annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 - **The alignment document** gains `start_method` and `end_method` on each Segment: which rule gave the offset (`windows`, `fine`, `neighbours` or `shared`), null on a refused boundary. More may be added. A read that carries the document inline (`GET /processing-requests/{id}`) shows them; Archiver doesn't model it, so no schema moves.
 - **Under method `fine`, some fields mean something else:** `*_windows`, `*_located` and `*_agreeing` count short slices, not windows, `*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. Under `neighbours` or `shared` the uncertainty is copied from a neighbour, so it may be a `fine` one.
 - **Offsets differ from version 3's.** Fewer boundaries are refused, and some that were settled move: by up to 349 ms on the 12 production recordings co-core was measured on (cannobserv#938).
+- **Extraction is unchanged:** 0.61.0 moves no extraction code, so no stored revision's fingerprint moves.
 
 ## v4.71.1 (2026-12-27)
 
