@@ -1,6 +1,6 @@
 [project]
 name = "archiver"
-version = "4.71.1"
+version = "4.72.0"
 description = "Cannabis Observer Archiver service — central registry for Information Items, Information Sources, Source Revisions, and Replication Specifications."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,8 +22,8 @@ dependencies = [
     "jinja2>=3.1.0,<4",
     "aiofiles>=24.1.0,<25",
     "python-multipart>=0.0.9,<1",
-    "co-core[extract]>=0.60.1,<0.61",
-    "co-core-aio[bus]>=0.60.1,<0.61",
+    "co-core[extract]>=0.61.0,<0.62",
+    "co-core-aio[bus]>=0.61.0,<0.62",
     "archiver-client",
     "power-map-client",
     "notifier-client",
