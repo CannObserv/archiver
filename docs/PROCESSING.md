@@ -71,8 +71,9 @@ the old Processor's refusals as verdicts under the fingerprint every default req
 **Reading a version-4 alignment.** `start_method` and `end_method` on each Segment name the rule
 that gave the offset: `windows`, `fine`, `neighbours` or `shared` today, null on a refused
 boundary. Under `fine`, `*_windows`, `*_located` and `*_agreeing` count short slices, not windows,
-`*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. The document is
-co-core's (`AlignmentDocument`); Archiver passes it through and doesn't model it.
+`*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. Under
+`neighbours` or `shared` the uncertainty is copied from a neighbour, so it may be a `fine` one. The
+document is co-core's (`AlignmentDocument`); Archiver passes it through and doesn't model it.
 
 Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An
 unknown `processor` or body field is the body's own 422.
