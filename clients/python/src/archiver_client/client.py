@@ -938,7 +938,9 @@ class ArchiverClient:
 
         **The copy is permanent and public.** Safe to repeat: a version already stored
         there, or whose command is still open, returns that command and issues nothing.
-        ``refresh`` copies a stored version again. Poll :meth:`get_rep_spec_assignment`
+        ``refresh`` sends a stored version again: it puts back a missing file and never
+        replaces one (different bytes there end in ``failed`` with
+        ``destination_conflict``). Poll :meth:`get_rep_spec_assignment`
         with the command's id for the outcome. Raises ``ValidationError`` for a refusal
         (``errors[0]["code"]``: ``no_revision``, ``media_assignment``,
         ``blob_expired_locally``, ``destination_collision``, ...), ``NotFound`` when the

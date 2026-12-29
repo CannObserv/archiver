@@ -15,8 +15,10 @@ class ReplicateRequest:
     """Optional request body for ``POST …/rep-spec-assignments/{id}/replicate``.
 
     Attributes:
-        refresh (bool | Unset): Copy again even when this version is already stored. An open command is still returned:
-            it is making the copy anyway. Default: False.
+        refresh (bool | Unset): Send the copy again even when this version is already stored. It puts back a missing
+            file and never replaces one: matching bytes change nothing, and different bytes end in `failed` with
+            `destination_conflict`, the stored copy untouched. An open command is still returned: it is making the copy
+            anyway. Default: False.
     """
 
     refresh: bool | Unset = False

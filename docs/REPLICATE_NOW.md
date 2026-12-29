@@ -18,7 +18,7 @@ click. Don't add a second way to issue.
 ## Asking
 
 `POST /info-items/{id}/rep-spec-assignments/{assignment_id}/replicate` (`create`). The body is
-optional: `{"refresh": true}` copies again even when this version is already stored.
+optional: `{"refresh": true}` sends the copy again even when this version is already stored.
 
 | Answer | When |
 |---|---|
@@ -32,6 +32,10 @@ optional: `{"refresh": true}` copies again even when this version is already sto
   command.
 - **The same version at the same path.** After a `rep_fields` edit the path moves, so the next call
   makes a copy at the new one. After `failed`, `abandoned` or `skipped`, a call issues again.
+- **`refresh` puts back a missing file; it never replaces one.** Replicator doesn't overwrite.
+  Matching bytes change nothing and answer `complete`. Different bytes end in `failed` with
+  `destination_conflict`, and the stored copy is untouched: a re-fetch can change a version's raw
+  bytes while its text stays the same.
 - **The current version is the one fetched last**, not the one captured last (archiver#725).
   `captured_at` is when it was *first* captured, so it can be much older than the copy.
 - **On a 200, read `public_url` on the command.** The assignment's own `public_url` belongs to its
@@ -109,4 +113,4 @@ The row records `trigger='manual'`, the key's owner in `requested_by` and the ke
 - **An archived item's version can still be copied**, as from the dashboard. Archiving stops the
   fetching, not a copy of what is already stored.
 - **A dashboard click doesn't wait for an API call** on the same assignment, so the two can issue one
-  command each. Both copies are the same bytes at the same path.
+  command each. For one version at one path, the second does what a `refresh` does.

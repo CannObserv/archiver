@@ -15,8 +15,10 @@ class ReplicateRequest(BaseModel):
     refresh: bool = Field(
         default=False,
         description=(
-            "Copy again even when this version is already stored. An open command is "
-            "still returned: it is making the copy anyway."
+            "Send the copy again even when this version is already stored. It puts back a "
+            "missing file and never replaces one: matching bytes change nothing, and "
+            "different bytes end in `failed` with `destination_conflict`, the stored copy "
+            "untouched. An open command is still returned: it is making the copy anyway."
         ),
     )
 
