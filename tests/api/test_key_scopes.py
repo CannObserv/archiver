@@ -61,6 +61,9 @@ EXPECTED_SCOPES: dict[tuple[str, str], str] = {
     ("POST", f"{_I}/rep-spec-assignments"): CREATE,
     ("DELETE", f"{_I}/rep-spec-assignments/{{assignment_id}}"): CREATE,
     ("PATCH", f"{_I}/rep-spec-assignments/{{assignment_id}}"): CREATE,
+    # a copy of the current version (archiver#748): asking is create, reading back is read
+    ("POST", f"{_I}/rep-spec-assignments/{{assignment_id}}/replicate"): CREATE,
+    ("GET", f"{_I}/rep-spec-assignments/{{assignment_id}}"): READ,
     ("PUT", f"{_I}/watch-spec"): CREATE,
     ("PUT", f"{_I}/watch-active"): CREATE,
     ("PUT", f"{_I}/tags"): CREATE,

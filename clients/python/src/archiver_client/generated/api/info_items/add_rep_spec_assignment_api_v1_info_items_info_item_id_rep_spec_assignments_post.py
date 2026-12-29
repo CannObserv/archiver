@@ -7,8 +7,8 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.envelope_response import EnvelopeResponse
+from ...models.info_item_rep_spec_assigned_out import InfoItemRepSpecAssignedOut
 from ...models.info_item_rep_spec_create import InfoItemRepSpecCreate
-from ...models.info_item_rep_spec_out import InfoItemRepSpecOut
 from ...types import Response
 
 
@@ -36,9 +36,9 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> EnvelopeResponse | InfoItemRepSpecOut | None:
+) -> EnvelopeResponse | InfoItemRepSpecAssignedOut | None:
     if response.status_code == 201:
-        response_201 = InfoItemRepSpecOut.from_dict(response.json())
+        response_201 = InfoItemRepSpecAssignedOut.from_dict(response.json())
 
         return response_201
 
@@ -85,7 +85,7 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx.Response
-) -> Response[EnvelopeResponse | InfoItemRepSpecOut]:
+) -> Response[EnvelopeResponse | InfoItemRepSpecAssignedOut]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -99,7 +99,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     body: InfoItemRepSpecCreate,
-) -> Response[EnvelopeResponse | InfoItemRepSpecOut]:
+) -> Response[EnvelopeResponse | InfoItemRepSpecAssignedOut]:
     r"""Add Rep Spec Assignment
 
      Assign a RepSpec to an InfoItem with effective dating.
@@ -108,6 +108,11 @@ def sync_detailed(
     passes RepSpec validation, it is not already actively assigned to the item,
     and the InfoItem's rep_fields satisfies the RepSpec's required_fields and
     renders its path_template. Returns 201 on success.
+
+    **Assigning alone copies nothing until the next version.** ``replicate_now`` also
+    copies the current one (archiver#748), a permanent public write. The assignment
+    stands whatever becomes of that copy, so this is still a 201: the response's
+    ``replicate_now`` says ``requested`` or ``refused``, and why.
 
     Error responses:
     - 404: InfoItem or RepSpec not found
@@ -130,7 +135,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[EnvelopeResponse | InfoItemRepSpecOut]
+        Response[EnvelopeResponse | InfoItemRepSpecAssignedOut]
     """
 
     kwargs = _get_kwargs(
@@ -150,7 +155,7 @@ def sync(
     *,
     client: AuthenticatedClient,
     body: InfoItemRepSpecCreate,
-) -> EnvelopeResponse | InfoItemRepSpecOut | None:
+) -> EnvelopeResponse | InfoItemRepSpecAssignedOut | None:
     r"""Add Rep Spec Assignment
 
      Assign a RepSpec to an InfoItem with effective dating.
@@ -159,6 +164,11 @@ def sync(
     passes RepSpec validation, it is not already actively assigned to the item,
     and the InfoItem's rep_fields satisfies the RepSpec's required_fields and
     renders its path_template. Returns 201 on success.
+
+    **Assigning alone copies nothing until the next version.** ``replicate_now`` also
+    copies the current one (archiver#748), a permanent public write. The assignment
+    stands whatever becomes of that copy, so this is still a 201: the response's
+    ``replicate_now`` says ``requested`` or ``refused``, and why.
 
     Error responses:
     - 404: InfoItem or RepSpec not found
@@ -181,7 +191,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        EnvelopeResponse | InfoItemRepSpecOut
+        EnvelopeResponse | InfoItemRepSpecAssignedOut
     """
 
     return sync_detailed(
@@ -196,7 +206,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     body: InfoItemRepSpecCreate,
-) -> Response[EnvelopeResponse | InfoItemRepSpecOut]:
+) -> Response[EnvelopeResponse | InfoItemRepSpecAssignedOut]:
     r"""Add Rep Spec Assignment
 
      Assign a RepSpec to an InfoItem with effective dating.
@@ -205,6 +215,11 @@ async def asyncio_detailed(
     passes RepSpec validation, it is not already actively assigned to the item,
     and the InfoItem's rep_fields satisfies the RepSpec's required_fields and
     renders its path_template. Returns 201 on success.
+
+    **Assigning alone copies nothing until the next version.** ``replicate_now`` also
+    copies the current one (archiver#748), a permanent public write. The assignment
+    stands whatever becomes of that copy, so this is still a 201: the response's
+    ``replicate_now`` says ``requested`` or ``refused``, and why.
 
     Error responses:
     - 404: InfoItem or RepSpec not found
@@ -227,7 +242,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[EnvelopeResponse | InfoItemRepSpecOut]
+        Response[EnvelopeResponse | InfoItemRepSpecAssignedOut]
     """
 
     kwargs = _get_kwargs(
@@ -245,7 +260,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     body: InfoItemRepSpecCreate,
-) -> EnvelopeResponse | InfoItemRepSpecOut | None:
+) -> EnvelopeResponse | InfoItemRepSpecAssignedOut | None:
     r"""Add Rep Spec Assignment
 
      Assign a RepSpec to an InfoItem with effective dating.
@@ -254,6 +269,11 @@ async def asyncio(
     passes RepSpec validation, it is not already actively assigned to the item,
     and the InfoItem's rep_fields satisfies the RepSpec's required_fields and
     renders its path_template. Returns 201 on success.
+
+    **Assigning alone copies nothing until the next version.** ``replicate_now`` also
+    copies the current one (archiver#748), a permanent public write. The assignment
+    stands whatever becomes of that copy, so this is still a 201: the response's
+    ``replicate_now`` says ``requested`` or ``refused``, and why.
 
     Error responses:
     - 404: InfoItem or RepSpec not found
@@ -276,7 +296,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        EnvelopeResponse | InfoItemRepSpecOut
+        EnvelopeResponse | InfoItemRepSpecAssignedOut
     """
 
     return (

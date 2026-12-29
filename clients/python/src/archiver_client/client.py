@@ -170,6 +170,12 @@ from archiver_client.generated.api.rep_specs import (
 from archiver_client.generated.api.rep_specs import (
     patch_rep_spec_api_v1_rep_specs_rep_spec_id_patch as _patch_rep_spec,
 )
+from archiver_client.generated.api.replication import (
+    get_rep_spec_assignment_api_v1_info_items_info_item_id_rep_spec_assignments_assignment_id_get as _get_rep_spec_assignment,
+)
+from archiver_client.generated.api.replication import (
+    replicate_assignment_api_v1_info_items_info_item_id_rep_spec_assignments_assignment_id_replicate_post as _replicate_assignment,
+)
 from archiver_client.generated.api.retrievals import (
     get_retrieval_api_v1_info_items_info_item_id_retrievals_retrieval_id_get as _get_retrieval,
 )
@@ -214,7 +220,13 @@ from archiver_client.generated.models.info_item_rep_fields_put import InfoItemRe
 from archiver_client.generated.models.info_item_rep_fields_put_rep_fields import (
     InfoItemRepFieldsPutRepFields,
 )
+from archiver_client.generated.models.info_item_rep_spec_assigned_out import (
+    InfoItemRepSpecAssignedOut,
+)
 from archiver_client.generated.models.info_item_rep_spec_create import InfoItemRepSpecCreate
+from archiver_client.generated.models.info_item_rep_spec_detail_out import (
+    InfoItemRepSpecDetailOut,
+)
 from archiver_client.generated.models.info_item_rep_spec_out import InfoItemRepSpecOut
 from archiver_client.generated.models.info_item_rep_spec_public_url_patch import (
     InfoItemRepSpecPublicUrlPatch,
@@ -290,6 +302,8 @@ from archiver_client.generated.models.rep_spec_patch import RepSpecPatch
 from archiver_client.generated.models.rep_spec_patch_document_type_0 import (
     RepSpecPatchDocumentType0,
 )
+from archiver_client.generated.models.replicate_request import ReplicateRequest
+from archiver_client.generated.models.replication_command_out import ReplicationCommandOut
 from archiver_client.generated.models.retrieval_create import RetrievalCreate
 from archiver_client.generated.models.retrieval_out import RetrievalOut
 from archiver_client.generated.models.source_revision_cache_patch import SourceRevisionCachePatch
@@ -888,8 +902,15 @@ class ArchiverClient:
         rep_spec_id: str,
         *,
         activated_at: datetime.datetime | None = None,
-    ) -> InfoItemRepSpecOut:
+        replicate_now: bool = False,
+    ) -> InfoItemRepSpecAssignedOut:
         """Assign a RepSpec to an InfoItem.
+
+        **Assigning alone copies nothing until the item's next version.**
+        ``replicate_now`` also copies the current one (archiver#748, 5.32.0), a
+        permanent public write. A refused copy raises nothing, because the assignment
+        stands: read ``.replicate_now`` on the result (``outcome``, ``code``,
+        ``command``).
 
         ``activated_at`` defaults to now() when omitted. Raises ``NotFound``
         (unknown item or spec), ``Conflict`` (409: the spec is already actively
@@ -903,9 +924,52 @@ class ArchiverClient:
         body = InfoItemRepSpecCreate(
             rep_spec_id=rep_spec_id,
             activated_at=activated_at if activated_at is not None else UNSET,
+            replicate_now=True if replicate_now else UNSET,
         )
         response = await _add_rep_spec.asyncio_detailed(
             client=self._gen_client, info_item_id=info_item_id, body=body
+        )
+        return _unwrap(response)
+
+    async def replicate_assignment(
+        self, info_item_id: str, assignment_id: str, *, refresh: bool = False
+    ) -> ReplicationCommandOut:
+        """Copy an item's current version to an assignment's destination now (archiver#748, 5.32.0).
+
+        **The copy is permanent and public.** Safe to repeat: a version already stored
+        there, or whose command is still open, returns that command and issues nothing.
+        ``refresh`` sends a stored version again: it puts back a missing file and never
+        replaces one (different bytes there end in ``failed`` with
+        ``destination_conflict``). Poll :meth:`get_rep_spec_assignment`
+        with the command's id for the outcome. Raises ``ValidationError`` for a refusal
+        (``errors[0]["code"]``: ``no_revision``, ``media_assignment``,
+        ``blob_expired_locally``, ``destination_collision``, ...), ``NotFound`` when the
+        item has no such assignment.
+        """
+        response = await _replicate_assignment.asyncio_detailed(
+            client=self._gen_client,
+            info_item_id=info_item_id,
+            assignment_id=assignment_id,
+            body=ReplicateRequest(refresh=refresh),
+        )
+        return _unwrap(response)
+
+    async def get_rep_spec_assignment(
+        self, info_item_id: str, assignment_id: str, *, command_id: str | None = None
+    ) -> InfoItemRepSpecDetailOut:
+        """Read one RepSpec assignment with its latest command (archiver#748, 5.32.0).
+
+        ``command.state`` runs from ``requested`` to ``complete`` (stored at
+        ``command.public_url``), ``failed``, ``abandoned`` or ``skipped``. A
+        ``requested`` one with a ``reason`` is being retried. A new version issues its
+        own command, which is then the latest: pass ``command_id`` to keep following
+        yours. ``NotFound`` when either is absent.
+        """
+        response = await _get_rep_spec_assignment.asyncio_detailed(
+            client=self._gen_client,
+            info_item_id=info_item_id,
+            assignment_id=assignment_id,
+            command_id=UNSET if command_id is None else command_id,
         )
         return _unwrap(response)
 

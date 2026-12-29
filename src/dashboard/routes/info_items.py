@@ -48,6 +48,7 @@ from src.core.services import (
 )
 from src.core.services import temporal_profiles as profiles
 from src.core.services.capture import capture_enabled
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.info_item_name import (
     MAX_NAME_LENGTH,
     InfoItemNameError,
@@ -1906,7 +1907,9 @@ async def assign_from_picker(
     latest: ReplicationCommand | None = None
     if wants_replication:
         try:
-            issued = await issue_for_assignment(session, assignment, requested_by=user.id)
+            issued = (
+                await issue_for_assignment(session, assignment, actor=Actor.dashboard(user.id))
+            ).issued
         except ManualIssuanceError as e:
             issue_refusal = e
     await session.commit()
@@ -2205,7 +2208,9 @@ async def replicate_assignment_now(
     refusal: ManualIssuanceError | None = None
     issued: ReplicationCommand | None = None
     try:
-        issued = await issue_for_assignment(session, assignment, requested_by=user.id)
+        issued = (
+            await issue_for_assignment(session, assignment, actor=Actor.dashboard(user.id))
+        ).issued
     except ManualIssuanceError as e:
         # No rollback: every refusal path raises before writing anything, and a
         # rollback here would only risk discarding the caller's own work.

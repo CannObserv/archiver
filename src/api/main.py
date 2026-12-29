@@ -23,6 +23,7 @@ from src.api.routes.media_preservations import router as media_preservations_rou
 from src.api.routes.notification_subscriptions import router as notification_subscriptions_router
 from src.api.routes.processing_requests import router as processing_requests_router
 from src.api.routes.rep_specs import router as rep_specs_router
+from src.api.routes.replication import router as replication_router
 from src.api.routes.retrievals import router as retrievals_router
 from src.api.routes.source_revisions import router as source_revisions_router
 from src.api.routes.temporal_profiles import router as temporal_profiles_router
@@ -810,6 +811,7 @@ v1_router.include_router(info_items_router)
 v1_router.include_router(info_sources_router)
 v1_router.include_router(media_preservations_router)
 v1_router.include_router(processing_requests_router)
+v1_router.include_router(replication_router)
 v1_router.include_router(retrievals_router)
 v1_router.include_router(notification_subscriptions_router)
 v1_router.include_router(rep_specs_router)

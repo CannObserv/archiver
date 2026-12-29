@@ -20,6 +20,16 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.73.0 (2026-12-29)
+
+[both] **Save an item's current version now, over the API** (archiver#748). Assigning a RepSpec copies only the *next* version, so a page that never changed was never saved; only the dashboard's Replicate now could copy the version already stored. Migration `748a1c6e5d20` adds the nullable `replication_commands.requested_by_key`, expand-only. **SDK 5.32.0.** Contract: [docs/REPLICATE_NOW.md](docs/REPLICATE_NOW.md).
+
+- **`POST /info-items/{id}/rep-spec-assignments/{assignment_id}/replicate`** (`create`): **202** with a new command; **200** when this version is already stored at this destination or its command is still open; **422** with the refusal's code. `{"refresh": true}` sends a stored version again, which puts back a missing file and never replaces one. Safe to retry. **The copy is permanent and public.**
+- **`GET /info-items/{id}/rep-spec-assignments/{assignment_id}`** (`read`): the assignment with its latest command, or the one `?command_id=` names: state, reason, version, destination, `public_url`.
+- **`POST /info-items/{id}/rep-spec-assignments` takes `replicate_now`.** The assignment stands even when the copy is refused, so it is still a 201: the response's new `replicate_now` says `requested` or `refused`, and why. Null when it wasn't asked for.
+- **SDK:** `replicate_assignment`, `get_rep_spec_assignment`, and `replicate_now=` on `assign_rep_spec`, which now returns an `InfoItemRepSpecAssignedOut`: `InfoItemRepSpecOut`'s fields plus `replicate_now`.
+- **The dashboard is unchanged:** its button issues on every click, through the same function.
+
 ## v4.72.0 (2026-12-29)
 
 [service] **`align` requests run at `algorithm_version` 4** (archiver#741). co-core and co-core-aio **0.61.0** (cannobserv#938), after Processor went live on version 4 (CannObserv/processor#275). No contract path changes, but the default spec on the wire does. No migration. **SDK unchanged** (5.31.0): the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).

@@ -47,11 +47,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import get_logger
 from src.core.models import InfoItemRepSpec, ReplicationCommand
-from src.core.services.replication_issuance import STATE_REQUESTED, STATE_SKIPPED
+from src.core.services.replication_issuance import (
+    STATE_COMPLETE,
+    STATE_REQUESTED,
+    STATE_SKIPPED,
+)
 
 logger = get_logger(__name__)
 
-STATE_COMPLETE = "complete"
 STATE_FAILED = "failed"
 STATE_ABANDONED = "abandoned"
 

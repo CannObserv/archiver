@@ -89,7 +89,8 @@ class ReplicationCommand(Base):
     # occasion produces, skips included: a refused click is still a manual one.
     trigger: Mapped[str | None] = mapped_column(String(20), nullable=True)
     """``'revision'`` (automatic, ``issue_for_revision`` on a new SourceRevision)
-    or ``'manual'`` (Replicate now, ``issue_for_assignment``). NULL means
+    or ``'manual'`` (``issue_for_assignment``: Replicate now, or the API since
+    archiver#748, which ``requested_by_key`` tells apart). NULL means
     **unknown** and only a row written before #653 has it: issuance never writes
     one, and nothing back-fills. ``requested_by`` cannot stand in for this - it
     is NULL on automatic rows and on old rows alike."""
@@ -102,9 +103,20 @@ class ReplicationCommand(Base):
         ),
         nullable=True,
     )
-    """The operator who clicked; set only when ``trigger='manual'``. An id, not
-    an email: readable by the production read role (archiver#348) without a
-    column allowlist, as ``capture_commands.requested_by`` is."""
+    """The operator who clicked, or the owner of the API key that called; set only
+    when ``trigger='manual'``. An id, not an email: readable by the production
+    read role (archiver#348) without a column allowlist, as
+    ``capture_commands.requested_by`` is."""
+    requested_by_key: Mapped[ULID | None] = mapped_column(
+        ULIDType(),
+        ForeignKey(
+            "information.api_keys.id",
+            ondelete="SET NULL",
+            name="fk_replication_commands_requested_by_key",
+        ),
+        nullable=True,
+    )
+    """The API key that asked (archiver#748); ``NULL`` for a dashboard click."""
 
     issued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

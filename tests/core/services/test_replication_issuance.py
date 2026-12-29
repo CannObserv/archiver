@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from ulid import ULID
 
 from src.core.models import (
+    ApiKey,
     AppUser,
     ChangesOutboxRow,
     InfoItem,
@@ -31,13 +32,18 @@ from src.core.models import (
     RepSpec,
     SourceRevision,
 )
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.replication_issuance import (
+    ANSWERED_BY_OPEN,
+    ANSWERED_BY_STORED_OR_OPEN,
     CONTENT_REPLICATE_TOPIC,
+    MANUAL_ISSUANCE_REFUSALS,
     SKIP_BLOB_ABSENT,
     SKIP_BLOB_EXPIRED,
     SKIP_DESTINATION_COLLISION,
     SKIP_UNRENDERABLE,
     SKIP_UNSUPPORTED_COMMAND,
+    STATE_COMPLETE,
     STATE_REQUESTED,
     STATE_SKIPPED,
     TRIGGER_MANUAL,
@@ -53,6 +59,7 @@ from src.core.services.replication_issuance import (
     manual_issuance_refusal,
     occasion_for,
     preview_occasion,
+    skip_refusal,
 )
 from src.core.services.source_revision import RevisionFacts, record_revision
 
@@ -60,6 +67,7 @@ FP_A = "sha256:" + "a" * 64
 FP_B = "sha256:" + "b" * 64
 CAPTURED_AT = datetime(2026, 8, 17, 12, 0, tzinfo=UTC)
 CAPTURED_AT_LATER = datetime(2026, 8, 17, 18, 0, tzinfo=UTC)
+NOBODY = Actor.dashboard(None)
 BLOB_URI = "file:///var/lib/replicator/blobs/aa/bb/" + "a" * 64 + ".bin"
 
 
@@ -532,7 +540,7 @@ async def test_manual_issue_uses_the_latest_revision_of_the_active_binding(sessi
     await _revision(session, info_source, fingerprint=FP_A)
     newest = await _revision(session, info_source, fingerprint=FP_B, captured_at=CAPTURED_AT_LATER)
 
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
 
     assert command is not None
     assert command.source_revision_id == newest.source_revision_id
@@ -546,7 +554,7 @@ async def test_manual_issue_enqueues_the_outbox_row_in_the_caller_transaction(se
     assignment = await _assigned_item(session, info_source)
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
     await session.flush()
 
     rows = (
@@ -569,7 +577,7 @@ async def test_manual_issue_touches_only_the_requested_assignment(session, info_
     second = await _assigned_item(session, info_source, slug="beta")
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, first, requested_by=None)
+    command = (await issue_for_assignment(session, first, actor=NOBODY)).issued
 
     assert command.info_item_rep_spec_id == first.id
     commands = await _commands(session)
@@ -585,7 +593,7 @@ async def test_manual_issue_refuses_a_deactivated_assignment(session, info_sourc
     await _revision(session, info_source)
 
     with pytest.raises(AssignmentNotActiveError):
-        await issue_for_assignment(session, assignment, requested_by=None)
+        await issue_for_assignment(session, assignment, actor=NOBODY)
 
     assert await _commands(session) == []
 
@@ -605,7 +613,7 @@ async def test_manual_issue_refuses_when_the_item_has_no_active_binding(session,
     await _revision(session, info_source)
 
     with pytest.raises(NoActiveSourceError):
-        await issue_for_assignment(session, assignment, requested_by=None)
+        await issue_for_assignment(session, assignment, actor=NOBODY)
 
 
 @pytest.mark.asyncio
@@ -613,7 +621,7 @@ async def test_manual_issue_refuses_when_the_source_has_no_revision_yet(session,
     assignment = await _assigned_item(session, info_source)
 
     with pytest.raises(NoRevisionError):
-        await issue_for_assignment(session, assignment, requested_by=None)
+        await issue_for_assignment(session, assignment, actor=NOBODY)
 
     assert await _commands(session) == []
 
@@ -630,7 +638,7 @@ async def test_latest_revision_for_item_is_the_one_a_manual_issue_replicates(ses
 
     assert revision is not None
     assert revision.source_revision_id == newest.source_revision_id
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
     assert command.source_revision_id == revision.source_revision_id
 
 
@@ -654,7 +662,7 @@ async def test_a_file_that_changed_back_is_what_replicate_now_sends(session, inf
     await record_revision(session, seen(FP_A, day=2))
     assignment = await _assigned_item(session, info_source)
 
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
 
     assert command.source_revision_id == current.source_revision_id
     assert await preview_occasion(session, assignment.info_item_id) == occasion_for(current)
@@ -716,7 +724,7 @@ async def test_manual_issue_records_a_skip_when_the_blob_is_gone(session, info_s
         content_cache_uri=None,
     )
 
-    assert await issue_for_assignment(session, assignment, requested_by=None) is None
+    assert (await issue_for_assignment(session, assignment, actor=NOBODY)).issued is None
 
     commands = await _commands(session)
     assert [(c.state, c.reason) for c in commands] == [(STATE_SKIPPED, SKIP_BLOB_ABSENT)]
@@ -732,7 +740,7 @@ async def test_manual_issue_keeps_the_full_collision_domain(session, info_source
     await _assigned_item(session, info_source, slug="two", document=fixed)
     await _revision(session, info_source)
 
-    assert await issue_for_assignment(session, first, requested_by=None) is None
+    assert (await issue_for_assignment(session, first, actor=NOBODY)).issued is None
 
     commands = await _commands(session)
     assert [(c.info_item_rep_spec_id, c.state, c.reason) for c in commands] == [
@@ -764,7 +772,7 @@ async def test_manual_issue_refuses_when_the_assignment_is_not_in_its_own_domain
     )
 
     with pytest.raises(AssignmentUnreachableError):
-        await issue_for_assignment(session, assignment, requested_by=None)
+        await issue_for_assignment(session, assignment, actor=NOBODY)
 
     assert await _commands(session) == []
 
@@ -789,7 +797,7 @@ async def test_a_sibling_that_cannot_render_does_not_warn_on_the_manual_path(
     await _revision(session, info_source)
 
     with caplog.at_level("WARNING"):
-        assert await issue_for_assignment(session, healthy, requested_by=None) is not None
+        assert (await issue_for_assignment(session, healthy, actor=NOBODY)).issued is not None
 
     assert "cannot render a destination" not in caplog.text
 
@@ -833,7 +841,7 @@ async def test_manual_issue_on_stable_content_uses_the_permanent_store(session, 
         content_cache_expires_at=datetime.now(UTC) - timedelta(days=23),
     )
 
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
 
     assert command is not None
     assert command.blob_uri == PERMANENT_URI
@@ -985,7 +993,9 @@ async def test_a_manual_occasion_is_marked_manual_with_the_operator(session, inf
     assignment = await _assigned_item(session, info_source)
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, assignment, requested_by=operator.id)
+    command = (
+        await issue_for_assignment(session, assignment, actor=Actor.dashboard(operator.id))
+    ).issued
 
     assert (command.state, command.trigger, command.requested_by) == (
         STATE_REQUESTED,
@@ -1001,7 +1011,7 @@ async def test_a_manual_occasion_without_an_operator_is_still_manual(session, in
     assignment = await _assigned_item(session, info_source)
     await _revision(session, info_source)
 
-    command = await issue_for_assignment(session, assignment, requested_by=None)
+    command = (await issue_for_assignment(session, assignment, actor=NOBODY)).issued
 
     assert (command.trigger, command.requested_by) == (TRIGGER_MANUAL, None)
 
@@ -1052,7 +1062,9 @@ async def test_a_refused_manual_occasion_still_records_both(
     """Every ``_record_skips`` call site, including ``_issue_one``'s own."""
     assignment = await setup(session, info_source)
 
-    assert await issue_for_assignment(session, assignment, requested_by=operator.id) is None
+    assert (
+        await issue_for_assignment(session, assignment, actor=Actor.dashboard(operator.id))
+    ).issued is None
 
     assert [(c.state, c.reason, c.trigger, c.requested_by) for c in await _commands(session)] == [
         (STATE_SKIPPED, reason, TRIGGER_MANUAL, operator.id)
@@ -1065,7 +1077,9 @@ async def test_the_operator_outlives_their_rows_as_null(session, info_source, op
     trigger still says manual."""
     assignment = await _assigned_item(session, info_source)
     await _revision(session, info_source)
-    command = await issue_for_assignment(session, assignment, requested_by=operator.id)
+    command = (
+        await issue_for_assignment(session, assignment, actor=Actor.dashboard(operator.id))
+    ).issued
     await session.flush()
 
     await session.delete(operator)
@@ -1108,7 +1122,251 @@ async def test_replicate_now_refuses_a_media_assignment(session, info_source):
     await _revision(session, info_source)
 
     with pytest.raises(MediaAssignmentError) as exc:
-        await issue_for_assignment(session, media, requested_by=None)
+        await issue_for_assignment(session, media, actor=NOBODY)
 
     assert manual_issuance_refusal(exc.value)[0] == "media_assignment"
     assert await _commands(session) == []
+
+
+# --- an existing command may answer a repeated request (archiver#748) ---
+#
+# Only a caller that asks for it: Replicate now on the dashboard passes no
+# states, so a click always issues.
+
+
+async def _ask(session, assignment, *, answered_by=ANSWERED_BY_STORED_OR_OPEN):
+    outcome = await issue_for_assignment(session, assignment, actor=NOBODY, answered_by=answered_by)
+    await session.flush()
+    return outcome
+
+
+async def test_the_dashboards_call_issues_every_time(session, info_source):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+
+    first = await issue_for_assignment(session, assignment, actor=NOBODY)
+    await session.flush()
+    first.command.state = STATE_COMPLETE
+    second = await issue_for_assignment(session, assignment, actor=NOBODY)
+
+    assert first.new and second.new
+    assert first.command.command_id != second.command.command_id
+
+
+@pytest.mark.parametrize("state", [STATE_REQUESTED, STATE_COMPLETE])
+async def test_an_open_or_stored_copy_answers_a_repeat(session, info_source, state):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    first = await _ask(session, assignment)
+    first.command.state = state
+
+    again = await _ask(session, assignment)
+
+    assert (again.new, again.command) == (False, first.command)
+    assert again.issued is None and again.skipped is None
+    assert first.refusal is None and again.refusal is None
+    assert len(await _commands(session)) == 1
+    assert len(await _replicate_outbox(session)) == 1
+
+
+async def test_a_stored_copy_answers_before_an_open_one(session, info_source):
+    """After a ``refresh``: the copy is there to read, whatever the re-copy is doing."""
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    stored = (await _ask(session, assignment)).command
+    stored.state = STATE_COMPLETE
+    refreshed = await _ask(session, assignment, answered_by=ANSWERED_BY_OPEN)
+    assert refreshed.new
+
+    assert (await _ask(session, assignment)).command is stored
+
+
+async def test_a_refresh_is_answered_by_an_open_command_only(session, info_source):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    open_one = (await _ask(session, assignment)).command
+
+    again = await _ask(session, assignment, answered_by=ANSWERED_BY_OPEN)
+
+    assert (again.new, again.command) == (False, open_one)
+
+
+@pytest.mark.parametrize("state", ["failed", "abandoned", STATE_SKIPPED])
+async def test_an_ended_command_with_no_copy_never_answers(session, info_source, state):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    first = await _ask(session, assignment)
+    first.command.state = state
+
+    assert (await _ask(session, assignment)).new
+
+
+async def test_a_copy_of_an_earlier_version_does_not_answer(session, info_source):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source, fingerprint=FP_A)
+    (await _ask(session, assignment)).command.state = STATE_COMPLETE
+    newer = await _revision(session, info_source, fingerprint=FP_B, captured_at=CAPTURED_AT_LATER)
+
+    again = await _ask(session, assignment)
+
+    assert again.new
+    assert again.command.source_revision_id == newer.source_revision_id
+
+
+async def test_a_copy_at_a_path_that_has_moved_does_not_answer(session, info_source):
+    """A rep_fields edit moves the destination, so the copy wanted is a new one."""
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    first = (await _ask(session, assignment)).command
+    first.state = STATE_COMPLETE
+    item = await session.get(InfoItem, assignment.info_item_id)
+    item.rep_fields = {"info_item": {"slug": "renamed"}}
+    await session.flush()
+
+    again = await _ask(session, assignment)
+
+    assert again.new
+    assert again.command.destination != first.destination
+
+
+async def test_another_assignments_copy_does_not_answer(session, info_source):
+    first = await _assigned_item(session, info_source, slug="alpha")
+    second = await _assigned_item(session, info_source, slug="beta")
+    await _revision(session, info_source)
+    (await _ask(session, first)).command.state = STATE_COMPLETE
+
+    assert (await _ask(session, second)).new
+
+
+async def test_a_stored_copy_answers_after_its_bytes_expired(session, info_source):
+    """Nothing needs reading, so an expired blob is no reason to refuse."""
+    assignment = await _assigned_item(session, info_source)
+    revision = await _revision(session, info_source)
+    first = (await _ask(session, assignment)).command
+    first.state = STATE_COMPLETE
+    revision.content_cache_expires_at = datetime.now(UTC) - timedelta(days=1)
+    await session.flush()
+
+    again = await _ask(session, assignment)
+
+    assert (again.new, again.command) == (False, first)
+
+
+async def test_a_stored_copy_answers_though_a_sibling_now_collides(session, info_source):
+    fixed = _document(path_template="archive/{source_revision.id}.html", required_fields=[])
+    assignment = await _assigned_item(session, info_source, slug="one", document=fixed)
+    await _revision(session, info_source)
+    first = (await _ask(session, assignment)).command
+    first.state = STATE_COMPLETE
+    await _assigned_item(session, info_source, slug="two", document=fixed)
+
+    assert (await _ask(session, assignment)).command is first
+    refused = await _ask(session, assignment, answered_by=ANSWERED_BY_OPEN)
+    assert refused.skipped.reason == SKIP_DESTINATION_COLLISION
+
+
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [
+        (_blob_absent, SKIP_BLOB_ABSENT),
+        (_unrenderable, SKIP_UNRENDERABLE),
+        (_colliding, SKIP_DESTINATION_COLLISION),
+        (_unsupported, SKIP_UNSUPPORTED_COMMAND),
+    ],
+    ids=["blob-absent", "unrenderable", "collision", "unsupported-command"],
+)
+async def test_a_skip_comes_back_with_its_row(session, info_source, setup, reason):
+    assignment = await setup(session, info_source)
+
+    outcome = await _ask(session, assignment)
+
+    assert (outcome.new, outcome.issued) == (True, None)
+    assert outcome.skipped is outcome.command
+    assert outcome.skipped.reason == reason
+    assert outcome.refusal == skip_refusal(reason)
+    assert [c.command_id for c in await _commands(session)] == [outcome.command.command_id]
+
+
+async def test_every_refusal_has_its_own_code_and_words(session):
+    """The API answers with these codes, so no two conditions may share one."""
+    skips = [
+        SKIP_BLOB_ABSENT,
+        SKIP_BLOB_EXPIRED,
+        SKIP_UNRENDERABLE,
+        SKIP_DESTINATION_COLLISION,
+        SKIP_UNSUPPORTED_COMMAND,
+    ]
+    said = [skip_refusal(reason) for reason in skips] + list(MANUAL_ISSUANCE_REFUSALS.values())
+    codes, messages = zip(*said, strict=True)
+    assert codes[: len(skips)] == tuple(skips)
+    assert len(set(codes)) == len(codes) and len(set(messages)) == len(messages)
+
+
+async def test_an_unknown_skip_reason_is_still_a_refusal():
+    code, message = skip_refusal("something_new")
+    assert code == "something_new"
+    assert message
+
+
+# --- who asked: an API key and its owner (archiver#748) ---
+
+
+@pytest.fixture
+async def api_key(session, operator) -> ApiKey:
+    key = ApiKey(user_id=operator.id, label="cli", key_prefix="co_12345", key_hash="h" * 64)
+    session.add(key)
+    await session.flush()
+    return key
+
+
+async def test_an_api_request_records_the_key_and_its_owner(
+    session, info_source, operator, api_key
+):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+
+    outcome = await issue_for_assignment(
+        session, assignment, actor=Actor.api(operator.id, api_key.id)
+    )
+
+    command = outcome.issued
+    assert (command.trigger, command.requested_by, command.requested_by_key) == (
+        TRIGGER_MANUAL,
+        operator.id,
+        api_key.id,
+    )
+
+
+async def test_a_skipped_api_request_records_the_key_too(session, info_source, operator, api_key):
+    assignment = await _blob_absent(session, info_source)
+
+    outcome = await issue_for_assignment(
+        session, assignment, actor=Actor.api(operator.id, api_key.id)
+    )
+
+    assert outcome.skipped.requested_by_key == api_key.id
+
+
+async def test_a_dashboard_click_and_a_new_revision_record_no_key(session, info_source, operator):
+    assignment = await _assigned_item(session, info_source)
+    revision = await _revision(session, info_source)
+
+    await issue_for_assignment(session, assignment, actor=Actor.dashboard(operator.id))
+    await issue_for_revision(session, revision)
+
+    assert [c.requested_by_key for c in await _commands(session)] == [None, None]
+
+
+async def test_the_command_outlives_its_key(session, info_source, operator, api_key):
+    assignment = await _assigned_item(session, info_source)
+    await _revision(session, info_source)
+    command = (
+        await issue_for_assignment(session, assignment, actor=Actor.api(operator.id, api_key.id))
+    ).command
+    await session.flush()
+
+    await session.delete(api_key)
+    await session.flush()
+    await session.refresh(command)
+
+    assert (command.requested_by, command.requested_by_key) == (operator.id, None)

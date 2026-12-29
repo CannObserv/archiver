@@ -17,6 +17,7 @@ from src.core.models import (
     RepSpec,
 )
 from src.core.replication.providers import UNWRITABLE_PROVIDERS
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.replication_issuance import ManualIssuanceError, issue_for_assignment
 from src.core.services.replication_status import latest_commands_by_assignment
 from src.core.tools.audit_stored_documents import rep_spec_findings
@@ -432,7 +433,9 @@ async def replicate_assignment_now(
     refusal: ManualIssuanceError | None = None
     issued: ReplicationCommand | None = None
     try:
-        issued = await issue_for_assignment(session, assignment, requested_by=user.id)
+        issued = (
+            await issue_for_assignment(session, assignment, actor=Actor.dashboard(user.id))
+        ).issued
     except ManualIssuanceError as e:
         # No rollback: every refusal path raises before writing anything.
         refusal = e

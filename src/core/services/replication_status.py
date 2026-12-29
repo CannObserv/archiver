@@ -11,18 +11,51 @@ to publish for, because a refusal that lives only in a log line renders in the
 dashboard as "not replicated yet" — indistinguishable from a replication still
 in flight, and permanent.
 
-Read-only and commit-free: this is a projection for a template, not a writer.
+Read-only and commit-free: a projection for a template or an API body, not a writer.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.core.models import ReplicationCommand
+from src.core.models import ReplicationCommand, SourceRevision
+
+
+@dataclass(frozen=True, slots=True)
+class CommandView:
+    """A command, and when the version it copies was captured (archiver#748)."""
+
+    command: ReplicationCommand
+    captured_at: datetime
+
+
+async def command_view(
+    session: AsyncSession, assignment_id: ULID, *, command_id: str | None = None
+) -> CommandView | None:
+    """The assignment's latest command, or its ``command_id``; ``None`` when it has none.
+
+    A command that is another assignment's is ``None`` too.
+    """
+    if command_id is None:
+        command = (await latest_commands_by_assignment(session, [assignment_id])).get(assignment_id)
+    else:
+        command = await session.get(ReplicationCommand, command_id)
+        if command is not None and command.info_item_rep_spec_id != assignment_id:
+            command = None
+    if command is None:
+        return None
+    captured_at = await session.scalar(
+        select(SourceRevision.captured_at).where(
+            SourceRevision.source_revision_id == command.source_revision_id
+        )
+    )
+    return CommandView(command, captured_at)
 
 
 async def latest_commands_by_assignment(

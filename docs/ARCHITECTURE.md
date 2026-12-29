@@ -119,7 +119,8 @@ src/core/                      Domain logic
                                HTTP paths cannot emit divergent payloads.
                                replication_status.py is a read-only member:
                                a projection of replication_commands for the
-                               dashboard's assignment tables (archiver#171), so
+                               dashboard's assignment tables (archiver#171) and
+                               the API (#748, docs/REPLICATE_NOW.md), so
                                a public_url with an automated writer can say
                                which occasion wrote it.
                                revision_file.py is another: the raw file kept

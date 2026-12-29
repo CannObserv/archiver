@@ -1695,6 +1695,67 @@
         "title": "InfoItemRepFieldsPut",
         "type": "object"
       },
+      "InfoItemRepSpecAssignedOut": {
+        "description": "A new RepSpec assignment, and what became of ``replicate_now``.",
+        "properties": {
+          "activated_at": {
+            "format": "date-time",
+            "title": "Activated At",
+            "type": "string"
+          },
+          "deactivated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deactivated At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "rep_spec_id": {
+            "title": "Rep Spec Id",
+            "type": "string"
+          },
+          "replicate_now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplicateNowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when `replicate_now` wasn't asked for: nothing was copied."
+          }
+        },
+        "required": [
+          "id",
+          "rep_spec_id",
+          "activated_at",
+          "deactivated_at",
+          "public_url"
+        ],
+        "title": "InfoItemRepSpecAssignedOut",
+        "type": "object"
+      },
       "InfoItemRepSpecCreate": {
         "description": "Request body for POST /info-items/{id}/rep-spec-assignments.",
         "properties": {
@@ -1716,12 +1777,80 @@
             "minLength": 1,
             "title": "Rep Spec Id",
             "type": "string"
+          },
+          "replicate_now": {
+            "default": false,
+            "description": "Also copy the item's current version now (archiver#748). Without it, only the next version is copied. A refused copy leaves the assignment standing: read `replicate_now` in the response.",
+            "title": "Replicate Now",
+            "type": "boolean"
           }
         },
         "required": [
           "rep_spec_id"
         ],
         "title": "InfoItemRepSpecCreate",
+        "type": "object"
+      },
+      "InfoItemRepSpecDetailOut": {
+        "description": "One RepSpec assignment, with the command that shows its current state.",
+        "properties": {
+          "activated_at": {
+            "format": "date-time",
+            "title": "Activated At",
+            "type": "string"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplicationCommandOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The assignment's latest command, or the one `command_id` asked for. Null when it has never had one."
+          },
+          "deactivated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deactivated At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "rep_spec_id": {
+            "title": "Rep Spec Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rep_spec_id",
+          "activated_at",
+          "deactivated_at",
+          "public_url",
+          "command"
+        ],
+        "title": "InfoItemRepSpecDetailOut",
         "type": "object"
       },
       "InfoItemRepSpecOut": {
@@ -3875,6 +4004,191 @@
         "title": "RepSpecPatch",
         "type": "object"
       },
+      "ReplicateNowOut": {
+        "description": "What ``replicate_now`` came to. The assignment stands either way.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was refused: the codes `POST \u2026/replicate` answers a 422 with.",
+            "title": "Code"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplicationCommandOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The command issued, or the `skipped` row that records the refusal. Null when there was no version to consider."
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The refusal in words.",
+            "title": "Message"
+          },
+          "outcome": {
+            "description": "`requested` issued `command`; `refused` copied nothing, and `code` says why.",
+            "enum": [
+              "requested",
+              "refused"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "code",
+          "message",
+          "command"
+        ],
+        "title": "ReplicateNowOut",
+        "type": "object"
+      },
+      "ReplicateRequest": {
+        "additionalProperties": false,
+        "description": "Optional request body for ``POST \u2026/rep-spec-assignments/{id}/replicate``.",
+        "properties": {
+          "refresh": {
+            "default": false,
+            "description": "Send the copy again even when this version is already stored. It puts back a missing file and never replaces one: matching bytes change nothing, and different bytes end in `failed` with `destination_conflict`, the stored copy untouched. An open command is still returned: it is making the copy anyway.",
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "title": "ReplicateRequest",
+        "type": "object"
+      },
+      "ReplicationCommandOut": {
+        "description": "One command to copy one version to one assignment's destination.",
+        "properties": {
+          "captured_at": {
+            "description": "UTC timestamp when that version was first captured, not when it was copied.",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC timestamp when it was stored, failed, abandoned or skipped.",
+            "title": "Closed At"
+          },
+          "command_id": {
+            "description": "Id of this command.",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Path in the destination store. Null when it was skipped before one rendered.",
+            "title": "Destination"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "More about `reason`, in words, if there is more.",
+            "title": "Detail"
+          },
+          "issued_at": {
+            "description": "UTC timestamp of the request.",
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where this copy landed. Null until `complete`.",
+            "title": "Public Url"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed, was abandoned or skipped, or is being retried. An open vocabulary: show it, don't branch on every value.",
+            "title": "Reason"
+          },
+          "source_revision_id": {
+            "description": "The version it copies: `GET /source-revisions/{id}` reads it.",
+            "title": "Source Revision Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "`requested` is on its way; with a `reason`, an attempt failed and it is being retried. `complete` is stored at `public_url`. `failed` says why in `reason`; `abandoned` got no answer in time; `skipped` was refused before anything was sent.",
+            "enum": [
+              "requested",
+              "complete",
+              "failed",
+              "abandoned",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id",
+          "state",
+          "reason",
+          "detail",
+          "source_revision_id",
+          "captured_at",
+          "destination",
+          "public_url",
+          "issued_at",
+          "closed_at"
+        ],
+        "title": "ReplicationCommandOut",
+        "type": "object"
+      },
       "ReprocessDeadLettersRequest": {
         "description": "Request body for POST /api/v1/tools/dead-letters/{dlq}/reprocess.",
         "properties": {
@@ -4935,7 +5249,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.72.0"
+    "version": "4.73.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7582,7 +7896,7 @@
     },
     "/api/v1/info-items/{info_item_id}/rep-spec-assignments": {
       "post": {
-        "description": "Assign a RepSpec to an InfoItem with effective dating.\n\nValidates that the InfoItem exists, the RepSpec exists, its document\npasses RepSpec validation, it is not already actively assigned to the item,\nand the InfoItem's rep_fields satisfies the RepSpec's required_fields and\nrenders its path_template. Returns 201 on success.\n\nError responses:\n- 404: InfoItem or RepSpec not found\n- 409: the RepSpec is already actively assigned to this InfoItem\n  (``data.existing_assignment_id``)\n- 422: Replicator has no writer for the RepSpec's provider\n  (``code=\"provider_unwritable\"``, path ``/rep_spec_id``; archiver#153);\n  the RepSpec's document fails validation (``code=\"rep_spec_invalid\"``,\n  one error per problem, paths under ``/document``; assignment would freeze\n  it), rep_fields incomplete (``code=\"rep_fields_incomplete\"``, one error per\n  missing field) or unrenderable (``code=\"rep_fields_unrenderable\"``, path\n  ``/rep_fields``)",
+        "description": "Assign a RepSpec to an InfoItem with effective dating.\n\nValidates that the InfoItem exists, the RepSpec exists, its document\npasses RepSpec validation, it is not already actively assigned to the item,\nand the InfoItem's rep_fields satisfies the RepSpec's required_fields and\nrenders its path_template. Returns 201 on success.\n\n**Assigning alone copies nothing until the next version.** ``replicate_now`` also\ncopies the current one (archiver#748), a permanent public write. The assignment\nstands whatever becomes of that copy, so this is still a 201: the response's\n``replicate_now`` says ``requested`` or ``refused``, and why.\n\nError responses:\n- 404: InfoItem or RepSpec not found\n- 409: the RepSpec is already actively assigned to this InfoItem\n  (``data.existing_assignment_id``)\n- 422: Replicator has no writer for the RepSpec's provider\n  (``code=\"provider_unwritable\"``, path ``/rep_spec_id``; archiver#153);\n  the RepSpec's document fails validation (``code=\"rep_spec_invalid\"``,\n  one error per problem, paths under ``/document``; assignment would freeze\n  it), rep_fields incomplete (``code=\"rep_fields_incomplete\"``, one error per\n  missing field) or unrenderable (``code=\"rep_fields_unrenderable\"``, path\n  ``/rep_fields``)",
         "operationId": "add_rep_spec_assignment_api_v1_info_items__info_item_id__rep_spec_assignments_post",
         "parameters": [
           {
@@ -7610,7 +7924,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InfoItemRepSpecOut"
+                  "$ref": "#/components/schemas/InfoItemRepSpecAssignedOut"
                 }
               }
             },
@@ -7809,6 +8123,140 @@
         ],
         "x-api-key-scope": "create"
       },
+      "get": {
+        "description": "Read one RepSpec assignment with its latest replication command (archiver#748).\n\nActive or not. A new version issues its own command, which is then the latest: pass\n``command_id`` to keep following yours.\n\n**404**: no such InfoItem, the assignment isn't its own, or ``command_id`` isn't one of\nthe assignment's.",
+        "operationId": "get_rep_spec_assignment_api_v1_info_items__info_item_id__rep_spec_assignments__assignment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read this command of the assignment's instead of the latest.",
+            "in": "query",
+            "name": "command_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read this command of the assignment's instead of the latest.",
+              "title": "Command Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoItemRepSpecDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Rep Spec Assignment",
+        "tags": [
+          "replication"
+        ],
+        "x-api-key-scope": "read"
+      },
       "patch": {
         "description": "Write a provider-native public URL back to a RepSpec assignment.\n\nThe manual write-back, for an operator or an external ``archiver-client``\ncaller. No cohort service calls it (#513): a replication's ``public_url``\nis written by Archiver itself from ``content.artifacts`` (archiver#170).\nWorks on both active and deactivated rows (history preservation). Returns\n404 if the assignment doesn't exist or doesn't belong to the given InfoItem.",
         "operationId": "patch_rep_spec_assignment_public_url_api_v1_info_items__info_item_id__rep_spec_assignments__assignment_id__patch",
@@ -7932,6 +8380,151 @@
         "summary": "Patch Rep Spec Assignment Public Url",
         "tags": [
           "info-items"
+        ],
+        "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-items/{info_item_id}/rep-spec-assignments/{assignment_id}/replicate": {
+      "post": {
+        "description": "Copy the item's current version to this assignment's destination (archiver#748).\n\n**The copy is permanent and public.** Assigning alone doesn't make one: it waits for\nthe next version. The body is optional.\n\n- **202**: a new command, ``requested``. Poll ``GET \u2026/{assignment_id}`` for the outcome.\n- **200**: nothing was issued. This version is already stored at this destination\n  (``complete``), or its command is still open. With ``refresh``, only an open one.\n- **404**: no such InfoItem, or the assignment isn't its own.\n- **422** with the refusal's code. Nothing to copy: ``not_active``,\n  ``media_assignment``, ``no_active_source``, ``no_revision``,\n  ``assignment_unreachable``. Refused and recorded as a ``skipped`` command, named in\n  ``data``: ``blob_absent``, ``blob_expired_locally``, ``unrenderable``,\n  ``destination_collision``, ``unsupported_command``.",
+        "operationId": "replicate_assignment_api_v1_info_items__info_item_id__rep_spec_assignments__assignment_id__replicate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_item_id",
+            "required": true,
+            "schema": {
+              "title": "Info Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReplicateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplicationCommandOut"
+                }
+              }
+            },
+            "description": "Already answered"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplicationCommandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Replicate Assignment",
+        "tags": [
+          "replication"
         ],
         "x-api-key-scope": "create"
       }

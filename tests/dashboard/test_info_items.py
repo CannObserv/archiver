@@ -1644,6 +1644,23 @@ async def test_replicate_now_issues_an_occasion_and_returns_the_row(client, sess
 
 
 @pytest.mark.asyncio
+async def test_every_click_on_replicate_now_issues(client, session):
+    """Only the API lets an existing command answer (archiver#748)."""
+    item, assignment, _ = await _assigned(
+        session, name="Twice Item", url="https://example.com/twice"
+    )
+    url = f"/dashboard/info-items/{item.info_item_id}/rep-spec-assignments/{assignment.id}"
+
+    for _ in range(2):
+        assert (await client.post(f"{url}/replicate", headers=_HEADERS)).status_code == 200
+
+    rows = await session.execute(
+        select(ReplicationCommand).where(ReplicationCommand.info_item_rep_spec_id == assignment.id)
+    )
+    assert [c.requested_by_key for c in rows.scalars()] == [None, None]
+
+
+@pytest.mark.asyncio
 async def test_replicate_now_records_the_operator_who_clicked(client, session):
     """archiver#653: the occasion says it was manual, and who asked."""
     item, assignment, _ = await _assigned(

@@ -43,6 +43,14 @@ class InfoItemRepSpecCreate(BaseModel):
     activated_at: datetime | None = Field(
         default=None, description="Effective date; defaults to now() when omitted."
     )
+    replicate_now: bool = Field(
+        default=False,
+        description=(
+            "Also copy the item's current version now (archiver#748). Without it, only the "
+            "next version is copied. A refused copy leaves the assignment standing: read "
+            "`replicate_now` in the response."
+        ),
+    )
 
 
 class InfoItemRepSpecPublicUrlPatch(BaseModel):

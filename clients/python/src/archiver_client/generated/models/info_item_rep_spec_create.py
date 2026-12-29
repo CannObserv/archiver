@@ -20,10 +20,14 @@ class InfoItemRepSpecCreate:
     Attributes:
         rep_spec_id (str): ULID of an existing RepSpec.
         activated_at (datetime.datetime | None | Unset): Effective date; defaults to now() when omitted.
+        replicate_now (bool | Unset): Also copy the item's current version now (archiver#748). Without it, only the next
+            version is copied. A refused copy leaves the assignment standing: read `replicate_now` in the response. Default:
+            False.
     """
 
     rep_spec_id: str
     activated_at: datetime.datetime | None | Unset = UNSET
+    replicate_now: bool | Unset = False
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -37,6 +41,8 @@ class InfoItemRepSpecCreate:
         else:
             activated_at = self.activated_at
 
+        replicate_now = self.replicate_now
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -46,6 +52,8 @@ class InfoItemRepSpecCreate:
         )
         if activated_at is not UNSET:
             field_dict["activated_at"] = activated_at
+        if replicate_now is not UNSET:
+            field_dict["replicate_now"] = replicate_now
 
         return field_dict
 
@@ -71,9 +79,12 @@ class InfoItemRepSpecCreate:
 
         activated_at = _parse_activated_at(d.pop("activated_at", UNSET))
 
+        replicate_now = d.pop("replicate_now", UNSET)
+
         info_item_rep_spec_create = cls(
             rep_spec_id=rep_spec_id,
             activated_at=activated_at,
+            replicate_now=replicate_now,
         )
 
         info_item_rep_spec_create.additional_properties = d

@@ -26,6 +26,7 @@ from src.core.services.replication_issuance import (
     STATE_SKIPPED,
 )
 from src.core.services.replication_status import (
+    command_view,
     commands_before,
     latest_commands_by_assignment,
     recent_commands_by_assignment,
@@ -204,3 +205,35 @@ async def test_commands_before_an_unknown_command_is_empty(session, assignment):
     await session.flush()
 
     assert await commands_before(session, assignment.id, before="nope", limit=5) == []
+
+
+# --- one command, read back for the API (archiver#748) ---
+
+
+@pytest.mark.asyncio
+async def test_command_view_is_the_latest_with_its_versions_capture_time(session, assignment):
+    session.add(_command(assignment, command_id="a", state=STATE_COMPLETE, issued_at=ISSUED_AT))
+    later = ISSUED_AT + timedelta(hours=1)
+    session.add(_command(assignment, command_id="b", state=STATE_REQUESTED, issued_at=later))
+    await session.flush()
+
+    view = await command_view(session, assignment.id)
+
+    assert (view.command.command_id, view.captured_at) == ("b", ISSUED_AT)
+    assert (await command_view(session, assignment.id, command_id="a")).command.command_id == "a"
+
+
+@pytest.mark.asyncio
+async def test_command_view_is_none_for_no_command_or_another_assignments(session, assignment):
+    assert await command_view(session, assignment.id) is None
+    session.add(_command(assignment, command_id="a", state=STATE_COMPLETE, issued_at=ISSUED_AT))
+    other = InfoItemRepSpec(
+        info_item_id=assignment.info_item_id,
+        rep_spec_id=assignment.rep_spec_id,
+        activated_at=ISSUED_AT,
+        deactivated_at=ISSUED_AT,
+    )
+    session.add(other)
+    await session.flush()
+
+    assert await command_view(session, other.id, command_id="a") is None
