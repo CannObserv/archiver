@@ -20,6 +20,16 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.72.0 (2026-12-29)
+
+[service] **`align` requests run at `algorithm_version` 4** (archiver#741). co-core and co-core-aio **0.61.0** (cannobserv#938), after Processor went live on version 4 (CannObserv/processor#275). No contract path changes, but the default spec on the wire does. No migration. **SDK unchanged** (5.31.0): the snapshot's `info.version` is the only `clients/python/` diff. Contract: [docs/PROCESSING.md](docs/PROCESSING.md).
+
+- **API:** a `POST /processing-requests` for `align` whose `spec` names no `algorithm_version` is stored, sent and returned with `algorithm_version: 4`, and its `spec_fingerprint` moves. No earlier version's result answers it, so the first such request over an input set already aligned runs again (**202**).
+- **A spec that names version 1, 2 or 3** is still answered by a result stored at that version. With none stored, Processor refuses it, and the refusal is cached as a verdict.
+- **The alignment document** gains `start_method` and `end_method` on each Segment: which rule gave the offset (`windows`, `fine`, `neighbours` or `shared`), null on a refused boundary. More may be added. A read that carries the document inline (`GET /processing-requests/{id}`) shows them; Archiver doesn't model it, so no schema moves.
+- **Under method `fine`, some fields mean something else:** `*_windows`, `*_located` and `*_agreeing` count short slices, not windows, `*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one.
+- **Offsets differ from version 3's.** Fewer boundaries are refused, and some that were settled move: by up to 349 ms on the 12 production recordings co-core was measured on (cannobserv#938).
+
 ## v4.71.1 (2026-12-27)
 
 [service] **The six kept media outputs stored before v4.64.0 have their `kept_uri`** (archiver#709). Data migration `709c4e8a1d36` records the permanent copies Replicator made of them (replicator#406), each URI copied from its manifest. It fills nulls only, on `full`, `audio_track` and `audio_rendition`. `GET …/media-preservations/{preservation_id}` and the dashboard's Media section now show the copy for those four preservations. No schema or contract change; downgrade is a no-op. **SDK unchanged** (5.31.0). Contract: [docs/MEDIA.md](docs/MEDIA.md).
