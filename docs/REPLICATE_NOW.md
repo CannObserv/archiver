@@ -106,5 +106,7 @@ The row records `trigger='manual'`, the key's owner in `requested_by` and the ke
 - **One command at a time.** `GET` reads the latest or a named one; there is no list. The
   dashboard's history shows them all.
 - **A repeated refusal writes a `skipped` row each time.** Don't poll `POST …/replicate`.
+- **An archived item's version can still be copied**, as from the dashboard. Archiving stops the
+  fetching, not a copy of what is already stored.
 - **A dashboard click doesn't wait for an API call** on the same assignment, so the two can issue one
   command each. Both copies are the same bytes at the same path.
