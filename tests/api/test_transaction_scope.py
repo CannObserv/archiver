@@ -33,7 +33,6 @@ from fakeredis import aioredis as fakeredis_aio
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -48,7 +47,6 @@ from src.api.deps import (
 from src.api.main import app
 from src.core import alignment_reader
 from src.core.alignment_reader import AlignmentReader
-from src.core.database import get_engine, reset_engine
 from src.core.models import ApiKey, InfoItem, ProcessingRequest
 from tests.api.test_processing_requests import ALIGNMENT_BYTES, ALIGNMENT_HEX, SEGMENTS
 from tests.api.test_processing_requests import _stored as stored_processing
@@ -93,29 +91,6 @@ async def test_a_bad_key_is_a_401_that_stamps_nothing(session):
 
 
 # --- 2. on real connections ----------------------------------------------
-
-
-@pytest.fixture
-async def unshared_app(test_engine):
-    """The app on ``get_engine()`` (the pinned test DB), with no session override.
-
-    Requests commit for real, so the seeded key's ``last_used_at`` is put back.
-    """
-    assert get_db_session not in app.dependency_overrides
-    async with test_engine.connect() as conn:
-        before = await _last_used(conn)
-    reset_engine()
-    try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-            yield c
-    finally:
-        await get_engine().dispose()
-        reset_engine()
-        async with test_engine.begin() as conn:
-            await conn.execute(
-                text("UPDATE information.api_keys SET last_used_at = :v WHERE key_hash = :h"),
-                {"v": before, "h": _KEY_HASH},
-            )
 
 
 async def _last_used(conn):

@@ -1,14 +1,23 @@
-"""Fixtures shared by the API route tests: the tools' raw-TLS-error fetch fake (#445, #561)."""
+"""Fixtures shared by the API route tests.
 
+The tools' raw-TLS-error fetch fake (#445, #561), and the app on its own connections
+(#521, #748).
+"""
+
+import hashlib
 import ssl
 
 import co_core_aio.transport
 import httpx
 import pytest
 from co_core_aio.fetch import AsyncFetchDriver
+from sqlalchemy import text
 
-from src.api.deps import get_fetch_driver
+from src.api.deps import get_db_session, get_fetch_driver
 from src.api.main import app
+from src.core.database import get_engine, reset_engine
+
+_KEY_HASH = hashlib.sha256(b"test-secret-key").hexdigest()  # seeded by test_engine
 
 
 class TlsReadErrorTransport(httpx.AsyncBaseTransport):
@@ -56,3 +65,29 @@ def tls_read_error_driver(monkeypatch):
         return driver
 
     return _build
+
+
+@pytest.fixture
+async def unshared_app(test_engine):
+    """The app on ``get_engine()`` (the pinned test DB), with no session override.
+
+    Requests commit for real, so the seeded key's ``last_used_at`` is put back. Other
+    rows are the test's own to remove.
+    """
+    assert get_db_session not in app.dependency_overrides
+    where = "information.api_keys WHERE key_hash = :h"
+    async with test_engine.connect() as conn:
+        before = await conn.scalar(text(f"SELECT last_used_at FROM {where}"), {"h": _KEY_HASH})
+    reset_engine()
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+    finally:
+        await get_engine().dispose()
+        reset_engine()
+        async with test_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE information.api_keys SET last_used_at = :v WHERE key_hash = :h"),
+                {"v": before, "h": _KEY_HASH},
+            )
