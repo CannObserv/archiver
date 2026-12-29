@@ -68,13 +68,6 @@ that `algorithm_version`. With no such result stored, Processor refuses that spe
 Processor moves first, Archiver after it is live, with no aligns in between. The reverse caches
 the old Processor's refusals as verdicts under the fingerprint every default request uses.
 
-**Reading a version-4 alignment.** `start_method` and `end_method` on each Segment name the rule
-that gave the offset: `windows`, `fine`, `neighbours` or `shared` today, null on a refused
-boundary. Under `fine`, `*_windows`, `*_located` and `*_agreeing` count short slices, not windows,
-`*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. Under
-`neighbours` or `shared` the uncertainty is copied from a neighbour, so it may be a `fine` one. The
-document is co-core's (`AlignmentDocument`); Archiver passes it through and doesn't model it.
-
 Refusals are a 422, `kind: "domain"`, with the code in `errors[].code`; nothing is written. An
 unknown `processor` or body field is the body's own 422.
 
@@ -95,6 +88,13 @@ parsed in `output_inline`, read from its own content address and hash-checked ag
 Otherwise `output_inline` is null and `output_inline_reason` says why: `not_json` (an envelope),
 `too_large`, `reader_not_configured`, `unavailable` (the read failed). The POST answers the same
 way, so a cache hit carries its alignment.
+
+**Reading a version-4 alignment.** `start_method` and `end_method` on each Segment name the rule
+that gave the offset: `windows`, `fine`, `neighbours` or `shared` today, null on a refused
+boundary. Under `fine`, `*_windows`, `*_located` and `*_agreeing` count short slices, not windows,
+`*_peak_ratio` is null, and `*_uncertainty` isn't comparable with a `windows` one. Under
+`neighbours` or `shared` the uncertainty is copied from a neighbour, so it may be a `fine` one. The
+document is co-core's (`AlignmentDocument`); Archiver passes it through and doesn't model it.
 
 ## The command and its facts
 
