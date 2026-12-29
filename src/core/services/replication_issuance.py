@@ -205,7 +205,7 @@ def manual_issuance_refusal(error: ManualIssuanceError) -> tuple[str, str]:
 # A recorded skip, in words. The reason is the code: the row, the dashboard and
 # the API's 422 all carry the same one (archiver#748).
 SKIP_MESSAGES: dict[str, str] = {
-    SKIP_BLOB_ABSENT: "This version's file was never stored; there is nothing to copy",
+    SKIP_BLOB_ABSENT: "No stored file is recorded for this version; there is nothing to copy",
     SKIP_BLOB_EXPIRED: "This version's stored file has expired; there is nothing left to copy",
     SKIP_UNRENDERABLE: "This assignment's path can't be rendered for this version",
     SKIP_DESTINATION_COLLISION: "Another active assignment renders the same path",

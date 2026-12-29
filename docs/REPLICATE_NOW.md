@@ -52,7 +52,7 @@ The rest are **recorded** as a `skipped` command, which the dashboard shows too.
 
 | Code | When |
 |---|---|
-| `blob_absent` | the version's file was never stored |
+| `blob_absent` | no stored file is recorded for the version: it never had one, or the dashboard's Clear Cache dropped the link |
 | `blob_expired_locally` | its temporary copy expired before it was kept |
 | `unrenderable` | `rep_fields` can't render the path for this version |
 | `destination_collision` | another active assignment renders the same path |

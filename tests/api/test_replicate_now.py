@@ -343,6 +343,17 @@ async def test_a_recorded_refusal_names_its_row(client, session, setup, code):
     assert (latest["command_id"], latest["state"]) == (row.command_id, "skipped")
 
 
+async def test_a_cleared_cache_is_not_called_never_stored(client, session):
+    """``blob_absent`` covers a version never stored and one whose link was cleared."""
+    item, assignment = await _absent(session)
+
+    resp = await _replicate(client, item, assignment)
+
+    assert resp.json()["detail"]["message"] == (
+        "No stored file is recorded for this version; there is nothing to copy"
+    )
+
+
 @pytest.mark.parametrize("which", ["unknown", "another_items"])
 async def test_an_assignment_the_item_does_not_have_is_404(client, session, which):
     item, _ = await _item(session)
