@@ -48,7 +48,9 @@ from .info_item_out_watch_spec import InfoItemOutWatchSpec
 from .info_item_primary_source_put import InfoItemPrimarySourcePut
 from .info_item_rep_fields_put import InfoItemRepFieldsPut
 from .info_item_rep_fields_put_rep_fields import InfoItemRepFieldsPutRepFields
+from .info_item_rep_spec_assigned_out import InfoItemRepSpecAssignedOut
 from .info_item_rep_spec_create import InfoItemRepSpecCreate
+from .info_item_rep_spec_detail_out import InfoItemRepSpecDetailOut
 from .info_item_rep_spec_out import InfoItemRepSpecOut
 from .info_item_rep_spec_public_url_patch import InfoItemRepSpecPublicUrlPatch
 from .info_item_source_create import InfoItemSourceCreate
@@ -131,6 +133,11 @@ from .rep_spec_out import RepSpecOut
 from .rep_spec_out_document import RepSpecOutDocument
 from .rep_spec_patch import RepSpecPatch
 from .rep_spec_patch_document_type_0 import RepSpecPatchDocumentType0
+from .replicate_now_out import ReplicateNowOut
+from .replicate_now_out_outcome import ReplicateNowOutOutcome
+from .replicate_request import ReplicateRequest
+from .replication_command_out import ReplicationCommandOut
+from .replication_command_out_state import ReplicationCommandOutState
 from .reprocess_dead_letters_request import ReprocessDeadLettersRequest
 from .reprocess_dead_letters_response import ReprocessDeadLettersResponse
 from .reprocess_result_out import ReprocessResultOut
@@ -216,7 +223,9 @@ __all__ = (
     "InfoItemPrimarySourcePut",
     "InfoItemRepFieldsPut",
     "InfoItemRepFieldsPutRepFields",
+    "InfoItemRepSpecAssignedOut",
     "InfoItemRepSpecCreate",
+    "InfoItemRepSpecDetailOut",
     "InfoItemRepSpecOut",
     "InfoItemRepSpecPublicUrlPatch",
     "InfoItemSourceCreate",
@@ -284,6 +293,11 @@ __all__ = (
     "RearmOutboxRowsResponse",
     "RearmResultOut",
     "RearmResultOutOutcome",
+    "ReplicateNowOut",
+    "ReplicateNowOutOutcome",
+    "ReplicateRequest",
+    "ReplicationCommandOut",
+    "ReplicationCommandOutState",
     "ReprocessDeadLettersRequest",
     "ReprocessDeadLettersResponse",
     "ReprocessResultOut",

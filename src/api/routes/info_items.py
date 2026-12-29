@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
-from src.api.deps import get_db_session, get_power_map
+from src.api.deps import ApiPrincipal, get_api_principal, get_db_session, get_power_map
 from src.api.errors import FieldError, raise_422, raise_envelope
 from src.api.schemas.identifier import InfoItemIdentifierIn, InfoItemIdentifierOut
 from src.api.schemas.info_item import (
@@ -27,6 +27,7 @@ from src.api.schemas.info_item import (
     InfoItemWatchSpecPut,
 )
 from src.api.schemas.pagination import Page
+from src.api.schemas.replication import InfoItemRepSpecAssignedOut, ReplicateNowOut
 from src.api.schemas.types import ULIDStr
 from src.api.scopes import requires
 from src.api.serializers import (
@@ -34,6 +35,7 @@ from src.api.serializers import (
     info_item_rep_spec_to_out,
     info_item_source_to_out,
     info_item_to_out,
+    replication_command_to_out,
 )
 from src.core.logging import get_logger
 from src.core.models import (
@@ -59,6 +61,7 @@ from src.core.rep_fields_schema.validator import (
 )
 from src.core.replication.providers import ProviderUnwritableError
 from src.core.services import info_item_identifiers, info_item_lifecycle, info_item_tags
+from src.core.services.fetch_discontinuity import Actor
 from src.core.services.info_item_identifiers import (
     IdentifierConflictError,
     IdentifierError,
@@ -72,6 +75,13 @@ from src.core.services.registry_announcement import (
     announce_info_item_revoked,
     announce_policy_change,
 )
+from src.core.services.replication_issuance import (
+    ManualIssuanceError,
+    issue_for_assignment,
+    manual_issuance_refusal,
+    skip_refusal,
+)
+from src.core.services.replication_status import command_view
 from src.core.tools.assign_rep_spec import (
     DuplicateAssignmentError,
     RepFieldsIncompleteError,
@@ -720,21 +730,27 @@ async def put_primary_source(
 
 @router.post(
     "/{info_item_id}/rep-spec-assignments",
-    response_model=InfoItemRepSpecOut,
+    response_model=InfoItemRepSpecAssignedOut,
     status_code=201,
     openapi_extra=requires("create"),
 )
 async def add_rep_spec_assignment(
     info_item_id: ULIDStr,
     body: InfoItemRepSpecCreate,
+    principal: ApiPrincipal = Depends(get_api_principal),
     session: AsyncSession = Depends(get_db_session),
-) -> InfoItemRepSpecOut:
+) -> InfoItemRepSpecAssignedOut:
     """Assign a RepSpec to an InfoItem with effective dating.
 
     Validates that the InfoItem exists, the RepSpec exists, its document
     passes RepSpec validation, it is not already actively assigned to the item,
     and the InfoItem's rep_fields satisfies the RepSpec's required_fields and
     renders its path_template. Returns 201 on success.
+
+    **Assigning alone copies nothing until the next version.** ``replicate_now`` also
+    copies the current one (archiver#748), a permanent public write. The assignment
+    stands whatever becomes of that copy, so this is still a 201: the response's
+    ``replicate_now`` says ``requested`` or ``refused``, and why.
 
     Error responses:
     - 404: InfoItem or RepSpec not found
@@ -832,8 +848,38 @@ async def add_rep_spec_assignment(
             source_exc=e,
         )
 
+    copy = await _replicate_now(session, assignment, principal) if body.replicate_now else None
     await session.commit()
-    return info_item_rep_spec_to_out(assignment)
+    return InfoItemRepSpecAssignedOut(
+        **info_item_rep_spec_to_out(assignment).model_dump(), replicate_now=copy
+    )
+
+
+async def _replicate_now(
+    session: AsyncSession, assignment: InfoItemRepSpec, principal: ApiPrincipal
+) -> ReplicateNowOut:
+    """Copy the current version for a new assignment, in the assign's transaction.
+
+    No existing command can answer: the assignment is this transaction's own.
+    """
+    try:
+        outcome = await issue_for_assignment(
+            session, assignment, actor=Actor.api(principal.user_id, principal.key_id)
+        )
+    except ManualIssuanceError as e:
+        code, message = manual_issuance_refusal(e)
+        return ReplicateNowOut(outcome="refused", code=code, message=message, command=None)
+    code = message = None
+    if outcome.skipped is not None:
+        code, message = skip_refusal(outcome.skipped.reason)
+    await session.flush()
+    view = await command_view(session, assignment.id, command_id=outcome.command.command_id)
+    return ReplicateNowOut(
+        outcome="requested" if outcome.issued is not None else "refused",
+        code=code,
+        message=message,
+        command=replication_command_to_out(view),
+    )
 
 
 @router.delete(

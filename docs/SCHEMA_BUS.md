@@ -44,8 +44,11 @@ keeps the registry tables; identifiers are verbatim there and here.
     silently did not happen as "not yet" forever (archiver#171).
   - **`trigger` + `requested_by`** (archiver#653) — what started the occasion. `trigger` is
     `revision` (automatic: `issue_for_revision` on a new SourceRevision) or `manual` (**Replicate
-    now**: `issue_for_assignment`), held by `ck_replication_commands_trigger`. `requested_by` is
-    the clicking operator's `app_users.id` (`ON DELETE SET NULL`), set only on `manual` rows. Both
+    now**, or the API's: `issue_for_assignment`), held by `ck_replication_commands_trigger`.
+    `requested_by` is the clicking operator's `app_users.id`, or the calling key's owner
+    (`ON DELETE SET NULL`), set only on `manual` rows. **`requested_by_key`** (archiver#748) is
+    the key, `api_keys.id` (`ON DELETE SET NULL`): null on a click, so it tells the two apart
+    while the key exists. Contract: [REPLICATE_NOW.md](REPLICATE_NOW.md). Trigger and actor
     are written on **every** row an occasion produces, skips included — a refused click is still a
     manual occasion. **`trigger` NULL = a row written before #653**, read as unknown and never
     back-filled; `requested_by` cannot stand in for it, being NULL on automatic and old rows alike.

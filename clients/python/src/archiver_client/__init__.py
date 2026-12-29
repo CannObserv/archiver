@@ -25,6 +25,12 @@ from archiver_client.generated.models.field_error import FieldError
 from archiver_client.generated.models.identifier_type_out import IdentifierTypeOut
 from archiver_client.generated.models.info_item_identifier_out import InfoItemIdentifierOut
 from archiver_client.generated.models.info_item_out import InfoItemOut
+from archiver_client.generated.models.info_item_rep_spec_assigned_out import (
+    InfoItemRepSpecAssignedOut,
+)
+from archiver_client.generated.models.info_item_rep_spec_detail_out import (
+    InfoItemRepSpecDetailOut,
+)
 from archiver_client.generated.models.info_item_rep_spec_out import InfoItemRepSpecOut
 from archiver_client.generated.models.info_item_source_out import InfoItemSourceOut
 from archiver_client.generated.models.info_source_out import InfoSourceOut
@@ -39,6 +45,8 @@ from archiver_client.generated.models.page_retrieval_out import PageRetrievalOut
 from archiver_client.generated.models.processing_output_out import ProcessingOutputOut
 from archiver_client.generated.models.processing_request_out import ProcessingRequestOut
 from archiver_client.generated.models.rep_spec_out import RepSpecOut
+from archiver_client.generated.models.replicate_now_out import ReplicateNowOut
+from archiver_client.generated.models.replication_command_out import ReplicationCommandOut
 from archiver_client.generated.models.retrieval_out import RetrievalOut
 from archiver_client.generated.models.source_revision_out import SourceRevisionOut
 from archiver_client.tools import ValidationResult
@@ -60,6 +68,8 @@ __all__ = [
     "IdentifierTypeOut",
     "InfoItemIdentifierOut",
     "InfoItemOut",
+    "InfoItemRepSpecAssignedOut",
+    "InfoItemRepSpecDetailOut",
     "InfoItemRepSpecOut",
     "InfoItemSourceOut",
     "InfoSourceOut",
@@ -76,6 +86,8 @@ __all__ = [
     "ProcessingOutputOut",
     "ProcessingRequestOut",
     "RepSpecOut",
+    "ReplicateNowOut",
+    "ReplicationCommandOut",
     "RetrievalOut",
     "ServerError",
     "SourceRevisionOut",

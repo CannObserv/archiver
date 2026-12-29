@@ -93,7 +93,7 @@ from any section's partial, so a fix in the Watcher or Fields section clears it 
      - the state badge;
      - the producer's `reason` for a failure, or Archiver's local one for a skip (`detail` on the `title`);
      - then the revision it sent (linked to its page), the `command_id`, and when it closed;
-     - and what started it: `automatic` (`trigger='revision'`) or `manual` (Replicate now). A row from before archiver#653 (`trigger` NULL) gets no note at all, so an old row never reads as either.
+     - and what started it: `automatic` (`trigger='revision'`) or `manual` (Replicate now, or the API's, archiver#748). A row from before archiver#653 (`trigger` NULL) gets no note at all, so an old row never reads as either.
 
      Skips are shown because a refusal living only in a log line reads "not replicated yet" forever. `public_url` is **read-only** (archiver#171; `PATCH …/public-url` retired): #170 gave it an automated writer, so an inline edit was silently clobbered by the next occasion.
    - *Add a destination* - `info_items/_rep_spec_picker.html` (`#ii-rep-spec-picker`; #308's id and routes, archiver#654). Three states, all carried in the block's re-fetch URL (`?add=1&spec=<id>`), so a sibling's event re-renders it as it was:

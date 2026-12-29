@@ -20,6 +20,7 @@ from src.api.schemas.processing_request import (
     ProcessInputOut,
 )
 from src.api.schemas.rep_spec import RepSpecOut
+from src.api.schemas.replication import ReplicationCommandOut
 from src.api.schemas.retrieval import RetrievalOut
 from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
 from src.core.models import (
@@ -38,6 +39,7 @@ from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
 from src.core.services.media_preservation import PreservationView
 from src.core.services.processing_requests import RequestView
+from src.core.services.replication_status import CommandView
 from src.core.services.retrievals import RetrievalView
 from src.core.services.revision_file import RevisionFile
 
@@ -166,6 +168,23 @@ def info_item_rep_spec_to_out(airs: InfoItemRepSpec) -> InfoItemRepSpecOut:
         activated_at=airs.activated_at,
         deactivated_at=airs.deactivated_at,
         public_url=airs.public_url,
+    )
+
+
+def replication_command_to_out(v: CommandView) -> ReplicationCommandOut:
+    """Serialise a replication command (archiver#748). Who asked is not in the API."""
+    c = v.command
+    return ReplicationCommandOut(
+        command_id=c.command_id,
+        state=c.state,
+        reason=c.reason,
+        detail=c.detail,
+        source_revision_id=str(c.source_revision_id),
+        captured_at=v.captured_at,
+        destination=c.destination,
+        public_url=c.public_url,
+        issued_at=c.issued_at,
+        closed_at=c.closed_at,
     )
 
 

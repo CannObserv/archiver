@@ -85,7 +85,8 @@ which calls the same core functions without these routes.
 | Get a RepSpec | `GET /rep-specs/{id}` | `get_rep_spec(id)` |
 | Update a RepSpec (name always; document only while draft) | `PATCH /rep-specs/{id}` | `update_rep_spec(id, name=None, document=None)` |
 | List RepSpecs (filter by provider, paginated) | `GET /rep-specs?provider=…&limit=&offset=` | `list_rep_specs(provider=None, limit=None, offset=None)` |
-| Assign a RepSpec | `POST /info-items/{id}/rep-spec-assignments` | `assign_rep_spec(info_item_id, rep_spec_id, activated_at=None)` |
+| Assign a RepSpec (copies nothing until the next version, unless `replicate_now`) | `POST /info-items/{id}/rep-spec-assignments` | `assign_rep_spec(info_item_id, rep_spec_id, *, activated_at=None, replicate_now=False)` |
+| Copy the current version now, and follow it (SDK 5.32.0, archiver#748): [REPLICATE_NOW.md](REPLICATE_NOW.md) | `POST …/rep-spec-assignments/{aid}/replicate`, `GET …/rep-spec-assignments/{aid}?command_id=` | `replicate_assignment(info_item_id, assignment_id, *, refresh=False)`, `get_rep_spec_assignment(info_item_id, assignment_id, *, command_id=None)` |
 | Deactivate an assignment | `DELETE /info-items/{id}/rep-spec-assignments/{aid}` | `deactivate_rep_spec_assignment(info_item_id, assignment_id)` |
 | Public-URL writeback | `PATCH /info-items/{id}/rep-spec-assignments/{aid}` | `set_public_url(info_item_id, assignment_id, public_url)` |
 | Replace an item's rep_fields bag | `PUT /info-items/{id}/rep-fields` | `set_rep_fields(info_item_id, rep_fields, allow_destination_change=False)` |
@@ -147,8 +148,7 @@ archiver#334 - judged before the bag, since no bag fixes it, and the same on `PO
 the dashboard picker; existing assignments and issuance are never re-judged),
 `code="rep_fields_incomplete"` (one error per missing
 `required_fields` key) or `code="rep_fields_unrenderable"` (path `/rep_fields`; the bag is present
-but cannot render `path_template`, e.g. `"WA LCB"` as a path segment - this was a 500 until
-archiver#301). A required `_slug` whose raw value slugs to nothing is the second kind wherever the
+but cannot render `path_template`, e.g. `"WA LCB"` as a path segment). A required `_slug` whose raw value slugs to nothing is the second kind wherever the
 bag is checked against a spec - here, `POST /info-items` and `PUT …/rep-fields` - and its message
 names the raw field: `org.title "!!!" slugs to nothing (org.title_slug)` (archiver#312); **409** `kind="conflict"` when the spec is already actively assigned to the item, with
 `data.existing_assignment_id` - deactivate it first. `POST /info-items` refuses the same spec listed
