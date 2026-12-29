@@ -305,10 +305,10 @@ async def test_align_inputs_are_the_uris_their_processing_facts_reported(session
     assert payload["extra_inputs"] == [{"uri": target_uri, "digest": "d" * 64}]
 
 
-async def test_a_default_align_request_is_sent_at_algorithm_version_3(session):
-    """co-core 0.60.0 sets ``ALIGN_ALGORITHM_VERSION`` to 3 (archiver#718).
+async def test_a_default_align_request_is_sent_at_algorithm_version_4(session):
+    """co-core 0.61.0 sets ``ALIGN_ALGORITHM_VERSION`` to 4 (archiver#741).
 
-    A spec that names no version is stored and sent at 3, and its fingerprint is no
+    A spec that names no version is stored and sent at 4, and its fingerprint is no
     earlier version's: an earlier result never answers it. The next bump changes this test.
     """
     await _envelope(session, "c" * 64)
@@ -319,14 +319,14 @@ async def test_a_default_align_request_is_sent_at_algorithm_version_3(session):
     )
 
     assert created
-    assert request.spec["algorithm_version"] == 3
+    assert request.spec["algorithm_version"] == 4
     [payload] = await _outbox(session)
-    assert payload["source_spec"]["algorithm_version"] == 3
+    assert payload["source_spec"]["algorithm_version"] == 4
     earlier = {
         AlignSpec.model_validate({**SEGMENTS, "algorithm_version": version}).fingerprint()
-        for version in (1, 2)
+        for version in (1, 2, 3)
     }
-    assert len(earlier) == 2
+    assert len(earlier) == 3
     assert request.spec_fingerprint not in earlier
 
 
