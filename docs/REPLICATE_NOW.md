@@ -110,6 +110,9 @@ The row records `trigger='manual'`, the key's owner in `requested_by` and the ke
 - **One command at a time.** `GET` reads the latest or a named one; there is no list. The
   dashboard's history shows them all.
 - **A repeated refusal writes a `skipped` row each time.** Don't poll `POST …/replicate`.
+- **A version that arrives during the assign isn't copied.** The two transactions can't see each
+  other, so `replicate_now` copies the version before it. The window is milliseconds, and any assign
+  has it. A later `…/replicate` copies the version that was missed.
 - **An archived item's version can still be copied**, as from the dashboard. Archiving stops the
   fetching, not a copy of what is already stored.
 - **A dashboard click doesn't wait for an API call** on the same assignment, so the two can issue one
