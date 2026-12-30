@@ -41,6 +41,7 @@ from src.core.services import (
     info_item_identifiers,
     info_item_lifecycle,
     info_item_tags,
+    item_status,
     media_preservation,
     notification_subscriptions,
     processing_requests,
@@ -230,7 +231,7 @@ async def list_info_items(
     if "q" in filters:
         where.append(item_list.search_where(filters["q"]))
     if "status" in filters:
-        where.append(item_list.status_expr() == filters["status"])
+        where.append(item_status.status_expr() == filters["status"])
     listed = item_list.list_select().where(*where)
     rows = list(
         (
@@ -273,7 +274,7 @@ async def list_info_items(
             "offset": page.offset,
             "filters": filters,
             "search": filters.get("q", ""),
-            "statuses": [(k, item_list.STATUS_LABELS[k]) for k in item_list.STATUS_KEYS],
+            "statuses": [(k, item_list.STATUS_LABELS[k]) for k in item_status.STATUS_KEYS],
             "status_labels": item_list.STATUS_LABELS,
             "status_badges": item_list.STATUS_BADGES,
             "sort_params": sort_params,
