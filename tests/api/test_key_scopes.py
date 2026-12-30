@@ -98,6 +98,7 @@ EXPECTED_SCOPES: dict[tuple[str, str], str] = {
     ("PATCH", f"{_S}/capture-policy"): CREATE,
     ("PATCH", f"{_S}/render"): CREATE,
     ("GET", f"{_S}/fetch-discontinuities"): READ,
+    ("GET", f"{_S}/revisions"): READ,
     # notification subscriptions
     ("GET", _N): READ,
     ("POST", _N): CREATE,

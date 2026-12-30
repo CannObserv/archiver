@@ -4,7 +4,7 @@ Descriptions appear in /openapi.json and are consumed by API clients and agents.
 Tests inspect model_json_schema() directly — no HTTP or DB required.
 """
 
-from src.api.schemas.info_item import InfoItemOut
+from src.api.schemas.info_item import InfoItemOut, InfoItemWatchOut
 from src.api.schemas.info_source import InfoSourceOut
 from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.replication import (
@@ -13,7 +13,7 @@ from src.api.schemas.replication import (
     ReplicationCommandOut,
 )
 from src.api.schemas.retrieval import RetrievalCreate, RetrievalOut
-from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
+from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut, SourceVersionOut
 
 
 def _fields_without_description(model_cls) -> list[str]:
@@ -43,6 +43,12 @@ def test_rep_spec_out_all_fields_have_descriptions():
 def test_source_revision_out_all_fields_have_descriptions():
     missing = _fields_without_description(SourceRevisionOut)
     assert missing == [], f"Fields missing descriptions in SourceRevisionOut: {missing}"
+
+
+def test_watch_and_version_all_fields_have_descriptions():
+    for model in (InfoItemWatchOut, SourceVersionOut):
+        missing = _fields_without_description(model)
+        assert missing == [], f"Fields missing descriptions in {model.__name__}: {missing}"
 
 
 def test_kept_file_out_all_fields_have_descriptions():

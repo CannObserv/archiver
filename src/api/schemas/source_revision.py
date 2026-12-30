@@ -150,6 +150,47 @@ class SourceRevisionOut(BaseModel):
     )
 
 
+class SourceVersionOut(BaseModel):
+    """One saved version of a source, in its list (archiver#745).
+
+    ``GET /source-revisions/{id}`` reads the rest. The temporary cache address is not
+    here: nothing outside the host can open it.
+    """
+
+    source_revision_id: str = Field(description="ULID identifying this version.")
+    info_source_id: str = Field(description="ULID of the InfoSource it was captured from.")
+    captured_at: datetime = Field(
+        description="When this version was first captured (UTC). A later return to it is not shown."
+    )
+    current: bool = Field(
+        description=(
+            "Whether this is what the source served when it was last fetched. True of one "
+            "version, and not always the newest: a page can change back to an older one."
+        )
+    )
+    content_fingerprint: str = Field(
+        description="`sha256:<64 hex chars>` of the extracted content, not of the raw file."
+    )
+    content_size_bytes: int | None = Field(
+        description="Size of the extracted content in bytes, if recorded."
+    )
+    content_media_type: str | None = Field(
+        description="MIME type of the extracted content, if recorded."
+    )
+    source_media_type: str | None = Field(
+        description="MIME type the site served, e.g. `application/pdf`, if recorded."
+    )
+    file: KeptFileOut | None = Field(
+        description="The raw file, once it is in the permanent store. Null until then."
+    )
+    public_urls: list[str] = Field(
+        description=(
+            "Every public address this version was copied to, first copied first; [] when it "
+            "never was. Includes copies made under an assignment that is now deactivated."
+        )
+    )
+
+
 class SourceRevisionCachePatch(BaseModel):
     """Request body for PATCH /source-revisions/{id}.
 

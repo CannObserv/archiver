@@ -20,10 +20,15 @@ from src.api.schemas.info_source import (
     InfoSourceRenderPatch,
 )
 from src.api.schemas.pagination import Page
+from src.api.schemas.source_revision import SourceVersionOut
 from src.api.schemas.types import ULIDStr
 from src.api.scopes import requires
-from src.api.serializers import fetch_discontinuity_to_out, info_source_to_out
-from src.core.models import FetchDiscontinuityRow, InfoSource
+from src.api.serializers import (
+    fetch_discontinuity_to_out,
+    info_source_to_out,
+    source_version_to_out,
+)
+from src.core.models import FetchDiscontinuityRow, InfoSource, SourceRevision
 from src.core.services.capture import set_capture_policy
 from src.core.services.fetch_discontinuity import Actor
 from src.core.services.registry_announcement import announce_for_info_source
@@ -35,6 +40,9 @@ from src.core.services.render_mode import (
     WaitNeedsBrowser,
     set_render,
 )
+from src.core.services.replication_issuance import latest_revision_for_source
+from src.core.services.replication_status import public_urls_by_revision
+from src.core.services.revision_file import load_revision_files
 from src.core.tools.create_info_source import (
     CreateInfoSourceError,
     InvalidSourceSpecError,
@@ -295,6 +303,64 @@ async def list_info_source_fetch_discontinuities(
     has_more = len(rows) > limit
     return Page[FetchDiscontinuityOut](
         items=[fetch_discontinuity_to_out(r) for r in rows[:limit]],
+        has_more=has_more,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/{info_source_id}/revisions",
+    response_model=Page[SourceVersionOut],
+    openapi_extra=requires("read"),
+)
+async def list_info_source_revisions(
+    info_source_id: ULIDStr,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    session: AsyncSession = Depends(get_db_session),
+) -> Page[SourceVersionOut]:
+    """List the source's saved versions, newest first (archiver#745).
+
+    Ordered by when each version was first captured. **The first isn't always what
+    the source serves now**: a page can change back to an older version, so read
+    ``current``. ``public_urls`` is where each version was copied to.
+    """
+    source_id = ULID.from_str(info_source_id)
+    if await session.get(InfoSource, source_id) is None:
+        raise_envelope(404, "lookup", "InfoSource not found")
+    rows = list(
+        (
+            await session.execute(
+                select(SourceRevision)
+                .where(SourceRevision.info_source_id == source_id)
+                .order_by(
+                    SourceRevision.captured_at.desc(), SourceRevision.source_revision_id.desc()
+                )
+                .offset(offset)
+                .limit(limit + 1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    ids = [r.source_revision_id for r in rows]
+    # Over the whole source, not the page: the current version can be on another one.
+    current = await latest_revision_for_source(session, source_id)
+    files = await load_revision_files(session, ids)
+    public_urls = await public_urls_by_revision(session, ids)
+    return Page[SourceVersionOut](
+        items=[
+            source_version_to_out(
+                r,
+                current=current is not None and r.source_revision_id == current.source_revision_id,
+                file=files.get(r.source_revision_id),
+                public_urls=public_urls.get(r.source_revision_id, []),
+            )
+            for r in rows
+        ],
         has_more=has_more,
         limit=limit,
         offset=offset,

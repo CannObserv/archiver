@@ -36,9 +36,14 @@ panel's own derivation, and ``tests/dashboard/test_item_list.py`` holds the two 
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Select, and_, case, exists, func, or_, select
+from sqlalchemy import Row, Select, and_, case, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from ulid import ULID
 
 from src.core.models import (
     Domain,
@@ -47,10 +52,13 @@ from src.core.models import (
     InfoSource,
     Retrieval,
     SourceRevision,
+    TemporalProfile,
     WatchStatus,
 )
+from src.core.services.cadence_resolution import ResolvedInterval, resolve_interval
 from src.core.services.registry_announcement import announceable_specs_clause
 from src.core.services.retrievals import STATE_ABANDONED, STATE_FAILED
+from src.core.url_canonicalization import canonicalize_url
 
 if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
@@ -146,3 +154,70 @@ def last_changed_expr() -> ColumnElement:
         .where(SourceRevision.info_source_id == InfoItemSource.info_source_id)
         .scalar_subquery()
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ItemWatch:
+    """An item's Status and the facts behind it.
+
+    ``interval`` is the one Archiver announces. ``reported`` is Watcher's last report,
+    ``None`` before the first; its ``applied_interval`` is the one Watcher runs.
+    """
+
+    status: str
+    interval: ResolvedInterval
+    reported: WatchStatus | None
+    last_changed_at: datetime | None
+
+
+def watch_select() -> Select:
+    """``(InfoItem, …)`` rows for :func:`watch_of`, one per item, over ``item_select``.
+
+    One statement for a filter on Status and the Status shown, so a row can't be
+    matched under one word and shown under another.
+    """
+    return item_select(
+        InfoItem,
+        status_expr().label("status"),
+        Domain,
+        TemporalProfile,
+        WatchStatus,
+        last_changed_expr().label("last_changed_at"),
+    ).outerjoin(TemporalProfile, TemporalProfile.info_item_id == InfoItem.info_item_id)
+
+
+def watch_of(row: Row) -> ItemWatch:
+    """The :class:`ItemWatch` in a ``watch_select`` row."""
+    return ItemWatch(
+        status=row.status,
+        interval=resolve_interval(
+            profile=row.TemporalProfile, item=row.InfoItem, domain=row.Domain
+        ),
+        reported=row.WatchStatus,
+        last_changed_at=row.last_changed_at,
+    )
+
+
+async def load_watches(session: AsyncSession, item_ids: Collection[ULID]) -> dict[ULID, ItemWatch]:
+    """Each item's :class:`ItemWatch`, in one query."""
+    if not item_ids:
+        return {}
+    rows = await session.execute(watch_select().where(InfoItem.info_item_id.in_(item_ids)))
+    return {row.InfoItem.info_item_id: watch_of(row) for row in rows}
+
+
+def watch_active_clause(active: bool) -> ColumnElement[bool]:
+    """Switched off (``False``), or not switched off.
+
+    NULL, "no opinion yet", counts as on, as ``status_expr`` counts it: an item created
+    without ``watch_active`` holds it, and Watcher checks that item.
+    """
+    return InfoItem.watch_active.is_(False) if not active else InfoItem.watch_active.is_not(False)
+
+
+def source_url_clause(url: str) -> ColumnElement[bool]:
+    """The active source's address is ``url``, as given or as ``canonicalize_url`` stores it.
+
+    Raises ValueError for a ``url`` with no scheme or host: no source can have it.
+    """
+    return InfoSource.url.in_({url, canonicalize_url(url)})
