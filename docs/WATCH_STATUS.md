@@ -84,6 +84,7 @@ each was **first** captured. An unknown source is a 404; one never captured is a
 - **No history of checks.** `watch` is the last report; Archiver keeps no earlier ones.
 - **A return to an old version has no date.** Only `current` shows it.
 - **`public_urls` covers saved versions, not preserved media**, which is in
-  [MEDIA.md](MEDIA.md)'s outputs. It lists addresses copied to and doesn't check they still answer.
+  [MEDIA.md](MEDIA.md)'s outputs. It lists addresses copied to and doesn't check they still answer. An
+  address written by hand (`PATCH …/rep-spec-assignments/{aid}`) names no version, so it's left out.
 - **`GET /tools/find-info-items` returns `watch` but no bindings**, as before: its
   `info_item_sources` is always empty. Read the item for its page.
