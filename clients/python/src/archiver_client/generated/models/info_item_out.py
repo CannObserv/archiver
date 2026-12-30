@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..models.info_item_out_watch_spec import InfoItemOutWatchSpec
     from ..models.info_item_rep_spec_out import InfoItemRepSpecOut
     from ..models.info_item_source_out import InfoItemSourceOut
+    from ..models.info_item_watch_out import InfoItemWatchOut
 
 
 T = TypeVar("T", bound="InfoItemOut")
@@ -57,6 +58,8 @@ class InfoItemOut:
             items/{id}/org.
         tags (list[str] | Unset): The item's tags (archiver#362), de-duplicated and sorted; [] when it has none. Case-
             sensitive. Written via PUT /info-items/{id}/tags. Never announced; read by the notification composer.
+        watch (InfoItemWatchOut | None | Unset): Whether the item is being checked and how that goes (archiver#745);
+            always set since archiver 4.74. `watch_active` is what was asked for; this is what Watcher reports.
         watch_active (bool | None | Unset): Whether the item is watched. True: Watcher checks it on its schedule. False:
             not watched, still registered. null means the registry has no opinion yet (not imported from Watcher). A sibling
             of watch_spec rather than a key inside it: a policy document shared across items could not carry it per item.
@@ -79,11 +82,13 @@ class InfoItemOut:
     org: InfoItemOrgOut | None | Unset = UNSET
     pm_org_id: None | str | Unset = UNSET
     tags: list[str] | Unset = UNSET
+    watch: InfoItemWatchOut | None | Unset = UNSET
     watch_active: bool | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.info_item_org_out import InfoItemOrgOut
+        from ..models.info_item_watch_out import InfoItemWatchOut
 
         created_at = self.created_at.isoformat()
 
@@ -156,6 +161,14 @@ class InfoItemOut:
         if not isinstance(self.tags, Unset):
             tags = self.tags
 
+        watch: dict[str, Any] | None | Unset
+        if isinstance(self.watch, Unset):
+            watch = UNSET
+        elif isinstance(self.watch, InfoItemWatchOut):
+            watch = self.watch.to_dict()
+        else:
+            watch = self.watch
+
         watch_active: bool | None | Unset
         if isinstance(self.watch_active, Unset):
             watch_active = UNSET
@@ -192,6 +205,8 @@ class InfoItemOut:
             field_dict["pm_org_id"] = pm_org_id
         if tags is not UNSET:
             field_dict["tags"] = tags
+        if watch is not UNSET:
+            field_dict["watch"] = watch
         if watch_active is not UNSET:
             field_dict["watch_active"] = watch_active
 
@@ -205,6 +220,7 @@ class InfoItemOut:
         from ..models.info_item_out_watch_spec import InfoItemOutWatchSpec
         from ..models.info_item_rep_spec_out import InfoItemRepSpecOut
         from ..models.info_item_source_out import InfoItemSourceOut
+        from ..models.info_item_watch_out import InfoItemWatchOut
 
         d = dict(src_dict)
         created_at = isoparse(d.pop("created_at"))
@@ -316,6 +332,23 @@ class InfoItemOut:
 
         tags = cast(list[str], d.pop("tags", UNSET))
 
+        def _parse_watch(data: object) -> InfoItemWatchOut | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                watch_type_0 = InfoItemWatchOut.from_dict(data)
+
+                return watch_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(InfoItemWatchOut | None | Unset, data)
+
+        watch = _parse_watch(d.pop("watch", UNSET))
+
         def _parse_watch_active(data: object) -> bool | None | Unset:
             if data is None:
                 return data
@@ -342,6 +375,7 @@ class InfoItemOut:
             org=org,
             pm_org_id=pm_org_id,
             tags=tags,
+            watch=watch,
             watch_active=watch_active,
         )
 

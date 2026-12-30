@@ -1624,6 +1624,17 @@
             "title": "Updated At",
             "type": "string"
           },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InfoItemWatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the item is being checked and how that goes (archiver#745); always set since archiver 4.74. `watch_active` is what was asked for; this is what Watcher reports."
+          },
           "watch_active": {
             "anyOf": [
               {
@@ -1977,6 +1988,18 @@
             "description": "True when deactivated_at is null (binding is currently active).",
             "title": "Is Active",
             "type": "boolean"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source's address; always set since archiver 4.74 (archiver#745).",
+            "title": "Url"
           }
         },
         "required": [
@@ -2020,6 +2043,182 @@
           "active"
         ],
         "title": "InfoItemWatchActivePut",
+        "type": "object"
+      },
+      "InfoItemWatchOut": {
+        "description": "How an item's watching goes (archiver#745): Status, and what it is read from.\n\nWhat Watcher last reported, as Archiver stored it. Reading it asks Watcher nothing.",
+        "properties": {
+          "applied_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether Watcher is checking it on a schedule. Null before its first report. Differs from `watch_active` while a change is on its way.",
+            "title": "Applied Active"
+          },
+          "applied_interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The interval Watcher last said it is using. Differs from `interval` while a change is on its way. Null before its first report, or on Watcher's default.",
+            "title": "Applied Interval"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Watcher says about its last check. An open vocabulary: only `ok` means healthy. Null or `unknown` means no check has finished. On an item that isn't being checked it is from its last fetch, which can be old: read `status` first.",
+            "title": "Health"
+          },
+          "health_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last check failed, e.g. `http_status`, if Watcher said. An open vocabulary: show it, don't branch on every value.",
+            "title": "Health Reason"
+          },
+          "health_status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the site answered with, when `health_reason` is `http_status`.",
+            "title": "Health Status Code"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The interval Archiver asks for, e.g. `1d`, wherever it was set. Null: none is set, and Watcher uses its own default.",
+            "title": "Interval"
+          },
+          "interval_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where `interval` was set: `profile` (the item's temporal profile), `item` (its `watch_spec`) or `domain` (its host's default). Null when `interval` is.",
+            "title": "Interval Source"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Watcher last tried to check it (UTC), whether or not that worked.",
+            "title": "Last Attempt At"
+          },
+          "last_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the newest version of its current source was first captured (UTC). A page that changes back to an earlier version doesn't move it. Null before the first.",
+            "title": "Last Changed At"
+          },
+          "last_full_fetch_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the site last sent the content itself (UTC).",
+            "title": "Last Full Fetch At"
+          },
+          "last_observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a check last succeeded (UTC), including one the site answered with \"not modified\".",
+            "title": "Last Observed At"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Watcher sent the report these come from (UTC). Null before the first.",
+            "title": "Reported At"
+          },
+          "status": {
+            "description": "One word, the dashboard's own. Being checked: `ok`; `unhealthy` (see `health`); `no_status`, Watcher has never reported on it; `unchecked`, Watcher has it and no check has finished. Not being checked: `not_watched`; `retrieval_failed`, not watched and its last retrieval failed; `not_watching`, nothing to fetch; `host_paused`; `host_archived`; `archived`. A later release may add one.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "applied_active",
+          "interval",
+          "interval_source",
+          "applied_interval",
+          "last_attempt_at",
+          "last_observed_at",
+          "last_full_fetch_at",
+          "last_changed_at",
+          "health",
+          "health_reason",
+          "health_status_code",
+          "reported_at"
+        ],
+        "title": "InfoItemWatchOut",
         "type": "object"
       },
       "InfoItemWatchSpecPut": {
@@ -3322,6 +3521,37 @@
           "offset"
         ],
         "title": "Page[RetrievalOut]",
+        "type": "object"
+      },
+      "Page_SourceVersionOut_": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SourceVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "has_more",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[SourceVersionOut]",
         "type": "object"
       },
       "PreviewExtractionRequest": {
@@ -4824,6 +5054,106 @@
         "title": "SourceRevisionOut",
         "type": "object"
       },
+      "SourceVersionOut": {
+        "description": "One saved version of a source, in its list (archiver#745).\n\n``GET /source-revisions/{id}`` reads the rest. The temporary cache address is not\nhere: nothing outside the host can open it.",
+        "properties": {
+          "captured_at": {
+            "description": "When this version was first captured (UTC). A later return to it is not shown.",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "content_fingerprint": {
+            "description": "`sha256:<64 hex chars>` of what the source's specs extract: the text, or under `raw_bytes` the file itself.",
+            "title": "Content Fingerprint",
+            "type": "string"
+          },
+          "content_media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MIME type of what the specs extract, if recorded.",
+            "title": "Content Media Type"
+          },
+          "content_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Size in bytes of what the specs extract, if recorded.",
+            "title": "Content Size Bytes"
+          },
+          "current": {
+            "description": "Whether this is what the source served when it was last fetched. True of one version, and not always the newest: a page can change back to an older one.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptFileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The raw file, once it is in the permanent store. Null until then."
+          },
+          "info_source_id": {
+            "description": "ULID of the InfoSource it was captured from.",
+            "title": "Info Source Id",
+            "type": "string"
+          },
+          "public_urls": {
+            "description": "Every public address this version was copied to, first copied first; [] when it never was. Includes copies made under an assignment that is now deactivated.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Public Urls",
+            "type": "array"
+          },
+          "source_media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MIME type the site served, e.g. `application/pdf`, if recorded.",
+            "title": "Source Media Type"
+          },
+          "source_revision_id": {
+            "description": "ULID identifying this version.",
+            "title": "Source Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_revision_id",
+          "info_source_id",
+          "captured_at",
+          "current",
+          "content_fingerprint",
+          "content_size_bytes",
+          "content_media_type",
+          "source_media_type",
+          "file",
+          "public_urls"
+        ],
+        "title": "SourceVersionOut",
+        "type": "object"
+      },
       "TemporalProfileOut": {
         "description": "An InfoItem's temporal profile, with the result it resolved to last.",
         "properties": {
@@ -5249,7 +5579,7 @@
   },
   "info": {
     "title": "archiver",
-    "version": "4.73.0"
+    "version": "4.74.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6189,7 +6519,7 @@
     },
     "/api/v1/info-items": {
       "get": {
-        "description": "List InfoItems with offset pagination, including active sources and rep_spec assignments.\n\n``has_more`` is derived via a ``limit+1`` probe; no total count is computed.\nActive ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are\nbatch-loaded in additional queries (not N+1).\n\n``identifier_type`` + ``identifier_value`` (both or neither) is the lookup\n(archiver#661): a one-item type such as ``co_ulid`` answers with its one\nholder or none; a repeatable type, every holder.",
+        "description": "List InfoItems with offset pagination, including active sources and rep_spec assignments.\n\n``has_more`` is derived via a ``limit+1`` probe; no total count is computed.\nActive ``info_item_sources``, ``info_item_rep_specs`` and ``identifiers`` are\nbatch-loaded in additional queries (not N+1).\n\n``identifier_type`` + ``identifier_value`` (both or neither) is the lookup\n(archiver#661): a one-item type such as ``co_ulid`` answers with its one\nholder or none; a repeatable type, every holder.\n\n``url`` and ``domain_name`` read each item's active source, and every filter\ncombines with the others: the pages on one site that are failing are\n``?domain_name=\u2026&status=unhealthy`` (archiver#745).",
         "operationId": "list_info_items_api_v1_info_items_get",
         "parameters": [
           {
@@ -6270,6 +6600,92 @@
               ],
               "description": "With identifier_type: the value, matched exactly (no trimming or case-folding).",
               "title": "Identifier Value"
+            }
+          },
+          {
+            "description": "Only items whose current source has this address (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment, single slashes. One with no scheme or host is a 422.",
+            "in": "query",
+            "name": "url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only items whose current source has this address (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment, single slashes. One with no scheme or host is a 422.",
+              "title": "Url"
+            }
+          },
+          {
+            "description": "Only items whose current source is on this host (archiver#745), in any case. The exact host: `www.` is a different one.",
+            "in": "query",
+            "name": "domain_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only items whose current source is on this host (archiver#745), in any case. The exact host: `www.` is a different one.",
+              "title": "Domain Name"
+            }
+          },
+          {
+            "description": "When false, only items switched off; when true, all the others (archiver#745), including one whose `watch_active` is null, which Watcher checks. It is what was asked for: an archived item, or one on a suspended host, keeps its own. Use `status` for how it is going.",
+            "in": "query",
+            "name": "watch_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "When false, only items switched off; when true, all the others (archiver#745), including one whose `watch_active` is null, which Watcher checks. It is what was asked for: an archived item, or one on a suspended host, keeps its own. Use `status` for how it is going.",
+              "title": "Watch Active"
+            }
+          },
+          {
+            "description": "Only items whose `watch.status` is this (archiver#745).",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unhealthy",
+                    "retrieval_failed",
+                    "no_status",
+                    "unchecked",
+                    "not_watching",
+                    "not_watched",
+                    "host_paused",
+                    "host_archived",
+                    "archived",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only items whose `watch.status` is this (archiver#745).",
+              "title": "Status"
             }
           }
         ],
@@ -10450,6 +10866,139 @@
           "info-sources"
         ],
         "x-api-key-scope": "create"
+      }
+    },
+    "/api/v1/info-sources/{info_source_id}/revisions": {
+      "get": {
+        "description": "List the source's saved versions, newest first (archiver#745).\n\nOrdered by when each version was first captured. **The first isn't always what\nthe source serves now**: a page can change back to an older version, so read\n``current``. ``public_urls`` is where each version was copied to.",
+        "operationId": "list_info_source_revisions_api_v1_info_sources__info_source_id__revisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "info_source_id",
+            "required": true,
+            "schema": {
+              "title": "Info Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SourceVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Bad request (envelope)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Auth required (envelope)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Forbidden (envelope): no X-API-Key, or the key's scope is below the operation's x-api-key-scope, when data names required_scope and key_scope."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Not found (envelope)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Conflict (envelope)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Validation failed (envelope)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeResponse"
+                }
+              }
+            },
+            "description": "Internal error (envelope)."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "List Info Source Revisions",
+        "tags": [
+          "info-sources"
+        ],
+        "x-api-key-scope": "read"
       }
     },
     "/api/v1/info-sources/{info_source_id}/source-specs": {

@@ -131,7 +131,7 @@ each route.
   - **Last Changed**: the active source's latest `captured_at`. Until #649 this column was titled "Observed".
 - **Sort order:** the default is Last Observed, newest first, with no params in the URL. Missing values sort last both ways, and ties break on `info_item_id`.
 - **Times** are UTC `%Y-%m-%d %H:%M`, `-` when missing.
-- **One query** (`src/dashboard/item_list.py`): every join is to-one, so search, filter, sort and paging all happen in SQL.
+- **One query** (`src/dashboard/item_list.py`, over `src/core/services/item_status.py`'s joins): every join is to-one, so search, filter, sort and paging all happen in SQL.
 
 **GET `/dashboard/info-items/new`** - 301 redirect to `/dashboard/register`.
 

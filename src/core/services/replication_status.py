@@ -16,7 +16,7 @@ Read-only and commit-free: a projection for a template or an API body, not a wri
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
 from src.core.models import ReplicationCommand, SourceRevision
+from src.core.services.replication_issuance import STATE_COMPLETE
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,3 +160,32 @@ async def commands_before(
         .limit(limit)
     )
     return list(result.scalars())
+
+
+async def public_urls_by_revision(
+    session: AsyncSession, revision_ids: Collection[ULID]
+) -> dict[ULID, list[str]]:
+    """Where each version's copies are, first copied first; one never copied is absent.
+
+    From the ``complete`` commands, never ``info_item_rep_specs.public_url``: that column
+    belongs to the assignment's newest command, which can be another version's. A
+    deactivated assignment's copy is still public, so it counts. A repeat to the same
+    address is one copy.
+    """
+    if not revision_ids:
+        return {}
+    rows = await session.execute(
+        select(ReplicationCommand.source_revision_id, ReplicationCommand.public_url)
+        .where(
+            ReplicationCommand.source_revision_id.in_(revision_ids),
+            ReplicationCommand.state == STATE_COMPLETE,
+            ReplicationCommand.public_url.is_not(None),
+        )
+        .order_by(ReplicationCommand.issued_at, ReplicationCommand.command_id)
+    )
+    urls: dict[ULID, list[str]] = {}
+    for revision_id, url in rows:
+        found = urls.setdefault(revision_id, [])
+        if url not in found:
+            found.append(url)
+    return urls

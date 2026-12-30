@@ -1,9 +1,9 @@
 """Local cache of ``info.watch-status`` — Watcher's reported scheduler state.
 
 One row per InfoItem, last-write-wins in stream order (archiver#151). The
-watched-item panel renders from this table instead of a synchronous SDK call;
-a stale or absent row degrades the panel and must never fail a mutation, a
-route, or a publish.
+watched-item panel and the API's ``watch`` (archiver#745) read this table instead of
+making a synchronous SDK call; a stale or absent row degrades them and must never
+fail a mutation, a route, or a publish.
 
 Every value here is **reported by Watcher, not locally verified** — if Watcher
 stamps it wrongly, the cache records it wrongly. The producer coalesces

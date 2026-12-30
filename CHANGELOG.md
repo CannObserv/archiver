@@ -20,6 +20,16 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.74.0 (2026-12-30)
+
+[both] **See whether an item is being checked, and what versions are saved, over the API** (archiver#745). Only the dashboard showed either. Read-only, from data already stored; no migration, no call to Watcher. **SDK 5.33.0.** Contract: [docs/WATCH_STATUS.md](docs/WATCH_STATUS.md).
+
+- **Every item has `watch`**, on every route that returns one: `status` (the dashboard's word, computed by the same code), the interval asked for, where it was set and the one Watcher is using, when it was last checked, read and changed, and `health` with its reason. **Only `ok` means healthy.** `no_status` is "not picked up yet"; `unchecked` is "no check has finished".
+- **`GET /info-items` takes `url`, `domain_name`, `watch_active` and `status`.** They combine: `?domain_name=…&status=unhealthy` is the failing pages on one site. `watch_active=true` includes items whose `watch_active` is null, which Watcher checks.
+- **`GET /info-sources/{id}/revisions`** (`read`): the source's saved versions, newest first, each with its kept `file` and every `public_urls` it was copied to. `current` marks what the page serves now, which isn't always the newest.
+- **`url` on each entry of `info_item_sources`**, and on the routes that add, swap or remove one.
+- **SDK:** the four filters on `list_info_items`, the new `list_source_revisions`, and `InfoItemWatchOut`, `SourceVersionOut` and `PageSourceVersionOut`. The README's create and `post_source_revision` examples now run.
+
 ## v4.73.0 (2026-12-29)
 
 [both] **Save an item's current version now, over the API** (archiver#748). Assigning a RepSpec copies only the *next* version, so a page that never changed was never saved; only the dashboard's Replicate now could copy the version already stored. Migration `748a1c6e5d20` adds the nullable `replication_commands.requested_by_key`, expand-only. **SDK 5.32.0.** Contract: [docs/REPLICATE_NOW.md](docs/REPLICATE_NOW.md).

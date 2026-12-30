@@ -120,6 +120,9 @@ from archiver_client.generated.api.info_sources import (
     list_info_source_fetch_discontinuities_api_v1_info_sources_info_source_id_fetch_discontinuities_get as _list_fetch_discontinuities,
 )
 from archiver_client.generated.api.info_sources import (
+    list_info_source_revisions_api_v1_info_sources_info_source_id_revisions_get as _list_source_revisions,
+)
+from archiver_client.generated.api.info_sources import (
     list_info_sources_api_v1_info_sources_get as _list_info_sources,
 )
 from archiver_client.generated.api.info_sources import (
@@ -286,6 +289,7 @@ from archiver_client.generated.models.page_notification_subscription_out import 
 )
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
 from archiver_client.generated.models.page_retrieval_out import PageRetrievalOut
+from archiver_client.generated.models.page_source_version_out import PageSourceVersionOut
 from archiver_client.generated.models.processing_request_create import ProcessingRequestCreate
 from archiver_client.generated.models.processing_request_create_processor import (
     ProcessingRequestCreateProcessor,
@@ -471,8 +475,18 @@ class ArchiverClient:
         archived: bool | None = None,
         identifier_type: str | None = None,
         identifier_value: str | None = None,
+        url: str | None = None,
+        domain_name: str | None = None,
+        watch_active: bool | None = None,
+        status: str | None = None,
     ) -> PageInfoItemOut:
         """List InfoItems as a paginated envelope.
+
+        Four filters (5.33.0, archiver#745) combine with the rest: ``url`` and
+        ``domain_name`` match each item's current source; ``watch_active=False``
+        keeps items switched off, ``True`` all the others; ``status`` is a
+        ``watch.status`` key, such as ``"unhealthy"``. An unknown ``status``, or a
+        ``url`` with no scheme or host, raises ``ValidationError``.
 
         ``identifier_type`` + ``identifier_value`` (5.24.0, archiver#661), both
         or neither, narrow it to the items holding that identifier; an unknown
@@ -491,6 +505,12 @@ class ArchiverClient:
             archived=UNSET if archived is None else archived,
             identifier_type=UNSET if identifier_type is None else identifier_type,
             identifier_value=UNSET if identifier_value is None else identifier_value,
+            url_query=UNSET if url is None else url,
+            domain_name=UNSET if domain_name is None else domain_name,
+            watch_active=UNSET if watch_active is None else watch_active,
+            # The plain string: the server refuses an unknown key, and a newer
+            # server's key still works from this SDK.
+            status=UNSET if status is None else status,
         )
         return _unwrap(response)
 
@@ -1252,6 +1272,24 @@ class ArchiverClient:
         ``limit``/``offset`` are forwarded when set. Raises ``NotFound``.
         """
         response = await _list_fetch_discontinuities.asyncio_detailed(
+            client=self._gen_client,
+            info_source_id=info_source_id,
+            limit=UNSET if limit is None else limit,
+            offset=UNSET if offset is None else offset,
+        )
+        return _unwrap(response)
+
+    async def list_source_revisions(
+        self, info_source_id: str, *, limit: int | None = None, offset: int | None = None
+    ) -> PageSourceVersionOut:
+        """List an InfoSource's saved versions, newest first (archiver#745, 5.33.0).
+
+        Each has its capture date, its kept ``file`` and the ``public_urls`` it was
+        copied to. The first isn't always what the page serves now, because a page
+        can change back: read ``current``. ``limit`` and ``offset`` default to the
+        server's (100, 0; at most 500). ``NotFound`` for no source.
+        """
+        response = await _list_source_revisions.asyncio_detailed(
             client=self._gen_client,
             info_source_id=info_source_id,
             limit=UNSET if limit is None else limit,

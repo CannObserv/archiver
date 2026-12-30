@@ -124,7 +124,7 @@ The Information Items list (PAGES.md) shows one **Status** word per item (archiv
 4. `no status`: the panel's `no_status`.
 5. Health: `ok`; `not checked yet` for NULL or `unknown`; any other token is not healthy and shows verbatim (`error`).
 
-Drift and pending badges stay on this page. `src/dashboard/item_list.py` holds the ladder in SQL and over `build_watch_context`'s output (plus the latest retrieval), with its sort rank; `tests/dashboard/test_item_list.py` holds the two equal.
+Drift and pending badges stay on this page. `src/core/services/item_status.py` holds the ladder in SQL, and the API reads it too ([WATCH_STATUS.md](WATCH_STATUS.md), archiver#745). `src/dashboard/item_list.py` holds it over `build_watch_context`'s output (plus the latest retrieval), with the labels and sort rank; `tests/dashboard/test_item_list.py` holds the two equal.
 
 ## Partial templates and swap targets
 

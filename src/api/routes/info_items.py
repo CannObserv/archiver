@@ -1,10 +1,10 @@
 """InfoItem CRUD + sub-resource assignment endpoints."""
 
 from datetime import UTC, datetime
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ulid import ULID
 
@@ -69,6 +69,16 @@ from src.core.services.info_item_identifiers import (
     IdentifierNotFoundError,
     IdentifierTakenError,
     UnknownIdentifierTypeError,
+)
+from src.core.services.item_status import (
+    STATUS_KEYS,
+    ItemWatch,
+    load_watches,
+    source_url_clause,
+    status_expr,
+    watch_active_clause,
+    watch_of,
+    watch_select,
 )
 from src.core.services.registry_announcement import (
     announce_info_item,
@@ -331,7 +341,7 @@ async def create_info_item(
     except IdentifierError as e:
         _raise_identifier_refusal(e)
 
-    new_sources: list[InfoItemSource] = []
+    new_sources: list[tuple[InfoItemSource, str]] = []
     if info_source is not None:
         # Both rows were flushed above, so the tool's refusals cannot fire here.
         binding = await bind_info_source(
@@ -339,7 +349,7 @@ async def create_info_item(
             info_item_id=item.info_item_id,
             info_source_id=info_source.info_source_id,
         )
-        new_sources.append(binding)
+        new_sources.append((binding, info_source.url))
 
     # --- 4. Insert InfoItemRepSpec rows ---
     new_rep_specs: list[InfoItemRepSpec] = []
@@ -367,6 +377,7 @@ async def create_info_item(
         base_url=public_base_url(),
         org=org_row,
         identifiers=new_identifiers,
+        watch=await _watch_of(session, item),
     )
 
 
@@ -396,6 +407,36 @@ async def list_info_items(
             "With identifier_type: the value, matched exactly (no trimming or case-folding)."
         ),
     ),
+    url: str | None = Query(
+        default=None,
+        min_length=1,
+        description=(
+            "Only items whose current source has this address (archiver#745), as given or in "
+            "the form Archiver stores: lowercase host, no fragment, single slashes. One with "
+            "no scheme or host is a 422."
+        ),
+    ),
+    domain_name: str | None = Query(
+        default=None,
+        min_length=1,
+        description=(
+            "Only items whose current source is on this host (archiver#745), in any case. "
+            "The exact host: `www.` is a different one."
+        ),
+    ),
+    watch_active: bool | None = Query(
+        default=None,
+        description=(
+            "When false, only items switched off; when true, all the others (archiver#745), "
+            "including one whose `watch_active` is null, which Watcher checks. It is what was "
+            "asked for: an archived item, or one on a suspended host, keeps its own. Use "
+            "`status` for how it is going."
+        ),
+    ),
+    status: Literal[STATUS_KEYS] | None = Query(
+        default=None,
+        description="Only items whose `watch.status` is this (archiver#745).",
+    ),
     session: AsyncSession = Depends(get_db_session),
 ) -> Page[InfoItemOut]:
     """List InfoItems with offset pagination, including active sources and rep_spec assignments.
@@ -407,8 +448,12 @@ async def list_info_items(
     ``identifier_type`` + ``identifier_value`` (both or neither) is the lookup
     (archiver#661): a one-item type such as ``co_ulid`` answers with its one
     holder or none; a repeatable type, every holder.
+
+    ``url`` and ``domain_name`` read each item's active source, and every filter
+    combines with the others: the pages on one site that are failing are
+    ``?domain_name=…&status=unhealthy`` (archiver#745).
     """
-    stmt = select(InfoItem)
+    stmt = watch_select()
     if (identifier_type is None) != (identifier_value is None):
         missing = "identifier_value" if identifier_value is None else "identifier_type"
         raise_422(
@@ -429,28 +474,37 @@ async def list_info_items(
         stmt = stmt.where(InfoItem.archived_at.is_not(None))
     elif archived is False:
         stmt = stmt.where(InfoItem.archived_at.is_(None))
+    if url is not None:
+        try:
+            stmt = stmt.where(source_url_clause(url))
+        except ValueError as e:
+            raise_422(
+                "invalid url",
+                errors=[FieldError(path="/url", message=str(e), code="invalid_url")],
+                source_exc=e,
+            )
+    if domain_name is not None:
+        stmt = stmt.where(InfoSource.domain_name == domain_name.lower())
+    if watch_active is not None:
+        stmt = stmt.where(watch_active_clause(watch_active))
+    if status is not None:
+        stmt = stmt.where(status_expr() == status)
     stmt = stmt.order_by(InfoItem.created_at, InfoItem.info_item_id).offset(offset).limit(limit + 1)
-    rows = list((await session.execute(stmt)).scalars().all())
-    has_more = len(rows) > limit
-    rows = rows[:limit]
+    listed = list((await session.execute(stmt)).all())
+    has_more = len(listed) > limit
+    listed = listed[:limit]
+    rows = [row.InfoItem for row in listed]
 
     item_ids = [r.info_item_id for r in rows]
 
-    sources_rows = (
-        (
-            await session.execute(
-                select(InfoItemSource).where(
-                    InfoItemSource.info_item_id.in_(item_ids),
-                    InfoItemSource.deactivated_at.is_(None),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
     sources_by_item: dict = {}
-    for s in sources_rows:
-        sources_by_item.setdefault(s.info_item_id, []).append(s)
+    for s, source_url in await session.execute(
+        _bindings_with_url().where(
+            InfoItemSource.info_item_id.in_(item_ids),
+            InfoItemSource.deactivated_at.is_(None),
+        )
+    ):
+        sources_by_item.setdefault(s.info_item_id, []).append((s, source_url))
 
     rep_specs_rows = (
         (
@@ -480,8 +534,9 @@ async def list_info_items(
                 base_url=public_base_url(),
                 org=orgs.get(item.pm_org_id) if item.pm_org_id else None,
                 identifiers=identifiers.get(item.info_item_id, []),
+                watch=watch_of(row),
             )
-            for item in rows
+            for row, item in zip(listed, rows)
         ],
         has_more=has_more,
         limit=limit,
@@ -507,19 +562,20 @@ async def get_info_item(
     Pass ``include_deactivated=true`` to also include previous primaries and other
     deactivated source bindings in ``info_item_sources``, one per tenure, oldest first.
     """
-    result = await session.execute(select(InfoItem).where(InfoItem.info_item_id == info_item_id))
-    item = result.scalar_one_or_none()
-    if item is None:
+    result = await session.execute(watch_select().where(InfoItem.info_item_id == info_item_id))
+    row = result.one_or_none()
+    if row is None:
         raise_envelope(404, "lookup", "InfoItem not found")
+    item = row.InfoItem
     # Oldest tenure first: ``id`` is minted at creation (archiver#392).
     sources_q = (
-        select(InfoItemSource)
+        _bindings_with_url()
         .where(InfoItemSource.info_item_id == item.info_item_id)
         .order_by(InfoItemSource.id)
     )
     if not include_deactivated:
         sources_q = sources_q.where(InfoItemSource.deactivated_at.is_(None))
-    sources = list((await session.execute(sources_q)).scalars().all())
+    sources = (await session.execute(sources_q)).tuples().all()
     rep_specs = list(
         (
             await session.execute(
@@ -539,6 +595,7 @@ async def get_info_item(
         base_url=public_base_url(),
         org=await _org_row(session, item),
         identifiers=await _identifiers_of(session, item),
+        watch=watch_of(row),
     )
 
 
@@ -620,7 +677,7 @@ async def add_info_source(
     await announce_info_item(session, item_ulid)
     await session.commit()
 
-    return info_item_source_to_out(binding)
+    return await _binding_out(session, binding)
 
 
 @router.delete(
@@ -678,7 +735,7 @@ async def deactivate_info_source_binding(
     # leave the consumer fetching the retired URL until the next mutation.
     await announce_info_item(session, item_ulid)
     await session.commit()
-    return info_item_source_to_out(binding)
+    return await _binding_out(session, binding)
 
 
 @router.put(
@@ -724,7 +781,7 @@ async def put_primary_source(
         await session.commit()
     if result.previous_info_source_id is None:
         response.status_code = 201
-    return info_item_source_to_out(result.binding)
+    return await _binding_out(session, result.binding)
 
 
 @router.post(
@@ -973,16 +1030,16 @@ async def _item_out_with_active_relations(session: AsyncSession, item: InfoItem)
     Shared by every route that answers with a whole InfoItem after mutating one
     field, so the three response bodies cannot drift apart.
     """
-    sources = list(
+    sources = (
         (
             await session.execute(
-                select(InfoItemSource).where(
+                _bindings_with_url().where(
                     InfoItemSource.info_item_id == item.info_item_id,
                     InfoItemSource.deactivated_at.is_(None),
                 )
             )
         )
-        .scalars()
+        .tuples()
         .all()
     )
     rep_specs = list(
@@ -1004,7 +1061,26 @@ async def _item_out_with_active_relations(session: AsyncSession, item: InfoItem)
         base_url=public_base_url(),
         org=await _org_row(session, item),
         identifiers=await _identifiers_of(session, item),
+        watch=await _watch_of(session, item),
     )
+
+
+def _bindings_with_url() -> Select[tuple[InfoItemSource, str]]:
+    """Each binding with its InfoSource's address, as ``info_item_to_out`` takes them."""
+    return select(InfoItemSource, InfoSource.url).join(
+        InfoSource, InfoSource.info_source_id == InfoItemSource.info_source_id
+    )
+
+
+async def _binding_out(session: AsyncSession, binding: InfoItemSource) -> InfoItemSourceOut:
+    """One binding, for a route that answers with only that."""
+    source = await session.get_one(InfoSource, binding.info_source_id)
+    return info_item_source_to_out(binding, source.url)
+
+
+async def _watch_of(session: AsyncSession, item: InfoItem) -> ItemWatch:
+    """The item's Status and what it is read from (archiver#745), as stored now."""
+    return (await load_watches(session, [item.info_item_id]))[item.info_item_id]
 
 
 async def _org_row(session: AsyncSession, item: InfoItem) -> PmOrganization | None:

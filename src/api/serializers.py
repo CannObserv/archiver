@@ -4,12 +4,15 @@ Lifted out of route files when more than one route module needs the same
 mapping (e.g. ``tools.find-info-items`` reuses ``info-items``' serialiser).
 """
 
+from collections.abc import Sequence
+
 from src.api.schemas.identifier import IdentifierTypeOut, InfoItemIdentifierOut
 from src.api.schemas.info_item import (
     InfoItemOrgOut,
     InfoItemOut,
     InfoItemRepSpecOut,
     InfoItemSourceOut,
+    InfoItemWatchOut,
 )
 from src.api.schemas.info_source import FetchDiscontinuityOut, InfoSourceOut
 from src.api.schemas.media_preservation import MediaOutputOut, MediaPreservationOut
@@ -22,7 +25,7 @@ from src.api.schemas.processing_request import (
 from src.api.schemas.rep_spec import RepSpecOut
 from src.api.schemas.replication import ReplicationCommandOut
 from src.api.schemas.retrieval import RetrievalOut
-from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut
+from src.api.schemas.source_revision import KeptFileOut, SourceRevisionOut, SourceVersionOut
 from src.core.models import (
     FetchDiscontinuityRow,
     IdentifierType,
@@ -37,6 +40,7 @@ from src.core.models import (
 )
 from src.core.public_base_url import item_page_url
 from src.core.services.info_item_identifiers import IdentifierRow
+from src.core.services.item_status import ItemWatch
 from src.core.services.media_preservation import PreservationView
 from src.core.services.processing_requests import RequestView
 from src.core.services.replication_status import CommandView
@@ -149,11 +153,12 @@ def _media_output_to_out(name: str, row: MediaOutput | None) -> MediaOutputOut:
     )
 
 
-def info_item_source_to_out(src: InfoItemSource) -> InfoItemSourceOut:
-    """Serialise an InfoItemSource ORM row."""
+def info_item_source_to_out(src: InfoItemSource, url: str) -> InfoItemSourceOut:
+    """Serialise an InfoItemSource ORM row; ``url`` is its InfoSource's."""
     return InfoItemSourceOut(
         id=str(src.id),
         info_source_id=str(src.info_source_id),
+        url=url,
         is_active=src.deactivated_at is None,
         created_at=src.created_at,
         deactivated_at=src.deactivated_at,
@@ -253,6 +258,24 @@ def source_revision_to_out(rev: SourceRevision, file: RevisionFile | None) -> So
     )
 
 
+def source_version_to_out(
+    rev: SourceRevision, *, current: bool, file: RevisionFile | None, public_urls: list[str]
+) -> SourceVersionOut:
+    """Serialise a SourceRevision as one of its source's versions (archiver#745)."""
+    return SourceVersionOut(
+        source_revision_id=str(rev.source_revision_id),
+        info_source_id=str(rev.info_source_id),
+        captured_at=rev.captured_at,
+        current=current,
+        content_fingerprint=rev.content_fingerprint,
+        content_size_bytes=rev.content_size_bytes,
+        content_media_type=rev.content_media_type,
+        source_media_type=rev.source_media_type,
+        file=None if file is None else kept_file_to_out(file),
+        public_urls=public_urls,
+    )
+
+
 def rep_spec_to_out(spec: RepSpec) -> RepSpecOut:
     """Serialise a RepSpec ORM row."""
     return RepSpecOut(
@@ -283,23 +306,47 @@ def pm_organization_to_out(org: PmOrganization) -> InfoItemOrgOut:
     )
 
 
+def item_watch_to_out(watch: ItemWatch) -> InfoItemWatchOut:
+    """Serialise an item's Status and what it is read from (archiver#745)."""
+    reported = watch.reported
+    return InfoItemWatchOut(
+        status=watch.status,
+        applied_active=reported.applied_active if reported else None,
+        interval=watch.interval.interval,
+        interval_source=watch.interval.tier,
+        applied_interval=reported.applied_interval if reported else None,
+        last_attempt_at=reported.last_attempt_at if reported else None,
+        last_observed_at=reported.last_observed_at if reported else None,
+        last_full_fetch_at=reported.last_full_fetch_at if reported else None,
+        last_changed_at=watch.last_changed_at,
+        health=reported.health if reported else None,
+        health_reason=reported.health_reason if reported else None,
+        health_status_code=reported.health_status_code if reported else None,
+        reported_at=reported.occurred_at if reported else None,
+    )
+
+
 def info_item_to_out(
     item: InfoItem,
-    sources: list[InfoItemSource] | None = None,
+    sources: Sequence[tuple[InfoItemSource, str]] = (),
     rep_specs: list[InfoItemRepSpec] | None = None,
     base_url: str | None = None,
     org: PmOrganization | None = None,
     *,
     identifiers: list[IdentifierRow],
+    watch: ItemWatch,
 ) -> InfoItemOut:
     """Serialise an InfoItem ORM row with optional related rows.
 
     ``base_url`` is :func:`~src.core.public_base_url.public_base_url`'s origin.
 
+    ``sources`` pairs each binding with its InfoSource's ``url``.
+
     ``org`` is the item's ``pm_organizations`` row; the caller loads it.
 
     ``identifiers`` is required, so no route can answer with an item and
     silently drop them (archiver#661): ``identifiers_for`` loads a page's at once.
+    So is ``watch`` (archiver#745), from ``item_status``.
     """
     item_id = str(item.info_item_id)
     dashboard_url = item_page_url(base_url, item_id) if base_url else None
@@ -313,12 +360,13 @@ def info_item_to_out(
         org=pm_organization_to_out(org) if org is not None else None,
         watch_spec=item.watch_spec,
         watch_active=item.watch_active,
+        watch=item_watch_to_out(watch),
         archived_at=item.archived_at,
         tags=list(item.tags or []),
         identifiers=[info_item_identifier_to_out(r) for r in identifiers],
         created_at=item.created_at,
         updated_at=item.updated_at,
-        info_item_sources=[info_item_source_to_out(s) for s in (sources or [])],
+        info_item_sources=[info_item_source_to_out(s, url) for s, url in sources],
         info_item_rep_specs=[info_item_rep_spec_to_out(r) for r in (rep_specs or [])],
         dashboard_url=dashboard_url,
     )

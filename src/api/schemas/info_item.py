@@ -253,6 +253,11 @@ class InfoItemSourceOut(BaseModel):
         ),
     )
     info_source_id: str
+    # Optional for the same reason: archiver 4.74 is the first to send it.
+    url: str | None = Field(
+        default=None,
+        description="The source's address; always set since archiver 4.74 (archiver#745).",
+    )
     is_active: bool = Field(
         description="True when deactivated_at is null (binding is currently active)."
     )
@@ -303,6 +308,85 @@ class InfoItemOrgOut(BaseModel):
     checked_at: datetime = Field(description="When archiver last got an answer about the org.")
 
 
+class InfoItemWatchOut(BaseModel):
+    """How an item's watching goes (archiver#745): Status, and what it is read from.
+
+    What Watcher last reported, as Archiver stored it. Reading it asks Watcher nothing.
+    """
+
+    # A plain str: the wire-vocabulary rule, so an older SDK reads a newer server's key.
+    status: str = Field(
+        description=(
+            "One word, the dashboard's own. Being checked: `ok`; `unhealthy` (see `health`); "
+            "`no_status`, Watcher has never reported on it; `unchecked`, Watcher has it and no "
+            "check has finished. Not being checked: `not_watched`; `retrieval_failed`, not "
+            "watched and its last retrieval failed; `not_watching`, nothing to fetch; "
+            "`host_paused`; `host_archived`; `archived`. A later release may add one."
+        )
+    )
+    applied_active: bool | None = Field(
+        description=(
+            "Whether Watcher is checking it on a schedule. Null before its first report. "
+            "Differs from `watch_active` while a change is on its way."
+        )
+    )
+    interval: str | None = Field(
+        description=(
+            "The interval Archiver asks for, e.g. `1d`, wherever it was set. Null: none is "
+            "set, and Watcher uses its own default."
+        )
+    )
+    interval_source: str | None = Field(
+        description=(
+            "Where `interval` was set: `profile` (the item's temporal profile), `item` (its "
+            "`watch_spec`) or `domain` (its host's default). Null when `interval` is."
+        )
+    )
+    applied_interval: str | None = Field(
+        description=(
+            "The interval Watcher last said it is using. Differs from `interval` while a "
+            "change is on its way. Null before its first report, or on Watcher's default."
+        )
+    )
+    last_attempt_at: datetime | None = Field(
+        description="When Watcher last tried to check it (UTC), whether or not that worked."
+    )
+    last_observed_at: datetime | None = Field(
+        description=(
+            "When a check last succeeded (UTC), including one the site answered with "
+            '"not modified".'
+        )
+    )
+    last_full_fetch_at: datetime | None = Field(
+        description="When the site last sent the content itself (UTC)."
+    )
+    last_changed_at: datetime | None = Field(
+        description=(
+            "When the newest version of its current source was first captured (UTC). A page "
+            "that changes back to an earlier version doesn't move it. Null before the first."
+        )
+    )
+    health: str | None = Field(
+        description=(
+            "What Watcher says about its last check. An open vocabulary: only `ok` means "
+            "healthy. Null or `unknown` means no check has finished. On an item that isn't being "
+            "checked it is from its last fetch, which can be old: read `status` first."
+        )
+    )
+    health_reason: str | None = Field(
+        description=(
+            "Why the last check failed, e.g. `http_status`, if Watcher said. An open "
+            "vocabulary: show it, don't branch on every value."
+        )
+    )
+    health_status_code: int | None = Field(
+        description="The HTTP status the site answered with, when `health_reason` is `http_status`."
+    )
+    reported_at: datetime | None = Field(
+        description="When Watcher sent the report these come from (UTC). Null before the first."
+    )
+
+
 class InfoItemOut(BaseModel):
     info_item_id: str = Field(description="ULID identifying this InfoItem.")
     name: str = Field(description="Human-readable label for the InfoItem.")
@@ -349,6 +433,15 @@ class InfoItemOut(BaseModel):
             "A sibling of watch_spec rather than a key inside it: a policy document "
             "shared across items could not carry it per item. "
             "Written via PUT /info-items/{id}/watch-active."
+        ),
+    )
+    # Optional only so an SDK talking to a pre-4.74 server still parses its items.
+    watch: InfoItemWatchOut | None = Field(
+        default=None,
+        description=(
+            "Whether the item is being checked and how that goes (archiver#745); always "
+            "set since archiver 4.74. `watch_active` is what was asked for; this is what "
+            "Watcher reports."
         ),
     )
     archived_at: datetime | None = Field(

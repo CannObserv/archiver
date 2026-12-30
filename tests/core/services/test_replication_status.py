@@ -29,6 +29,7 @@ from src.core.services.replication_status import (
     command_view,
     commands_before,
     latest_commands_by_assignment,
+    public_urls_by_revision,
     recent_commands_by_assignment,
 )
 from src.core.services.replication_writeback import STATE_COMPLETE
@@ -237,3 +238,30 @@ async def test_command_view_is_none_for_no_command_or_another_assignments(sessio
     await session.flush()
 
     assert await command_view(session, other.id, command_id="a") is None
+
+
+@pytest.mark.asyncio
+async def test_public_urls_are_first_copied_first_without_repeats(session, assignment):
+    """What a version's copies are read from: ``complete`` commands only (archiver#745)."""
+    for n, (state, url) in enumerate(
+        [
+            (STATE_COMPLETE, "https://pub.example/b"),
+            (STATE_COMPLETE, "https://pub.example/a"),
+            (STATE_COMPLETE, "https://pub.example/b"),
+            (STATE_REQUESTED, "https://pub.example/not-yet"),
+            (STATE_COMPLETE, None),
+        ]
+    ):
+        issued_at = ISSUED_AT + timedelta(hours=n)
+        session.add(
+            _command(
+                assignment, command_id=f"c{n}", state=state, issued_at=issued_at, public_url=url
+            )
+        )
+    await session.flush()
+    revision_id = assignment._revision.source_revision_id
+
+    assert await public_urls_by_revision(session, [revision_id]) == {
+        revision_id: ["https://pub.example/b", "https://pub.example/a"]
+    }
+    assert await public_urls_by_revision(session, []) == {}

@@ -71,6 +71,8 @@ from the service's `v<version>`, which is versioned independently.
 ## Usage
 
 ```python
+from datetime import UTC, datetime
+
 from archiver_client import ArchiverClient
 
 async with ArchiverClient(base_url="http://localhost:8000", api_key="...") as client:
@@ -82,12 +84,14 @@ async with ArchiverClient(base_url="http://localhost:8000", api_key="...") as cl
             "event": {"date_segment": "2026_04_15", "year": "2026"},
             "file": {"label": "Agenda", "ext": "pdf"},
         },
-        initial_source_spec={
-            "schema_version": 1,
-            "target": {"url": "https://lcb.wa.gov/board/2026-04-15/agenda.pdf"},
-            "extraction": {"algorithm": "full_page"},
-            "fingerprint": {},
-        },
+        initial_url="https://lcb.wa.gov/board/2026-04-15/agenda.pdf",
+        initial_source_specs=[
+            {
+                "schema_version": 1,
+                "extraction": {"algorithm": "full_page"},
+                "fingerprint": {},
+            }
+        ],
     )
 
     # Validate a candidate SourceSpec before binding it
@@ -100,7 +104,7 @@ async with ArchiverClient(base_url="http://localhost:8000", api_key="...") as cl
     rev = await client.post_source_revision(
         info_source_id=item.info_item_sources[0].info_source_id,
         content_fingerprint="sha256:" + "a" * 64,
-        captured_at="2026-05-09T12:00:00Z",
+        captured_at=datetime(2026, 5, 9, 12, tzinfo=UTC),
     )
 ```
 
