@@ -27,6 +27,8 @@ Every route that returns an item returns `watch` with it. `watch_active` is what
 
 - **Only `ok` means healthy.** `health` and `health_reason` are Watcher's words and it can add
   more. A later release may add a `status` too, so treat one you don't know as "not ok".
+- **`status` decides, not `health`.** On an item that isn't being checked, `health` and the times
+  are the last report from before it stopped, so `not_watched` can sit beside `health: "ok"`.
 - **`interval` and `applied_interval`** are what Archiver asks for and what Watcher says it's
   using. They differ while a change is on its way. `interval_source` says where the first was set:
   `profile`, `item` or `domain`. Null means Watcher's own default.
