@@ -54,7 +54,7 @@ Every route that returns an item returns `watch` with it. `watch_active` is what
 |---|---|
 | `url` | items whose **current** source has this address, as given or as Archiver stores it (lowercase host, no fragment, single slashes). No scheme or host is a 422 `invalid_url` |
 | `domain_name` | items whose current source is on this exact host, in any case |
-| `watch_active` | `false`: items switched off. `true`: all the others, null included. Null is what `POST /info-items` stores when it isn't told, and Watcher checks those items |
+| `watch_active` | `false`: items switched off. `true`: all the others, null included. Null is what `POST /info-items` stores when it isn't told, and Watcher checks those items. An archived item, or one on a suspended host, keeps its own value, so add `archived=false` or read `status` |
 | `status` | items with this `watch.status`. An unknown one is a 422, where the dashboard ignores it |
 
 `GET /info-items?domain_name=agency.example&status=unhealthy` is the failing pages on one site.

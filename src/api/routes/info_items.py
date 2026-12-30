@@ -429,7 +429,8 @@ async def list_info_items(
         description=(
             "When false, only items switched off; when true, all the others (archiver#745), "
             "including one whose `watch_active` is null, which Watcher checks. It is what was "
-            "asked for: use `status` for how it is going."
+            "asked for: an archived item, or one on a suspended host, keeps its own. Use "
+            "`status` for how it is going."
         ),
     ),
     status: Literal[STATUS_KEYS] | None = Query(

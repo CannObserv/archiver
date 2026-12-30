@@ -199,7 +199,8 @@ def sync_detailed(
             (archiver#745), in any case. The exact host: `www.` is a different one.
         watch_active (bool | None | Unset): When false, only items switched off; when true, all
             the others (archiver#745), including one whose `watch_active` is null, which Watcher
-            checks. It is what was asked for: use `status` for how it is going.
+            checks. It is what was asked for: an archived item, or one on a suspended host, keeps its
+            own. Use `status` for how it is going.
         status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
             `watch.status` is this (archiver#745).
 
@@ -275,7 +276,8 @@ def sync(
             (archiver#745), in any case. The exact host: `www.` is a different one.
         watch_active (bool | None | Unset): When false, only items switched off; when true, all
             the others (archiver#745), including one whose `watch_active` is null, which Watcher
-            checks. It is what was asked for: use `status` for how it is going.
+            checks. It is what was asked for: an archived item, or one on a suspended host, keeps its
+            own. Use `status` for how it is going.
         status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
             `watch.status` is this (archiver#745).
 
@@ -346,7 +348,8 @@ async def asyncio_detailed(
             (archiver#745), in any case. The exact host: `www.` is a different one.
         watch_active (bool | None | Unset): When false, only items switched off; when true, all
             the others (archiver#745), including one whose `watch_active` is null, which Watcher
-            checks. It is what was asked for: use `status` for how it is going.
+            checks. It is what was asked for: an archived item, or one on a suspended host, keeps its
+            own. Use `status` for how it is going.
         status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
             `watch.status` is this (archiver#745).
 
@@ -420,7 +423,8 @@ async def asyncio(
             (archiver#745), in any case. The exact host: `www.` is a different one.
         watch_active (bool | None | Unset): When false, only items switched off; when true, all
             the others (archiver#745), including one whose `watch_active` is null, which Watcher
-            checks. It is what was asked for: use `status` for how it is going.
+            checks. It is what was asked for: an archived item, or one on a suspended host, keeps its
+            own. Use `status` for how it is going.
         status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
             `watch.status` is this (archiver#745).
 
