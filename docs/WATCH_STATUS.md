@@ -47,8 +47,10 @@ Every route that returns an item returns `watch` with it. `watch_active` is what
   `unchecked`. `ok` is a first check that worked; `unhealthy` is one that didn't, and says why.
 - **An item created with `watch_active: false`** never reaches `ok`: it reads `not_watched` from
   the start. Poll its retrieval instead, which registering it queued.
-- **After changing an existing item** (a new source, watching switched back on), the old report
-  stands until Watcher sends a new one. Wait for a `last_attempt_at` later than your change.
+- **After changing an existing item**, the old report stands until Watcher sends a new one.
+  - *Watching switched back on:* wait for a `last_attempt_at` later than your change.
+  - *A new source:* poll the retrieval the swap queued, the one with the new `info_source_id`. A
+    later `last_attempt_at` isn't proof: it can be a last check of the old page.
 
 ## Finding items
 
