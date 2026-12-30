@@ -84,7 +84,7 @@ keeps the registry tables; identifiers are verbatim there and here.
     through operator triage by row id (archiver#191) - discard deletes it, rearm returns an
     `info.changes` row to the drain. See [BUS.md](BUS.md).
 - **`WatchStatus`** (`watch_status`) — local LWW cache of `info.watch-status`, one row per
-  InfoItem (archiver#151). What the watched-item panel renders from, with zero SDK calls. Every
+  InfoItem (archiver#151). What the watched-item panel and the API's `watch` ([WATCH_STATUS.md](WATCH_STATUS.md)) read, with zero SDK calls. Every
   value is **reported by Watcher, not locally verified**, and coalesced (timestamps under-report
   by up to the republish period). `health` is an open vocabulary — `"ok"` is the only value that
   means healthy; consumers test `health == "ok"`, never `health != "error"`. `applied_active =
