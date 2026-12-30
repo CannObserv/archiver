@@ -90,5 +90,7 @@ each was **first** captured. An unknown source is a 404; one never captured is a
 - **`public_urls` covers saved versions, not preserved media**, which is in
   [MEDIA.md](MEDIA.md)'s outputs. It lists addresses copied to and doesn't check they still answer. An
   address written by hand (`PATCH …/rep-spec-assignments/{aid}`) names no version, so it's left out.
+- **`GET /info-sources` matches `url` and `domain_name` exactly as stored**, unlike the filters
+  above: send a lowercase host and no fragment.
 - **`GET /tools/find-info-items` returns `watch` but no bindings**, as before: its
   `info_item_sources` is always empty. Read the item for its page.
