@@ -33,6 +33,7 @@ from archiver_client.generated.models.info_item_rep_spec_detail_out import (
 )
 from archiver_client.generated.models.info_item_rep_spec_out import InfoItemRepSpecOut
 from archiver_client.generated.models.info_item_source_out import InfoItemSourceOut
+from archiver_client.generated.models.info_item_watch_out import InfoItemWatchOut
 from archiver_client.generated.models.info_source_out import InfoSourceOut
 from archiver_client.generated.models.kept_file_out import KeptFileOut
 from archiver_client.generated.models.media_output_out import MediaOutputOut
@@ -42,6 +43,7 @@ from archiver_client.generated.models.page_info_item_out import PageInfoItemOut
 from archiver_client.generated.models.page_info_source_out import PageInfoSourceOut
 from archiver_client.generated.models.page_rep_spec_out import PageRepSpecOut
 from archiver_client.generated.models.page_retrieval_out import PageRetrievalOut
+from archiver_client.generated.models.page_source_version_out import PageSourceVersionOut
 from archiver_client.generated.models.processing_output_out import ProcessingOutputOut
 from archiver_client.generated.models.processing_request_out import ProcessingRequestOut
 from archiver_client.generated.models.rep_spec_out import RepSpecOut
@@ -49,6 +51,7 @@ from archiver_client.generated.models.replicate_now_out import ReplicateNowOut
 from archiver_client.generated.models.replication_command_out import ReplicationCommandOut
 from archiver_client.generated.models.retrieval_out import RetrievalOut
 from archiver_client.generated.models.source_revision_out import SourceRevisionOut
+from archiver_client.generated.models.source_version_out import SourceVersionOut
 from archiver_client.tools import ValidationResult
 
 # Read from the installed distribution, never a literal: a literal sat at 5.0.0
@@ -72,6 +75,7 @@ __all__ = [
     "InfoItemRepSpecDetailOut",
     "InfoItemRepSpecOut",
     "InfoItemSourceOut",
+    "InfoItemWatchOut",
     "InfoSourceOut",
     "InformationError",
     "KeptFileOut",
@@ -83,6 +87,7 @@ __all__ = [
     "PageInfoSourceOut",
     "PageRepSpecOut",
     "PageRetrievalOut",
+    "PageSourceVersionOut",
     "ProcessingOutputOut",
     "ProcessingRequestOut",
     "RepSpecOut",
@@ -91,6 +96,7 @@ __all__ = [
     "RetrievalOut",
     "ServerError",
     "SourceRevisionOut",
+    "SourceVersionOut",
     "ValidationError",
     "ValidationResult",
     "fetch_render",

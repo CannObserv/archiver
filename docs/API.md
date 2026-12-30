@@ -38,8 +38,7 @@ other state still suspends it. `PATCH` leaves an omitted field as it is. `defaul
 clears it; `min_interval_seconds: null` is a 422, as is a non-canonical name (uppercase, port,
 userinfo).
 
-`InfoSourceOut` gains `domain_name: str | None` (hostname auto-set from URL at create time).
-`GET /info-sources` gains `?domain_name=` filter.
+`InfoSourceOut.domain_name` is the hostname, set from the URL at create.
 
 **Tools:** read-only authoring helpers, plus operator controls that write - the
 registry republish, DLQ discard/reprocess (#238) and outbox rearm/discard (#191).
@@ -70,6 +69,8 @@ which calls the same core functions without these routes.
 | Media preservation (SDK 5.26.0, archiver#662; `kind_mismatch` 5.28.0, #699; `kept_uri` 5.29.0, #700): [MEDIA.md](MEDIA.md) | `POST /info-items/{id}/media-preservations`, `GET …/media-preservations/{preservation_id}` | `request_media_preservation(info_item_id, *, outputs, kind=None, info_source_id=None, refresh=False)`, `get_media_preservation(info_item_id, preservation_id)` |
 | Processing requests (SDK 5.27.0, archiver#662): [PROCESSING.md](PROCESSING.md) | `POST /processing-requests`, `GET /processing-requests/{request_id}` | `request_processing(processor, *, inputs, spec=None)`, `get_processing_request(request_id)` |
 | Retrievals (SDK 5.31.0, archiver#714): [RETRIEVAL.md](RETRIEVAL.md) | `POST /info-items/{id}/retrievals`, `GET …/retrievals?limit=&offset=`, `GET …/retrievals/{retrieval_id}` | `request_retrieval(info_item_id, *, refresh=False)`, `list_retrievals(info_item_id, limit=None, offset=None)`, `get_retrieval(info_item_id, retrieval_id)` |
+| List items; each has `watch` (SDK 5.33.0, archiver#745): [WATCH_STATUS.md](WATCH_STATUS.md) | `GET /info-items?url=&domain_name=&watch_active=&status=` | `list_info_items` |
+| List a source's saved versions: same doc | `GET /info-sources/{id}/revisions?limit=&offset=` | `list_source_revisions(info_source_id)` |
 | Bind a Source to an Item | `POST /info-items/{id}/info-sources` | `add_info_source(info_item_id, info_source_id)` |
 | Deactivate a source binding | `DELETE /info-items/{id}/info-sources/{source_id}` | `deactivate_info_source_binding(info_item_id, info_source_id)` |
 | Replace an item's primary source (the swap) | `PUT /info-items/{id}/primary-source` | `replace_primary_source(info_item_id, info_source_id)` |
@@ -237,8 +238,7 @@ the stored policy, so configuring an item before binding it works.
 rather than one body** because the two fields need opposite absence rules: an omitted `interval`
 means "consumer default", while watch state has no omitted case at all (`NULL` is reachable only by
 never having written). Splitting them also keeps a dashboard toggle from becoming a read-modify-write
-of a cadence document it does not otherwise touch. `watch_spec` and `watch_active` are both additive
-on `InfoItemOut`. Contract and rationale: [SCHEMA.md](SCHEMA.md).
+of a cadence document it does not otherwise touch. Contract and rationale: [SCHEMA.md](SCHEMA.md).
 
 **Watch lifecycle (archiver#361):** `POST /info-items/{id}/archive` and `/restore`, the Domain
 routes' shape, return the `InfoItemOut`; a missing item is a 404 envelope. Archive sets
@@ -247,8 +247,7 @@ routes' shape, return the `InfoItemOut`; a missing item is a 404 envelope. Archi
 timestamp, and a call that changes nothing announces nothing - and announce only an announceable
 item, like the policy PUTs. `PUT /watch-active` on an archived item is accepted and stored; the wire
 stays `active=false` until restore. Archive is watch-only and does not gate delete.
-`GET /info-items?archived=true|false` filters on it; omitted returns both. It combines with the
-identifier lookup ([IDENTIFIERS.md](IDENTIFIERS.md)).
+`GET /info-items?archived=true|false` filters on it; omitted returns both.
 
 **Temporal profiles (archiver#365):** one per item, a singular resource. `PUT` is a whole-document
 create-or-replace (no 409), evaluated for today (UTC): `resolved_interval` is the top tier of the
@@ -258,9 +257,7 @@ write re-arms `fired_at`) are 422 envelopes with paths; a missing item, or a mis
 
 **Pagination:** a paged list route returns `{items, has_more, limit, offset}` and takes `limit`
 (default 100, max 500) and `offset` (default 0). Ordering is stable: `(created_at, id)`, except
-identifier types (by `slug`), retrievals and fetch discontinuities (newest first), and the bus
+identifier types (by `slug`), retrievals, versions and fetch discontinuities (newest first), and the bus
 triage lists (their own order). `has_more`
 is computed via a `limit+1` probe - no total count. The SDK's `list_*` methods return the matching
 `Page…Out`.
-
-**SDK version history:** see [CHANGELOG.md](../CHANGELOG.md).

@@ -25,6 +25,7 @@ class InfoItemSourceOut:
             still active.
         id (None | str | Unset): ULID of this binding row; always set since archiver 4.29. Each row is one tenure
             (archiver#392): a source swapped back to after a later primary appears again under a new id.
+        url (None | str | Unset): The source's address; always set since archiver 4.74 (archiver#745).
     """
 
     created_at: datetime.datetime
@@ -32,6 +33,7 @@ class InfoItemSourceOut:
     is_active: bool
     deactivated_at: datetime.datetime | None | Unset = UNSET
     id: None | str | Unset = UNSET
+    url: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -55,6 +57,12 @@ class InfoItemSourceOut:
         else:
             id = self.id
 
+        url: None | str | Unset
+        if isinstance(self.url, Unset):
+            url = UNSET
+        else:
+            url = self.url
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -68,6 +76,8 @@ class InfoItemSourceOut:
             field_dict["deactivated_at"] = deactivated_at
         if id is not UNSET:
             field_dict["id"] = id
+        if url is not UNSET:
+            field_dict["url"] = url
 
         return field_dict
 
@@ -106,12 +116,22 @@ class InfoItemSourceOut:
 
         id = _parse_id(d.pop("id", UNSET))
 
+        def _parse_url(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        url = _parse_url(d.pop("url", UNSET))
+
         info_item_source_out = cls(
             created_at=created_at,
             info_source_id=info_source_id,
             is_active=is_active,
             deactivated_at=deactivated_at,
             id=id,
+            url=url,
         )
 
         info_item_source_out.additional_properties = d

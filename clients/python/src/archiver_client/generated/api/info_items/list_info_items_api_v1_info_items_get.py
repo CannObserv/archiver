@@ -6,6 +6,9 @@ import httpx
 from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.envelope_response import EnvelopeResponse
+from ...models.list_info_items_api_v1_info_items_get_status_type_0 import (
+    ListInfoItemsApiV1InfoItemsGetStatusType0,
+)
 from ...models.page_info_item_out import PageInfoItemOut
 from ...types import UNSET, Response, Unset
 
@@ -17,6 +20,10 @@ def _get_kwargs(
     archived: bool | None | Unset = UNSET,
     identifier_type: None | str | Unset = UNSET,
     identifier_value: None | str | Unset = UNSET,
+    url_query: None | str | Unset = UNSET,
+    domain_name: None | str | Unset = UNSET,
+    watch_active: bool | None | Unset = UNSET,
+    status: ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset = UNSET,
 ) -> dict[str, Any]:
 
     params: dict[str, Any] = {}
@@ -45,6 +52,36 @@ def _get_kwargs(
     else:
         json_identifier_value = identifier_value
     params["identifier_value"] = json_identifier_value
+
+    json_url_query: None | str | Unset
+    if isinstance(url_query, Unset):
+        json_url_query = UNSET
+    else:
+        json_url_query = url_query
+    params["url"] = json_url_query
+
+    json_domain_name: None | str | Unset
+    if isinstance(domain_name, Unset):
+        json_domain_name = UNSET
+    else:
+        json_domain_name = domain_name
+    params["domain_name"] = json_domain_name
+
+    json_watch_active: bool | None | Unset
+    if isinstance(watch_active, Unset):
+        json_watch_active = UNSET
+    else:
+        json_watch_active = watch_active
+    params["watch_active"] = json_watch_active
+
+    json_status: None | str | Unset
+    if isinstance(status, Unset):
+        json_status = UNSET
+    elif isinstance(status, ListInfoItemsApiV1InfoItemsGetStatusType0):
+        json_status = status.value
+    else:
+        json_status = status
+    params["status"] = json_status
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -125,6 +162,10 @@ def sync_detailed(
     archived: bool | None | Unset = UNSET,
     identifier_type: None | str | Unset = UNSET,
     identifier_value: None | str | Unset = UNSET,
+    url_query: None | str | Unset = UNSET,
+    domain_name: None | str | Unset = UNSET,
+    watch_active: bool | None | Unset = UNSET,
+    status: ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset = UNSET,
 ) -> Response[EnvelopeResponse | PageInfoItemOut]:
     """List Info Items
 
@@ -138,6 +179,10 @@ def sync_detailed(
     (archiver#661): a one-item type such as ``co_ulid`` answers with its one
     holder or none; a repeatable type, every holder.
 
+    ``url`` and ``domain_name`` read each item's active source, and every filter
+    combines with the others: the pages on one site that are failing are
+    ``?domain_name=…&status=unhealthy`` (archiver#745).
+
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
@@ -147,6 +192,16 @@ def sync_detailed(
             identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
         identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
             (no trimming or case-folding).
+        url_query (None | str | Unset): Only items whose current source has this address
+            (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment,
+            single slashes. One with no scheme or host is a 422.
+        domain_name (None | str | Unset): Only items whose current source is on this host
+            (archiver#745), in any case. The exact host: `www.` is a different one.
+        watch_active (bool | None | Unset): When false, only items switched off; when true, all
+            the others (archiver#745), including one whose `watch_active` is null, which Watcher
+            checks. It is what was asked for: use `status` for how it is going.
+        status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
+            `watch.status` is this (archiver#745).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -162,6 +217,10 @@ def sync_detailed(
         archived=archived,
         identifier_type=identifier_type,
         identifier_value=identifier_value,
+        url_query=url_query,
+        domain_name=domain_name,
+        watch_active=watch_active,
+        status=status,
     )
 
     response = client.get_httpx_client().request(
@@ -179,6 +238,10 @@ def sync(
     archived: bool | None | Unset = UNSET,
     identifier_type: None | str | Unset = UNSET,
     identifier_value: None | str | Unset = UNSET,
+    url_query: None | str | Unset = UNSET,
+    domain_name: None | str | Unset = UNSET,
+    watch_active: bool | None | Unset = UNSET,
+    status: ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset = UNSET,
 ) -> EnvelopeResponse | PageInfoItemOut | None:
     """List Info Items
 
@@ -192,6 +255,10 @@ def sync(
     (archiver#661): a one-item type such as ``co_ulid`` answers with its one
     holder or none; a repeatable type, every holder.
 
+    ``url`` and ``domain_name`` read each item's active source, and every filter
+    combines with the others: the pages on one site that are failing are
+    ``?domain_name=…&status=unhealthy`` (archiver#745).
+
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
@@ -201,6 +268,16 @@ def sync(
             identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
         identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
             (no trimming or case-folding).
+        url_query (None | str | Unset): Only items whose current source has this address
+            (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment,
+            single slashes. One with no scheme or host is a 422.
+        domain_name (None | str | Unset): Only items whose current source is on this host
+            (archiver#745), in any case. The exact host: `www.` is a different one.
+        watch_active (bool | None | Unset): When false, only items switched off; when true, all
+            the others (archiver#745), including one whose `watch_active` is null, which Watcher
+            checks. It is what was asked for: use `status` for how it is going.
+        status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
+            `watch.status` is this (archiver#745).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -217,6 +294,10 @@ def sync(
         archived=archived,
         identifier_type=identifier_type,
         identifier_value=identifier_value,
+        url_query=url_query,
+        domain_name=domain_name,
+        watch_active=watch_active,
+        status=status,
     ).parsed
 
 
@@ -228,6 +309,10 @@ async def asyncio_detailed(
     archived: bool | None | Unset = UNSET,
     identifier_type: None | str | Unset = UNSET,
     identifier_value: None | str | Unset = UNSET,
+    url_query: None | str | Unset = UNSET,
+    domain_name: None | str | Unset = UNSET,
+    watch_active: bool | None | Unset = UNSET,
+    status: ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset = UNSET,
 ) -> Response[EnvelopeResponse | PageInfoItemOut]:
     """List Info Items
 
@@ -241,6 +326,10 @@ async def asyncio_detailed(
     (archiver#661): a one-item type such as ``co_ulid`` answers with its one
     holder or none; a repeatable type, every holder.
 
+    ``url`` and ``domain_name`` read each item's active source, and every filter
+    combines with the others: the pages on one site that are failing are
+    ``?domain_name=…&status=unhealthy`` (archiver#745).
+
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
@@ -250,6 +339,16 @@ async def asyncio_detailed(
             identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
         identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
             (no trimming or case-folding).
+        url_query (None | str | Unset): Only items whose current source has this address
+            (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment,
+            single slashes. One with no scheme or host is a 422.
+        domain_name (None | str | Unset): Only items whose current source is on this host
+            (archiver#745), in any case. The exact host: `www.` is a different one.
+        watch_active (bool | None | Unset): When false, only items switched off; when true, all
+            the others (archiver#745), including one whose `watch_active` is null, which Watcher
+            checks. It is what was asked for: use `status` for how it is going.
+        status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
+            `watch.status` is this (archiver#745).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -265,6 +364,10 @@ async def asyncio_detailed(
         archived=archived,
         identifier_type=identifier_type,
         identifier_value=identifier_value,
+        url_query=url_query,
+        domain_name=domain_name,
+        watch_active=watch_active,
+        status=status,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -280,6 +383,10 @@ async def asyncio(
     archived: bool | None | Unset = UNSET,
     identifier_type: None | str | Unset = UNSET,
     identifier_value: None | str | Unset = UNSET,
+    url_query: None | str | Unset = UNSET,
+    domain_name: None | str | Unset = UNSET,
+    watch_active: bool | None | Unset = UNSET,
+    status: ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset = UNSET,
 ) -> EnvelopeResponse | PageInfoItemOut | None:
     """List Info Items
 
@@ -293,6 +400,10 @@ async def asyncio(
     (archiver#661): a one-item type such as ``co_ulid`` answers with its one
     holder or none; a repeatable type, every holder.
 
+    ``url`` and ``domain_name`` read each item's active source, and every filter
+    combines with the others: the pages on one site that are failing are
+    ``?domain_name=…&status=unhealthy`` (archiver#745).
+
     Args:
         limit (int | Unset):  Default: 100.
         offset (int | Unset):  Default: 0.
@@ -302,6 +413,16 @@ async def asyncio(
             identifier (archiver#661), a slug from GET /identifier-types. An unknown slug is a 422.
         identifier_value (None | str | Unset): With identifier_type: the value, matched exactly
             (no trimming or case-folding).
+        url_query (None | str | Unset): Only items whose current source has this address
+            (archiver#745), as given or in the form Archiver stores: lowercase host, no fragment,
+            single slashes. One with no scheme or host is a 422.
+        domain_name (None | str | Unset): Only items whose current source is on this host
+            (archiver#745), in any case. The exact host: `www.` is a different one.
+        watch_active (bool | None | Unset): When false, only items switched off; when true, all
+            the others (archiver#745), including one whose `watch_active` is null, which Watcher
+            checks. It is what was asked for: use `status` for how it is going.
+        status (ListInfoItemsApiV1InfoItemsGetStatusType0 | None | Unset): Only items whose
+            `watch.status` is this (archiver#745).
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -319,5 +440,9 @@ async def asyncio(
             archived=archived,
             identifier_type=identifier_type,
             identifier_value=identifier_value,
+            url_query=url_query,
+            domain_name=domain_name,
+            watch_active=watch_active,
+            status=status,
         )
     ).parsed

@@ -169,13 +169,16 @@ class SourceVersionOut(BaseModel):
         )
     )
     content_fingerprint: str = Field(
-        description="`sha256:<64 hex chars>` of the extracted content, not of the raw file."
+        description=(
+            "`sha256:<64 hex chars>` of what the source's specs extract: the text, or "
+            "under `raw_bytes` the file itself."
+        )
     )
     content_size_bytes: int | None = Field(
-        description="Size of the extracted content in bytes, if recorded."
+        description="Size in bytes of what the specs extract, if recorded."
     )
     content_media_type: str | None = Field(
-        description="MIME type of the extracted content, if recorded."
+        description="MIME type of what the specs extract, if recorded."
     )
     source_media_type: str | None = Field(
         description="MIME type the site served, e.g. `application/pdf`, if recorded."

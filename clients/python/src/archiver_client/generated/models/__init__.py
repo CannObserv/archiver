@@ -57,6 +57,7 @@ from .info_item_source_create import InfoItemSourceCreate
 from .info_item_source_out import InfoItemSourceOut
 from .info_item_tags_put import InfoItemTagsPut
 from .info_item_watch_active_put import InfoItemWatchActivePut
+from .info_item_watch_out import InfoItemWatchOut
 from .info_item_watch_spec_put import InfoItemWatchSpecPut
 from .info_item_watch_spec_put_document import InfoItemWatchSpecPutDocument
 from .info_source_capture_policy_patch import InfoSourceCapturePolicyPatch
@@ -71,6 +72,9 @@ from .info_source_patch_source_specs_item import InfoSourcePatchSourceSpecsItem
 from .info_source_render_patch import InfoSourceRenderPatch
 from .info_source_render_patch_render import InfoSourceRenderPatchRender
 from .kept_file_out import KeptFileOut
+from .list_info_items_api_v1_info_items_get_status_type_0 import (
+    ListInfoItemsApiV1InfoItemsGetStatusType0,
+)
 from .list_notification_subscriptions_api_v1_notification_subscriptions_get_scope_type_0 import (
     ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0,
 )
@@ -107,6 +111,7 @@ from .page_info_source_out import PageInfoSourceOut
 from .page_notification_subscription_out import PageNotificationSubscriptionOut
 from .page_rep_spec_out import PageRepSpecOut
 from .page_retrieval_out import PageRetrievalOut
+from .page_source_version_out import PageSourceVersionOut
 from .preview_extraction_request import PreviewExtractionRequest
 from .preview_extraction_request_source_spec import PreviewExtractionRequestSourceSpec
 from .preview_extraction_result import PreviewExtractionResult
@@ -155,6 +160,7 @@ from .selector_candidate_out_algorithm import SelectorCandidateOutAlgorithm
 from .source_revision_cache_patch import SourceRevisionCachePatch
 from .source_revision_create import SourceRevisionCreate
 from .source_revision_out import SourceRevisionOut
+from .source_version_out import SourceVersionOut
 from .temporal_profile_out import TemporalProfileOut
 from .temporal_profile_out_post_action import TemporalProfileOutPostAction
 from .temporal_profile_out_profile_type import TemporalProfileOutProfileType
@@ -232,6 +238,7 @@ __all__ = (
     "InfoItemSourceOut",
     "InfoItemTagsPut",
     "InfoItemWatchActivePut",
+    "InfoItemWatchOut",
     "InfoItemWatchSpecPut",
     "InfoItemWatchSpecPutDocument",
     "InfoSourceCapturePolicyPatch",
@@ -246,6 +253,7 @@ __all__ = (
     "InfoSourceRenderPatch",
     "InfoSourceRenderPatchRender",
     "KeptFileOut",
+    "ListInfoItemsApiV1InfoItemsGetStatusType0",
     "ListNotificationSubscriptionsApiV1NotificationSubscriptionsGetScopeType0",
     "MediaOutputOut",
     "MediaOutputOutStatusType0",
@@ -276,6 +284,7 @@ __all__ = (
     "PageNotificationSubscriptionOut",
     "PageRepSpecOut",
     "PageRetrievalOut",
+    "PageSourceVersionOut",
     "PreviewExtractionRequest",
     "PreviewExtractionRequestSourceSpec",
     "PreviewExtractionResult",
@@ -322,6 +331,7 @@ __all__ = (
     "SourceRevisionCachePatch",
     "SourceRevisionCreate",
     "SourceRevisionOut",
+    "SourceVersionOut",
     "TemporalProfileOut",
     "TemporalProfileOutPostAction",
     "TemporalProfileOutProfileType",
