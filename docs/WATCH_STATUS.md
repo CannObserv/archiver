@@ -36,8 +36,10 @@ Every route that returns an item returns `watch` with it. `watch_active` is what
   `last_full_fetch_at` skips checks the site answered with "not modified".
 - **`last_changed_at` is when the newest version first appeared.** A page that changes back to an
   earlier version doesn't move it.
-- **`reported_at`** is the age of all of it. Watcher groups its reports, so times can run a little
-  behind.
+- **`reported_at` is when Watcher sent the report, not when it checked the page:** that's
+  `last_attempt_at`. Watcher resends every report every few minutes, checked or not, so one
+  over an hour old means reports have stopped arriving, and even `ok` may be out of date. Watcher
+  groups its reports, so the times can run a little behind.
 
 ### Waiting for the first check
 
