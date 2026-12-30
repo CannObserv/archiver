@@ -369,8 +369,8 @@ class InfoItemWatchOut(BaseModel):
     health: str | None = Field(
         description=(
             "What Watcher says about its last check. An open vocabulary: only `ok` means "
-            "healthy. Null or `unknown` means no check has finished. On an item no longer being "
-            "checked it is the last report, so read `status` first."
+            "healthy. Null or `unknown` means no check has finished. On an item that isn't being "
+            "checked it is from its last fetch, which can be old: read `status` first."
         )
     )
     health_reason: str | None = Field(

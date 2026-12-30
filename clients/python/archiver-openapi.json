@@ -2081,7 +2081,7 @@
                 "type": "null"
               }
             ],
-            "description": "What Watcher says about its last check. An open vocabulary: only `ok` means healthy. Null or `unknown` means no check has finished. On an item no longer being checked it is the last report, so read `status` first.",
+            "description": "What Watcher says about its last check. An open vocabulary: only `ok` means healthy. Null or `unknown` means no check has finished. On an item that isn't being checked it is from its last fetch, which can be old: read `status` first.",
             "title": "Health"
           },
           "health_reason": {

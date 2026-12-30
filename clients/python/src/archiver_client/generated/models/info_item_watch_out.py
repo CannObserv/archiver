@@ -23,8 +23,8 @@ class InfoItemWatchOut:
             applied_interval (None | str): The interval Watcher last said it is using. Differs from `interval` while a
                 change is on its way. Null before its first report, or on Watcher's default.
             health (None | str): What Watcher says about its last check. An open vocabulary: only `ok` means healthy. Null
-                or `unknown` means no check has finished. On an item no longer being checked it is the last report, so read
-                `status` first.
+                or `unknown` means no check has finished. On an item that isn't being checked it is from its last fetch, which
+                can be old: read `status` first.
             health_reason (None | str): Why the last check failed, e.g. `http_status`, if Watcher said. An open vocabulary:
                 show it, don't branch on every value.
             health_status_code (int | None): The HTTP status the site answered with, when `health_reason` is `http_status`.
