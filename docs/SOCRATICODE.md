@@ -151,9 +151,11 @@ through `codebase_context_search` and stop outranking source in
 (CannObserv/index#110, archiver#759).** `ENABLE_TOOL_SEARCH=auto` in
 `.claude/settings.json` has Claude Code load every deferred tool at session
 start while they total under 10% of the context window, so `codebase_*` needs no
-`ToolSearch` first; past that they defer as before. Until the read, **Prefetch**
-above, the reminder hook and `AGENTS.md` still call them deferred, on purpose. To
-undo the pilot, delete the setting and this paragraph.
+`ToolSearch` first; past that they defer as before. The limit measured on
+`co-index` is 100,000 tokens; `/context` shows shares of a smaller window, so
+over 10% there is not over the limit. Until the read, **Prefetch** above, the
+reminder hook and `AGENTS.md` still call them deferred, on purpose. To undo the
+pilot, delete the setting and this paragraph.
 
 ### Two launch paths, pinned separately (archiver#237)
 
