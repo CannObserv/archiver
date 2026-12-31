@@ -147,6 +147,14 @@ artifacts (`design-and-plans`, `research-trajectory`), so they stay searchable
 through `codebase_context_search` and stop outranking source in
 `codebase_search`.
 
+**Tools load at session start: a pilot, read on 2027-01-17
+(CannObserv/index#110, archiver#759).** `ENABLE_TOOL_SEARCH=auto` in
+`.claude/settings.json` has Claude Code load every deferred tool at session
+start while they total under 10% of the context window, so `codebase_*` needs no
+`ToolSearch` first; past that they defer as before. Until the read, **Prefetch**
+above, the reminder hook and `AGENTS.md` still call them deferred, on purpose. To
+undo the pilot, delete the setting and this paragraph.
+
 ### Two launch paths, pinned separately (archiver#237)
 
 This host is 7.7 GiB with 4 G of swap (3.8 GiB, no swap until archiver#286),
