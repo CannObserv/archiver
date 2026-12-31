@@ -44,9 +44,12 @@ class WatchStatus(Base, TimestampMixin):
     (deliberately paused), not absence; ``None`` only ever arrives on a
     tombstone, which deletes the row instead of persisting."""
     applied_interval: Mapped[str | None] = mapped_column(Text, nullable=True)
-    """The cadence actually in use. ``None`` means Watcher's own default is in
-    force — a reportable state, not a missing value. Next-due derives from this
-    where present, falling back to the announced (resolved, archiver#364) interval.
+    """The cadence actually in use, Watcher's own default included: it reports the
+    concrete value (``1d``) when none is announced. ``None`` is rare: Watcher could
+    not publish the value it resolved (its ``core/watch_status.py``). co-core's
+    contract reads ``None`` as "own default in force", so accept both. Next-due
+    derives from this where present, falling back to the announced (resolved,
+    archiver#364) interval.
 
     ``Text``, not a bounded ``String``: co-core types it as an unconstrained
     ``str``, and a width narrower than the contract turns a longer-than-expected

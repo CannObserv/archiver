@@ -344,8 +344,10 @@ class InfoItemWatchOut(BaseModel):
     )
     applied_interval: str | None = Field(
         description=(
-            "The interval Watcher last said it is using. Differs from `interval` while a "
-            "change is on its way. Null before its first report, or on Watcher's default."
+            "The interval Watcher last said it is using, its own default included: with "
+            "`interval` null this still names one, e.g. `1d`. When both are set, they differ "
+            "while a change is on its way, or if Watcher couldn't use the one asked for. Null "
+            "before its first report, or if it couldn't report one."
         )
     )
     last_attempt_at: datetime | None = Field(

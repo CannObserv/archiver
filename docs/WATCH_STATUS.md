@@ -30,8 +30,11 @@ Every route that returns an item returns `watch` with it. `watch_active` is what
 - **`status` decides, not `health`.** On an item that isn't being checked, `health` and the times
   are from its last fetch, which can be old, so `not_watched` can sit beside `health: "ok"`.
 - **`interval` and `applied_interval`** are what Archiver asks for and what Watcher says it's
-  using. They differ while a change is on its way. `interval_source` says where the first was set:
-  `profile`, `item` or `domain`. Null means Watcher's own default.
+  using. `interval_source` says where the first was set: `profile`, `item` or `domain`.
+  - *Both set and different:* a change is on its way, or Watcher couldn't use the one asked for.
+  - *`interval` null:* none is set, so Watcher uses its own default, and `applied_interval` names
+    it (`1d`). That difference is normal, not a change on its way.
+  - *`applied_interval` null:* Watcher hasn't reported yet, or couldn't report its interval.
 - **`last_attempt_at` moves on every check, `last_observed_at` only on one that worked.**
   `last_full_fetch_at` skips checks the site answered with "not modified".
 - **`last_changed_at` is when the newest version first appeared.** A page that changes back to an

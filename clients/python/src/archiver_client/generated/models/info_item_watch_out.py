@@ -20,8 +20,9 @@ class InfoItemWatchOut:
         Attributes:
             applied_active (bool | None): Whether Watcher is checking it on a schedule. Null before its first report.
                 Differs from `watch_active` while a change is on its way.
-            applied_interval (None | str): The interval Watcher last said it is using. Differs from `interval` while a
-                change is on its way. Null before its first report, or on Watcher's default.
+            applied_interval (None | str): The interval Watcher last said it is using, its own default included: with
+                `interval` null this still names one, e.g. `1d`. When both are set, they differ while a change is on its way, or
+                if Watcher couldn't use the one asked for. Null before its first report, or if it couldn't report one.
             health (None | str): What Watcher says about its last check. An open vocabulary: only `ok` means healthy. Null
                 or `unknown` means no check has finished. On an item that isn't being checked it is from its last fetch, which
                 can be old: read `status` first.
