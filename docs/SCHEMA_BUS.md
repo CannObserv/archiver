@@ -88,9 +88,10 @@ keeps the registry tables; identifiers are verbatim there and here.
   value is **reported by Watcher, not locally verified**, and coalesced (timestamps under-report
   by up to the republish period). `health` is an open vocabulary — `"ok"` is the only value that
   means healthy; consumers test `health == "ok"`, never `health != "error"`. `applied_active =
-  false` is a legitimate state (deliberately paused), not absence. `applied_interval NULL` means
-  *Watcher's own default is in force* — a reportable state; next-due derives from it where
-  present, announced `watch_spec.interval` as fallback. A `revoked` message **deletes** the row
+  false` is a legitimate state (deliberately paused), not absence. `applied_interval` is the
+  concrete cadence, Watcher's default included (`1d` where none is announced), so it differs from a
+  null announced interval with no drift. NULL is rare: Watcher couldn't publish the value it
+  resolved. Next-due derives from it where present, announced `watch_spec.interval` as fallback. A `revoked` message **deletes** the row
   (idempotent; a republished tombstone is a no-op; a later live message legitimately recreates
   it) — "no row" is the panel's "no status yet" state, distinct from paused and from healthy.
   FK `ON DELETE CASCADE`; a status for an item the registry does not hold is dropped unrecorded.

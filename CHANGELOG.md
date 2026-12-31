@@ -20,6 +20,10 @@ service-only patch does not require an SDK bump. Each SDK version from 5.19.0 is
 annotated git tag `sdk-v<version>` that off-VM consumers pin (archiver#409,
 `clients/python/README.md` § Releases and tags).
 
+## v4.74.1 (2026-12-31)
+
+[both] **Descriptions only: `watch.applied_interval` names Watcher's default, it isn't null on it** (archiver#745). With no interval set, `interval` is null and `applied_interval` is `1d`, so that difference doesn't mean a change is on its way. No value, type or route changes; no migration. **SDK unchanged** (5.33.0): the regenerated client moves a docstring only.
+
 ## v4.74.0 (2026-12-30)
 
 [both] **See whether an item is being checked, and what versions are saved, over the API** (archiver#745). Only the dashboard showed either. Read-only, from data already stored; no migration, no call to Watcher. **SDK 5.33.0.** Contract: [docs/WATCH_STATUS.md](docs/WATCH_STATUS.md).
