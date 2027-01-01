@@ -60,6 +60,7 @@
     ]
   },
   "env": {
+    "ENABLE_TOOL_SEARCH": "auto",
     "QDRANT_MODE": "external",
     "QDRANT_URL": "https://index.taild0fb76.ts.net:6333",
     "OLLAMA_MODE": "external",
